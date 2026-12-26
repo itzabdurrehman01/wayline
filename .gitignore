@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+.pgdata/
+.expo/
+*.log
+.claude/
+server/public/

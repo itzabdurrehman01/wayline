@@ -1,0 +1,51 @@
+import Constants from 'expo-constants'
+import { Platform } from 'react-native'
+
+// In development the API runs on the computer that serves the app, so a phone
+// on the same Wi-Fi reaches it at that computer's address.
+const host = Constants.expoConfig?.hostUri?.split(':')[0] ?? 'localhost'
+// The published web version is hosted by the API itself.
+const fallback = Platform.OS === 'web' && !__DEV__ ? globalThis.location?.origin : `http://${host}:4000`
+export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? fallback
+
+export type User = { id: number; name: string; email: string; role: string }
+export type Wait = { low: number; high: number }
+export type Stop = { queueId: number; queue: string; department: string; location: string; color: string }
+export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
+export type Step = Stop & {
+  arrival: Arrival | null
+  id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped' | 'done' | 'no_show' | 'cancelled'
+  checkedIn: boolean; queueStatus: string; room: string | null; ahead: number | null; wait: Wait | null
+}
+export type Visit = { id: number; steps: Step[]; active: Step | null; planned: Stop[] }
+export type Department = {
+  id: number; name: string; location: string; color: string; selfJoin: boolean
+  queues: { id: number; name: string; detail: string; status: string; full: boolean; waiting: number; wait: Wait; hours: 'open' | 'off' | 'finished'; arrival: Arrival | null }[]
+}
+export type PastVisit = { id: number; day: string; steps: { department: string; queue: string; color: string; status: string }[] }
+
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status: number) { super(message); this.status = status }
+}
+
+export async function request<T>(token: string | null, path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
+  const res = await fetch(`${API_URL}/api${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => { throw new ApiError('Can’t reach the hospital. Check your connection.', 0) })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new ApiError(data?.error ?? 'Something went wrong. Try again.', res.status)
+  return data
+}
+
+/** What to tell patients about the doctor, or null for a lab or pharmacy. */
+export function arrivalText(a: Arrival | null): string | null {
+  if (!a) return null
+  if (a.arrived) return 'The doctor is here'
+  if (a.lateMinutes) return `The doctor is running about ${a.lateMinutes} min late`
+  return a.opens ? `The doctor isn’t here yet. Hours today: ${a.opens} to ${a.closes}` : 'The doctor isn’t here yet'
+}
+
+export const waitText = ({ low, high }: Wait) => low < 5 ? `Up to ${high} min` : `About ${low} to ${high} min`

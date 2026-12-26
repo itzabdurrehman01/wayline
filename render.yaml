@@ -1,0 +1,19 @@
+# Render reads this to create the web service. See DEPLOY.md.
+services:
+  - type: web
+    name: wayline
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass # deploys only after the GitHub tests pass
+    envVars:
+      - key: DATABASE_URL
+        sync: false # Render asks for it, so it never goes in Git
+      - key: HOSPITAL_TZ
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DEMO_MODE
+        value: "true"
+      - key: TRUST_PROXY
+        value: "1"

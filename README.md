@@ -1,0 +1,69 @@
+# Wayline: a live queue for a whole hospital
+
+Patients join a doctor's queue from their phone, see their place change live, and are told when to go in. When the doctor sends them on for tests or medicine, the same visit moves to the next department's queue by itself.
+
+| Part | Who uses it | Built with |
+|---|---|---|
+| `mobile/` | Patients | React Native, Expo |
+| `web/` | Reception, doctors, lab, pharmacy, administrators, waiting-room screens | React, Vite |
+| `server/` | Both | Node.js, Express, PostgreSQL, Socket.IO |
+
+## Run it
+
+You need Node.js 24 or later. PostgreSQL is included for development and runs on port 5433, separate from any other copy you have.
+
+    npm run setup     # once
+    npm run db        # terminal 1, keep open
+    npm run seed      # once, adds a demo hospital
+    npm run api       # terminal 2
+    npm run web       # terminal 3, then open http://localhost:5173
+    npm run mobile    # terminal 4, then press w for a browser or scan the code with Expo Go
+
+A phone must be on the same Wi-Fi as the computer, and Windows Firewall must allow Node.js.
+
+Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT_SECRET` and don't use the demo data outside your own computer.
+
+**Try this:** log in to the app as the patient and join Dr. Sana Malik. On the website, log in as reception, check the patient in and call them. Finish the consultation with Laboratory and Pharmacy as next stops, and watch the phone.
+
+## How it works
+
+- **One visit, many tickets.** A visit holds a route such as doctor, lab, pharmacy. Finishing one stop creates the ticket for the next in the same transaction.
+- **No double calls.** Every change locks its queue's row, and unique indexes stop a patient holding two places or a room having two patients.
+- **Live, but private.** Sockets only announce "queue 3 changed". Each screen then fetches what its user may see, which also makes reconnecting simple. Waiting-room screens never receive names.
+- **Fair order.** Priority patients come first, with a recorded reason, then token order. People who haven't arrived keep their place but aren't called.
+- **Wait estimates.** People ahead × the average of the last 20 consultations ÷ rooms, shown as a range.
+- **Audit log.** Every queue change is stored with who made it and when.
+
+## Tests
+
+With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks.
+
+## Managing the hospital
+
+Log in as the administrator to add, edit or remove departments, queues (with rooms and weekly hours) and staff. Removing something hides it but keeps past visits intact, and a queue with patients in it can't be removed.
+
+Doctors mark themselves as here or running late on their queue page. Patients see this at once, and it feeds into the wait estimate. Arrival and delay clear themselves each day; "Paused" and "Closed" stay until someone changes them.
+
+## Password reset
+
+Both apps send an 8-digit code by email. It works once, for 15 minutes and five tries, and a reset logs the person out everywhere. Without `SMTP_URL` in `server/.env`, the code is printed in the API terminal instead.
+
+## Changing the database
+
+Add a new numbered file to `server/migrations/`. The API runs new files when it starts. Never edit one that has already run.
+
+## Put it online
+
+The whole system builds into one container with a password-free public demo. [DEPLOY.md](DEPLOY.md) has the steps. GitHub runs the tests, and builds and starts the container, on every push.
+
+## Not built yet
+
+- Short-lived login tokens with refresh
+- Push alerts while the app is closed. The code is in place, but needs `npx eas-cli@latest init`, Firebase and Apple credentials, and a development build (remote push doesn't work in Expo Go on Android)
+- Holidays and one-off changes to a doctor's hours
+
+## Hospital roadmap
+
+**Next:** appointments in the same queue as walk-ins, "I'm running late", family members on one account, analytics (busy hours, no-shows, time per department), SMS for people without the app, more languages, several branches.
+
+**Later:** radiology and billing, emergency triage levels, bed and ward status, lab-result alerts, digital prescriptions, online payment. These hold medical or payment data, so they need stronger privacy controls first.

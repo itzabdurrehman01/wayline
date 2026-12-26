@@ -1,0 +1,411 @@
+// Runs against real PostgreSQL (start it with `npm run db`), because the
+// guarantees being tested come from its locks and unique indexes.
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5433/hospital_queue_test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { after, before, beforeEach, test } from 'node:test'
+import { io as connect } from 'socket.io-client'
+
+const { createApp } = await import('../src/app.ts')
+const { pool } = await import('../src/db.ts')
+const { startRealtime } = await import('../src/realtime.ts')
+const { seed, DEMO_PASSWORD } = await import('../src/seed.ts')
+const { estimateWait } = await import('../src/queue.ts')
+const { config } = await import('../src/config.ts')
+const { mailer } = await import('../src/mail.ts')
+const { signToken } = await import('../src/auth.ts')
+
+const server = createServer(createApp())
+const io = startRealtime(server)
+let base = ''
+const tokens: Record<string, string> = {}
+const queues: Record<string, number> = {}
+const rooms: Record<string, number> = {}
+
+async function call(who: string | null, method: string, path: string, body?: unknown) {
+  const res = await fetch(base + path, {
+    method, headers: { 'content-type': 'application/json', ...(who && { authorization: `Bearer ${tokens[who]}` }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  return { status: res.status, body: text.startsWith('{') || text.startsWith('[') || text === 'null' ? JSON.parse(text) : text }
+}
+const walkIn = async (prefix: string, name: string, priorityReason?: string) =>
+  (await call('reception', 'POST', `/api/staff/queues/${queues[prefix]}/walk-in`, { name, priorityReason })).body.token
+const callNext = (who: string, prefix: string, room = rooms[prefix]) =>
+  call(who, 'POST', `/api/staff/queues/${queues[prefix]}/call-next`, { counterId: room })
+const active = (board: any) => board.tickets.find((t: any) => ['called', 'serving'].includes(t.status))
+
+before(async () => {
+  assert.match(process.env.DATABASE_URL!, /_test$/)
+  await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public')
+  await seed()
+  await new Promise<void>((r) => server.listen(0, r))
+  base = `http://localhost:${(server.address() as AddressInfo).port}`
+  for (const who of ['admin', 'reception', 'doctor', 'lab', 'pharmacy', 'patient']) {
+    const res = await call(null, 'POST', '/api/auth/login', { email: `${who}@demo.test`, password: DEMO_PASSWORD })
+    assert.equal(res.status, 200)
+    tokens[who] = res.body.token
+  }
+  for (const r of (await pool.query('SELECT q.id, q.prefix, min(c.id) AS room FROM queues q JOIN counters c ON c.queue_id = q.id GROUP BY q.id')).rows) {
+    queues[r.prefix] = r.id
+    rooms[r.prefix] = r.room
+  }
+})
+beforeEach(async () => {
+  await pool.query('TRUNCATE visits, tickets, queue_days, audit_log RESTART IDENTITY')
+  await pool.query(`UPDATE queues SET status = 'open', daily_limit = 40, arrived_on = NULL, late_on = NULL, late_minutes = 0`)
+  await pool.query('DELETE FROM queue_hours')
+})
+after(async () => { io.close(); await pool.end() })
+
+test('30 patients joining at once get 30 different tokens', async () => {
+  const { rows } = await pool.query(
+    `INSERT INTO users (name, email, password_hash, role) SELECT 'P' || n, 'p' || n || '@demo.test', 'x', 'patient' FROM generate_series(1, 30) n RETURNING *`)
+  const results = await Promise.all(rows.map((u) => fetch(`${base}/api/my/join`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${signToken(u, 0)}` }, body: JSON.stringify({ queueId: queues.A }),
+  })))
+  assert.ok(results.every((r) => r.status === 201))
+  const { rows: numbers } = await pool.query('SELECT number FROM tickets ORDER BY number')
+  assert.deepEqual(numbers.map((r) => r.number), Array.from({ length: 30 }, (_, i) => i + 1))
+})
+
+test('the daily limit holds when patients race for the last places', async () => {
+  await pool.query('UPDATE queues SET daily_limit = 5 WHERE id = $1', [queues.A])
+  const results = await Promise.all(Array.from({ length: 12 }, (_, i) =>
+    call('reception', 'POST', `/api/staff/queues/${queues.A}/walk-in`, { name: `Person ${i}` })))
+  assert.equal(results.filter((r) => r.status === 201).length, 5)
+  assert.equal(results.filter((r) => r.status === 409).length, 7)
+})
+
+test('two lab booths pressing Call next together get different patients', async () => {
+  await walkIn('L', 'One'); await walkIn('L', 'Two')
+  const results = await Promise.all([callNext('lab', 'L'), callNext('lab', 'L', rooms.L + 1)])
+  assert.deepEqual(results.map((r) => r.status), [200, 200])
+  const { rows } = await pool.query(`SELECT counter_id FROM tickets WHERE status = 'called'`)
+  assert.equal(new Set(rows.map((r) => r.counter_id)).size, 2)
+})
+
+test('a double click on Call next calls one patient', async () => {
+  await walkIn('A', 'One'); await walkIn('A', 'Two')
+  const results = await Promise.all([callNext('doctor', 'A'), callNext('doctor', 'A')])
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409])
+})
+
+test('a patient cannot hold two places, even when joining twice at once', async () => {
+  const results = await Promise.all(['A', 'B'].map((q) => call('patient', 'POST', '/api/my/join', { queueId: queues[q] })))
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 409])
+})
+
+test('priority goes first, and patients who have not arrived are passed over', async () => {
+  await call('patient', 'POST', '/api/my/join', { queueId: queues.A })
+  await walkIn('A', 'Regular')
+  const urgent = await walkIn('A', 'Urgent', 'Chest pain')
+  let board = (await callNext('doctor', 'A')).body
+  assert.equal(active(board).token, urgent)
+  await call('doctor', 'POST', `/api/staff/tickets/${active(board).id}/no-show`)
+  board = (await callNext('doctor', 'A')).body
+  assert.equal(active(board).patientName, 'Regular')
+  assert.equal((await call('patient', 'GET', '/api/my/visit')).body.active.ahead, 0)
+})
+
+test('one visit travels from doctor to lab to pharmacy', async () => {
+  const { rows: [{ qr_token: code }] } = await pool.query('SELECT qr_token FROM queues WHERE id = $1', [queues.A])
+  assert.equal((await call('patient', 'POST', '/api/my/scan', { code })).body.active.checkedIn, true)
+  const step = async (who: string, prefix: string, body = {}) => {
+    const ticket = active((await callNext(who, prefix)).body)
+    assert.equal((await call(who, 'POST', `/api/staff/tickets/${ticket.id}/start`)).status, 200)
+    assert.equal((await call(who, 'POST', `/api/staff/tickets/${ticket.id}/complete`, body)).status, 200)
+    return (await call('patient', 'GET', '/api/my/visit')).body
+  }
+  let visit = await step('doctor', 'A', { route: [queues.L, queues.P] })
+  assert.equal(visit.active.token, 'L-001')
+  assert.deepEqual(visit.planned.map((p: any) => p.department), ['Pharmacy'])
+  visit = await step('lab', 'L')
+  assert.equal(visit.active.token, 'P-001')
+  visit = await step('pharmacy', 'P')
+  assert.equal(visit.active, null)
+  assert.deepEqual(visit.steps.map((s: any) => s.status), ['done', 'done', 'done'])
+  assert.equal((await call('patient', 'GET', '/api/my/history')).body[0].steps.length, 3)
+})
+
+test('skipped patients can be put back, and an action cannot run twice', async () => {
+  await walkIn('A', 'One')
+  const ticket = active((await callNext('doctor', 'A')).body)
+  assert.equal((await call('doctor', 'POST', `/api/staff/tickets/${ticket.id}/skip`)).status, 200)
+  assert.equal((await call('doctor', 'POST', `/api/staff/tickets/${ticket.id}/skip`)).status, 409)
+  await call('doctor', 'POST', `/api/staff/tickets/${ticket.id}/restore`)
+  assert.equal(active((await callNext('doctor', 'A')).body).id, ticket.id)
+})
+
+test('people only reach what their role allows', async () => {
+  const token = await walkIn('B', 'Private Person')
+  assert.equal((await call(null, 'GET', `/api/staff/queues/${queues.B}`)).status, 401)
+  assert.equal((await call('patient', 'GET', `/api/staff/queues/${queues.B}`)).status, 403)
+  assert.equal((await call('doctor', 'GET', `/api/staff/queues/${queues.B}`)).status, 403)
+  assert.equal((await callNext('doctor', 'B')).status, 403)
+  const { rows: [t] } = await pool.query('SELECT id FROM tickets')
+  assert.equal((await call('doctor', 'POST', `/api/staff/tickets/${t.id}/check-in`)).status, 403)
+  assert.equal((await call('patient', 'POST', '/api/my/leave', { ticketId: t.id })).status, 404)
+  assert.equal((await call('reception', 'GET', '/api/admin/overview')).status, 403)
+  assert.equal((await call('patient', 'POST', '/api/my/join', { queueId: queues.L })).status, 403)
+  const screen = JSON.stringify((await call(null, 'GET', '/api/display/1')).body)
+  assert.ok(screen.includes(token) && !screen.includes('Private Person'))
+})
+
+test('a paused queue refuses new patients but still accepts referrals', async () => {
+  await call('lab', 'POST', `/api/staff/queues/${queues.L}/status`, { status: 'paused' })
+  assert.equal((await call('reception', 'POST', `/api/staff/queues/${queues.L}/walk-in`, { name: 'New' })).status, 409)
+  await walkIn('A', 'Referred')
+  const ticket = active((await callNext('doctor', 'A')).body)
+  await call('doctor', 'POST', `/api/staff/tickets/${ticket.id}/start`)
+  await call('doctor', 'POST', `/api/staff/tickets/${ticket.id}/complete`, { route: [queues.L] })
+  assert.equal((await call('lab', 'GET', `/api/staff/queues/${queues.L}`)).body.tickets.length, 1)
+})
+
+test('the patient hears live when it is their turn', async () => {
+  const socket = connect(base, { auth: { token: tokens.patient }, transports: ['websocket'] })
+  try {
+    await new Promise((r) => socket.once('ready', r))
+    const notes: string[] = []
+    const turn = new Promise<void>((r) => socket.on('notify', (n) => { notes.push(n.title); if (n.title === 'It’s your turn') r() }))
+    const { body } = await call('patient', 'POST', '/api/my/join', { queueId: queues.A })
+    await call('reception', 'POST', `/api/staff/tickets/${body.active.id}/check-in`)
+    await callNext('doctor', 'A')
+    await turn
+    assert.deepEqual(notes, ['Almost your turn', 'It’s your turn'])
+  } finally { socket.close() }
+})
+
+test('administrators can add a department, queue and staff member', async () => {
+  const dep = await call('admin', 'POST', '/api/admin/departments', { name: 'Imaging', location: 'Basement', color: '#7A4FBF', selfJoin: false })
+  const q = await call('admin', 'POST', '/api/admin/queues', { departmentId: dep.body.id, name: 'X-ray', prefix: 'x', dailyLimit: 50, minutes: 8, rooms: [{ name: 'X-ray 1' }] })
+  assert.equal(q.status, 201)
+  const person = await call('admin', 'POST', '/api/admin/staff', { name: 'Xan Ray', email: 'xray@demo.test', password: DEMO_PASSWORD, role: 'staff', queueIds: [q.body.id] })
+  assert.equal(person.status, 201)
+  assert.equal((await call('admin', 'GET', '/api/admin/overview')).body.queues.length, 6)
+  // Put things back, which also covers removing all three.
+  assert.equal((await call('admin', 'DELETE', `/api/admin/departments/${dep.body.id}`)).status, 409)
+  assert.equal((await call('admin', 'DELETE', `/api/admin/queues/${q.body.id}`)).status, 200)
+  assert.equal((await call('admin', 'DELETE', `/api/admin/departments/${dep.body.id}`)).status, 200)
+  assert.equal((await call('admin', 'DELETE', `/api/admin/staff/${person.body.id}`)).status, 200)
+  assert.equal((await call('admin', 'GET', '/api/admin/overview')).body.queues.length, 5)
+})
+
+test('wait estimates grow with the line and shrink with more rooms', () => {
+  assert.deepEqual(estimateWait(0, { minutes: 10, counters: 1, busy: 0 }), { low: 0, high: 5 })
+  assert.deepEqual(estimateWait(4, { minutes: 10, counters: 1, busy: 1 }), { low: 35, high: 60 })
+  assert.deepEqual(estimateWait(4, { minutes: 10, counters: 2, busy: 2 }), { low: 15, high: 30 })
+})
+
+// ---- Password reset ----
+
+async function withMail(run: (codes: string[]) => Promise<void>) {
+  const original = mailer.send
+  const codes: string[] = []
+  mailer.send = async (_to, _subject, text) => { codes.push(text.match(/\d{8}/)![0]) }
+  try { await pool.query('DELETE FROM password_resets'); await run(codes) } finally { mailer.send = original }
+}
+const until = async (ready: () => boolean) => { for (let i = 0; i < 100 && !ready(); i++) await new Promise((r) => setTimeout(r, 20)); assert.ok(ready()) }
+const register = async (name: string) => {
+  const { body } = await call(null, 'POST', '/api/auth/register', { name, email: `${name}@demo.test`, password: DEMO_PASSWORD })
+  tokens[name] = body.token
+  return body.user.id as number
+}
+
+test('a reset code changes the password once and signs out other devices', () => withMail(async (codes) => {
+  await register('forgetful')
+  const email = 'forgetful@demo.test'
+  await call(null, 'POST', '/api/auth/forgot', { email })
+  await until(() => codes.length === 1)
+  const reset = { email, code: codes[0], password: 'a-new-password' }
+  const both = await Promise.all([call(null, 'POST', '/api/auth/reset', reset), call(null, 'POST', '/api/auth/reset', reset)])
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 400])
+  assert.equal((await call('forgetful', 'GET', '/api/my/visit')).status, 401)
+  assert.equal((await call(null, 'POST', '/api/auth/login', { email, password: DEMO_PASSWORD })).status, 401)
+  assert.equal((await call(null, 'POST', '/api/auth/login', { email, password: 'a-new-password' })).status, 200)
+}))
+
+test('a reset code stops working after five wrong guesses or 15 minutes', () => withMail(async (codes) => {
+  await register('guessed')
+  const email = 'guessed@demo.test'
+  await call(null, 'POST', '/api/auth/forgot', { email })
+  await until(() => codes.length === 1)
+  const wrong = codes[0] === '00000000' ? '11111111' : '00000000'
+  const { resetPassword } = await import('../src/reset.ts')
+  for (let i = 0; i < 5; i++) await assert.rejects(resetPassword(email, wrong, 'a-new-password'))
+  await assert.rejects(resetPassword(email, codes[0], 'a-new-password'))
+  await pool.query(`UPDATE password_resets SET attempts = 0, created_at = now() - interval '16 minutes'`)
+  await assert.rejects(resetPassword(email, codes[0], 'a-new-password'))
+}))
+
+test('asking for a code reveals nothing about unknown addresses', () => withMail(async (codes) => {
+  const res = await call(null, 'POST', '/api/auth/forgot', { email: 'nobody@demo.test' })
+  assert.equal(res.status, 200)
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(codes.length, 0)
+}))
+
+// ---- Schedules and arrival ----
+
+const setHours = (shift: number, opens = '00:00', closes = '23:59:59') =>
+  pool.query(`INSERT INTO queue_hours VALUES ($1, (extract(dow FROM now())::int + $2) % 7, $3, $4)`, [queues.A, shift, opens, closes])
+const doctorA = async () => (await call('patient', 'GET', '/api/departments')).body[0].queues.find((q: any) => q.id === queues.A)
+
+test('patients can join only on days the doctor works, but reception can always add', async () => {
+  await setHours(1)
+  assert.equal((await doctorA()).hours, 'off')
+  assert.equal((await call('patient', 'POST', '/api/my/join', { queueId: queues.A })).status, 409)
+  assert.ok(await walkIn('A', 'Added by reception'))
+  await setHours(0)
+  assert.equal((await doctorA()).hours, 'open')
+  assert.equal((await call('patient', 'POST', '/api/my/join', { queueId: queues.A })).status, 201)
+})
+
+test('patients cannot join after closing time', async () => {
+  await setHours(0, '00:00:00', '00:00:01')
+  assert.equal((await doctorA()).hours, 'finished')
+  assert.equal((await call('patient', 'POST', '/api/my/join', { queueId: queues.A })).status, 409)
+})
+
+test('a delay lengthens the wait and tells patients, and arriving clears it', async () => {
+  const socket = connect(base, { auth: { token: tokens.patient }, transports: ['websocket'] })
+  try {
+    await new Promise((r) => socket.once('ready', r))
+    const notes: string[] = []
+    socket.on('notify', (n) => notes.push(n.title))
+    await call('patient', 'POST', '/api/my/join', { queueId: queues.A })
+    const arrival = (body: object) => call('doctor', 'POST', `/api/staff/queues/${queues.A}/arrival`, body)
+    await arrival({ arrived: false, lateMinutes: 45 })
+    await arrival({ arrived: false, lateMinutes: 45 }) // repeating it doesn't alert twice
+    let step = (await call('patient', 'GET', '/api/my/visit')).body.active
+    assert.equal(step.arrival.lateMinutes, 45)
+    assert.equal(step.wait.low, 45)
+    await arrival({ arrived: true })
+    step = (await call('patient', 'GET', '/api/my/visit')).body.active
+    assert.deepEqual([step.arrival.arrived, step.arrival.lateMinutes, step.wait.low], [true, 0, 0])
+    await until(() => notes.length >= 3)
+    assert.deepEqual(notes, ['Almost your turn', 'Dr. Sana Malik is running late', 'Dr. Sana Malik has arrived'])
+    assert.equal((await call('lab', 'POST', `/api/staff/queues/${queues.L}/arrival`, { arrived: true })).status, 409)
+    assert.equal((await call('doctor', 'POST', `/api/staff/queues/${queues.B}/arrival`, { arrived: true })).status, 403)
+  } finally { socket.close() }
+})
+
+test('yesterday’s arrival does not count today', async () => {
+  await pool.query('UPDATE queues SET arrived_on = current_date - 1, late_on = current_date - 1, late_minutes = 30 WHERE id = $1', [queues.A])
+  assert.deepEqual((await doctorA()).arrival, { arrived: false, lateMinutes: 0, opens: null, closes: null })
+})
+
+// ---- Editing ----
+
+const setupOf = async (prefix: string) => (await call('admin', 'GET', '/api/admin/setup')).body.queues.find((q: any) => q.prefix === prefix)
+
+test('a queue keeps its patients when its rooms, hours and name are edited', async () => {
+  await walkIn('L', 'One')
+  await callNext('lab', 'L')
+  const lab = await setupOf('L')
+  const [one, two] = lab.rooms
+  const put = (body: object) => call('admin', 'PUT', `/api/admin/queues/${lab.id}`, { ...lab, ...body })
+  assert.equal((await put({ rooms: [two] })).status, 409) // a patient is in room one
+  const swapped = await put({ name: 'Samples', rooms: [{ id: one.id, name: two.name }, { id: two.id, name: one.name }, { name: 'Booth 3' }], hours: [{ weekday: 1, opens: '09:00', closes: '17:00' }] })
+  assert.equal(swapped.status, 200)
+  const after = await setupOf('L')
+  assert.deepEqual([after.name, after.rooms.map((r: any) => r.name), after.hours], ['Samples', [two.name, one.name, 'Booth 3'], [{ weekday: 1, opens: '09:00', closes: '17:00' }]])
+  assert.equal((await call('lab', 'GET', `/api/staff/queues/${lab.id}`)).body.tickets.length, 1)
+  assert.equal((await put({ hours: [{ weekday: 1, opens: '17:00', closes: '09:00' }] })).status, 400)
+  assert.equal((await put({ prefix: 'A' })).status, 409)
+  assert.equal((await put({ rooms: [{ id: one.id, name: one.name }, { id: two.id, name: two.name }] })).status, 200)
+})
+
+test('a queue with patients cannot be removed, and a removed stop is skipped', async () => {
+  const add = (prefix: string) => call('admin', 'POST', '/api/admin/queues', { departmentId: 2, name: 'Scan', prefix, dailyLimit: 5, minutes: 5, rooms: [{ name: 'Scan 1' }] })
+  const { body: { id: scanId } } = await add('S')
+  await call('reception', 'POST', `/api/staff/queues/${scanId}/walk-in`, { name: 'Waiting' })
+  assert.equal((await call('admin', 'DELETE', `/api/admin/queues/${scanId}`)).status, 409)
+  await pool.query(`UPDATE tickets SET status = 'done'`)
+
+  const finish = async (who: string, prefix: string, body = {}) => {
+    const t = active((await callNext(who, prefix)).body)
+    await call(who, 'POST', `/api/staff/tickets/${t.id}/start`)
+    assert.equal((await call(who, 'POST', `/api/staff/tickets/${t.id}/complete`, body)).status, 200)
+  }
+  await walkIn('A', 'Traveller')
+  await finish('doctor', 'A', { route: [queues.L, scanId, queues.P] })
+  assert.equal((await call('admin', 'DELETE', `/api/admin/queues/${scanId}`)).status, 200)
+  await finish('lab', 'L')
+  assert.equal((await call('pharmacy', 'GET', `/api/staff/queues/${queues.P}`)).body.tickets[0].patientName, 'Traveller')
+  const again = await add('S') // the letter is free again
+  assert.equal(again.status, 201)
+  await call('admin', 'DELETE', `/api/admin/queues/${again.body.id}`)
+})
+
+test('editing and removing staff takes effect at once', async () => {
+  const body = { name: 'Temp Worker', email: 'temp@demo.test', role: 'staff', queueIds: [queues.A] }
+  const { body: { id } } = await call('admin', 'POST', '/api/admin/staff', { ...body, password: DEMO_PASSWORD })
+  const login = async () => { tokens.temp = (await call(null, 'POST', '/api/auth/login', { email: body.email, password: DEMO_PASSWORD })).body.token }
+  await login()
+  assert.equal((await call('temp', 'GET', `/api/staff/queues/${queues.A}`)).status, 200)
+  assert.equal((await call('admin', 'PUT', `/api/admin/staff/${id}`, { ...body, queueIds: [queues.B] })).status, 200)
+  assert.equal((await call('temp', 'GET', `/api/staff/queues/${queues.A}`)).status, 403)
+  assert.equal((await call('temp', 'GET', `/api/staff/queues/${queues.B}`)).status, 200)
+  assert.equal((await call('admin', 'DELETE', `/api/admin/staff/${id}`)).status, 200)
+  assert.equal((await call('temp', 'GET', `/api/staff/queues/${queues.B}`)).status, 401)
+  assert.equal((await call('admin', 'POST', '/api/admin/staff', { ...body, password: DEMO_PASSWORD })).status, 201)
+})
+
+test('administrators cannot lock themselves out, and only they can edit', async () => {
+  const me = (await call('admin', 'GET', '/api/auth/me')).body
+  assert.equal((await call('admin', 'DELETE', `/api/admin/staff/${me.id}`)).status, 409)
+  assert.equal((await call('admin', 'PUT', `/api/admin/staff/${me.id}`, { name: me.name, email: me.email, role: 'reception', queueIds: [] })).status, 409)
+  const patientId = (await call('patient', 'GET', '/api/auth/me')).body.id
+  assert.equal((await call('admin', 'DELETE', `/api/admin/staff/${patientId}`)).status, 404)
+  for (const who of ['reception', 'doctor', 'patient']) {
+    assert.equal((await call(who, 'GET', '/api/admin/setup')).status, 403)
+    assert.equal((await call(who, 'DELETE', '/api/admin/queues/1')).status, 403)
+  }
+})
+
+test('nobody is told they are nearly up while the doctor is still far away', async () => {
+  const told = async () => (await pool.query('SELECT near_notified FROM tickets')).rows[0].near_notified
+  await call('doctor', 'POST', `/api/staff/queues/${queues.A}/arrival`, { arrived: false, lateMinutes: 60 })
+  await call('patient', 'POST', '/api/my/join', { queueId: queues.A })
+  assert.equal(await told(), false)
+  await call('doctor', 'POST', `/api/staff/queues/${queues.A}/arrival`, { arrived: true })
+  assert.equal(await told(), true)
+})
+
+// ---- Public demo ----
+
+test('demo login does not exist outside demo mode', async () => {
+  assert.equal(config.demo, false)
+  assert.deepEqual((await call(null, 'GET', '/api/config')).body, { demo: false })
+  assert.equal((await call(null, 'POST', '/api/auth/demo', { role: 'admin' })).status, 404)
+})
+
+test('demo visitors get their own patient, waiting patients, and cannot change the hospital', async () => {
+  const demo = createServer(createApp(true))
+  await new Promise<void>((r) => demo.listen(0, r))
+  const send = async (method: string, path: string, body?: object, token = '') => {
+    const res = await fetch(`http://localhost:${(demo.address() as AddressInfo).port}${path}`, {
+      method, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: body && JSON.stringify(body),
+    })
+    return { status: res.status, body: await res.json() as any }
+  }
+  try {
+    const [a, b] = await Promise.all([1, 2].map(() => send('POST', '/api/auth/demo', { role: 'patient' })))
+    assert.notEqual(a.body.user.id, b.body.user.id)
+    for (const g of [a, b]) assert.equal((await send('POST', '/api/my/join', { queueId: queues.A }, g.body.token)).status, 201)
+
+    await pool.query(`UPDATE queues SET status = 'closed'`) // left behind by an earlier visitor
+    const admin = (await send('POST', '/api/auth/demo', { role: 'admin' })).body.token
+    const board = (await send('GET', `/api/staff/queues/${queues.A}`, undefined, admin)).body
+    assert.equal(board.status, 'open')
+    assert.ok(new Set(board.tickets.filter((t: any) => t.checkedIn).map((t: any) => t.patientName)).size >= 3)
+
+    assert.equal((await send('GET', '/api/admin/setup', undefined, admin)).status, 200)
+    assert.equal((await send('DELETE', '/API/Admin/queues/3', undefined, admin)).status, 403)
+    assert.equal((await send('PUT', '/api/admin/staff/1/', {}, admin)).status, 403)
+    for (const path of ['register', 'forgot', 'reset', 'Reset/']) assert.equal((await send('POST', `/api/auth/${path}`, {})).status, 403)
+  } finally { demo.close() }
+})

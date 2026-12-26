@@ -1,0 +1,14 @@
+{
+  "name": "hospital-queue",
+  "private": true,
+  "scripts": {
+    "setup": "npm install --prefix server && npm install --prefix web && npm install --prefix mobile",
+    "db": "npm --prefix server run db",
+    "seed": "npm --prefix server run seed",
+    "api": "npm --prefix server run dev",
+    "web": "npm --prefix web run dev",
+    "mobile": "npm --prefix mobile start",
+    "test": "npm --prefix server test",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck && npm --prefix mobile run typecheck"
+  }
+}

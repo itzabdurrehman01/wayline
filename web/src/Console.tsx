@@ -1,0 +1,195 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useParams } from 'react-router'
+import { api, useLive, type Arrival, type Board, type Department, type Ticket, type User } from './api.ts'
+
+const since = (iso: string, now: number) => Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000))
+
+export function Console({ user }: { user: User }) {
+  const id = Number(useParams().id)
+  const { data: board, setData, error, reload } = useLive<Board>(`/staff/queues/${id}`, [id])
+  const [roomId, setRoomId] = useState<number | null>(() => Number(localStorage.getItem(`wayline.room.${id}`)) || null)
+  const [problem, setProblem] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sending, setSending] = useState<Ticket | null>(null)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(t) }, [])
+
+  if (!board) return <p>{error || 'Loading…'}</p>
+  const room = board.counters.find((c) => c.id === roomId) ?? board.counters[0]
+  const current = board.tickets.find((t) => t.counterId === room?.id)
+  const waiting = board.tickets.filter((t) => t.status === 'waiting')
+  const skipped = board.tickets.filter((t) => t.status === 'skipped')
+  const ready = waiting.filter((t) => t.checkedIn).length
+
+  async function run(path: string, body: unknown = {}) {
+    setBusy(true); setProblem('')
+    try { setData(await api<Board>(path, body)); return true }
+    catch (e) { setProblem((e as Error).message); void reload(); return false }
+    finally { setBusy(false) }
+  }
+  const act = (t: Ticket, action: string, body?: unknown) => run(`/staff/tickets/${t.id}/${action}`, body)
+
+  return (
+    <div className="console" style={{ '--line': board.color } as React.CSSProperties}>
+      <div className="title">
+        <div><h1>{board.name}</h1><p>{board.department}, {board.location.toLowerCase()}</p></div>
+        <Link to={`/queue/${id}/poster`} className="button">Check-in poster</Link>
+        <label className="inline">Queue is
+          <select value={board.status} disabled={busy} onChange={(e) => run(`/staff/queues/${id}/status`, { status: e.target.value })}>
+            <option value="open">Open</option><option value="paused">Paused</option><option value="closed">Closed to new patients</option>
+          </select>
+        </label>
+      </div>
+      {board.arrival && <Presence arrival={board.arrival} busy={busy} onSet={(body) => run(`/staff/queues/${id}/arrival`, body)} />}
+      {(problem || error) && <p className="error" role="alert">{problem || error}</p>}
+
+      <section className="sign" aria-live="polite">
+        <div className="sign-room">
+          {board.counters.length > 1
+            ? <select aria-label="Your room" value={room?.id} onChange={(e) => { setRoomId(Number(e.target.value)); localStorage.setItem(`wayline.room.${id}`, e.target.value) }}>
+                {board.counters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            : room?.name}
+        </div>
+        {current ? (
+          <>
+            <div className="sign-token">{current.token}</div>
+            <div className="sign-person">
+              <strong>{current.patientName}</strong>
+              <span>{current.status === 'called' ? 'Called, on the way to you' : `With you for ${since(current.startedAt!, now)} min`}</span>
+              {current.priorityReason && <span>Priority: {current.priorityReason}</span>}
+            </div>
+            <div className="sign-actions">
+              {current.status === 'called' ? <>
+                <button className="go" disabled={busy} onClick={() => act(current, 'start')}>Start</button>
+                <button disabled={busy} onClick={() => act(current, 'recall')}>Call again</button>
+                <button disabled={busy} onClick={() => act(current, 'skip')}>Skip for now</button>
+                <button disabled={busy} onClick={() => act(current, 'no-show')}>No-show</button>
+              </> : <button className="go" disabled={busy} onClick={() => setSending(current)}>Finish</button>}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="sign-person"><strong>{ready ? `${ready} ready to be seen` : 'Nobody is ready yet'}</strong>
+              <span>{ready ? 'Call the next patient when your room is free.' : 'Patients appear here once they check in.'}</span></div>
+            <div className="sign-actions"><button className="go" disabled={busy || !ready || !room} onClick={() => run(`/staff/queues/${id}/call-next`, { counterId: room.id })}>Call next patient</button></div>
+          </>
+        )}
+      </section>
+
+      <div className="columns">
+        <section>
+          <h2>Waiting ({waiting.length})</h2>
+          {waiting.length === 0 && <p>The queue is empty.</p>}
+          <ol className="line">
+            {waiting.map((t) => (
+              <li key={t.id} className={t.checkedIn ? '' : 'away'}>
+                <b>{t.token}</b>
+                <span>{t.patientName}{t.priority && <em>Priority: {t.priorityReason}</em>}</span>
+                <span className="muted">{t.checkedIn ? `${since(t.joinedAt, now)} min` : 'Not here yet'}</span>
+                {!t.checkedIn && <button disabled={busy} onClick={() => act(t, 'check-in')}>Check in</button>}
+              </li>
+            ))}
+          </ol>
+          {skipped.length > 0 && <>
+            <h2>Skipped ({skipped.length})</h2>
+            <ol className="line">
+              {skipped.map((t) => (
+                <li key={t.id} className="away"><b>{t.token}</b><span>{t.patientName}</span>
+                  <button disabled={busy} onClick={() => act(t, 'restore')}>Put back</button>
+                  <button disabled={busy} onClick={() => act(t, 'no-show')}>No-show</button></li>
+              ))}
+            </ol>
+          </>}
+        </section>
+        <aside>
+          {user.role !== 'staff' && <WalkIn queueId={id} onAdded={setData} />}
+          <h2>Today</h2>
+          <dl>
+            <div><dt>Seen</dt><dd>{board.today.served}</dd></div>
+            <div><dt>No-shows</dt><dd>{board.today.noShows}</dd></div>
+            <div><dt>Average wait</dt><dd>{board.today.averageWait === null ? 'None yet' : `${board.today.averageWait} min`}</dd></div>
+          </dl>
+        </aside>
+      </div>
+      {sending && <Finish ticket={sending} here={id} onClose={() => setSending(null)}
+        onFinish={async (route) => { if (await act(sending, 'complete', { route })) setSending(null); else setSending(null) }} />}
+    </div>
+  )
+}
+
+function Presence({ arrival, busy, onSet }: { arrival: Arrival; busy: boolean; onSet: (body: { arrived: boolean; lateMinutes?: number }) => void }) {
+  const hours = arrival.opens ? `Hours today: ${arrival.opens} to ${arrival.closes}.` : ''
+  if (arrival.arrived) return <div className="presence"><p><strong>Patients can see that the doctor is here.</strong> {hours}</p><button disabled={busy} onClick={() => onSet({ arrived: false })}>Not here</button></div>
+  return (
+    <div className="presence">
+      <p><strong>{arrival.lateMinutes ? `Patients are told to expect a ${arrival.lateMinutes} min delay.` : 'The doctor hasn’t arrived yet.'}</strong> {hours}</p>
+      <label className="inline">Delay
+        <select value={arrival.lateMinutes} disabled={busy} onChange={(e) => onSet({ arrived: false, lateMinutes: Number(e.target.value) })}>
+          {[...new Set([0, 15, 30, 45, 60, 90, 120, arrival.lateMinutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m ? `${m} min` : 'None'}</option>)}
+        </select>
+      </label>
+      <button className="primary" disabled={busy} onClick={() => onSet({ arrived: true })}>Doctor is here</button>
+    </div>
+  )
+}
+
+function WalkIn({ queueId, onAdded }: { queueId: number; onAdded: (b: Board) => void }) {
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const [priority, setPriority] = useState(false)
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    try {
+      const { token, board } = await api<{ token: string; board: Board }>(`/staff/queues/${queueId}/walk-in`, Object.fromEntries(new FormData(form)))
+      setMessage({ ok: true, text: `Added. Their token is ${token}.` })
+      form.reset(); setPriority(false); onAdded(board)
+    } catch (err) { setMessage({ ok: false, text: (err as Error).message }) }
+  }
+  return (
+    <form onSubmit={submit} className="stack">
+      <h2>Add a walk-in</h2>
+      <label>Patient name<input name="name" required minLength={2} autoComplete="off" /></label>
+      <label>Phone (optional)<input name="phone" type="tel" autoComplete="off" /></label>
+      <label className="check"><input type="checkbox" checked={priority} onChange={(e) => setPriority(e.target.checked)} />See before others</label>
+      {priority && <label>Reason<input name="priorityReason" required placeholder="Emergency, elderly, disability" /></label>}
+      <button className="primary">Add patient</button>
+      {message && <p className={message.ok ? 'ok' : 'error'} role="status">{message.text}</p>}
+    </form>
+  )
+}
+
+function Finish({ ticket, here, onClose, onFinish }: { ticket: Ticket; here: number; onClose: () => void; onFinish: (route: number[]) => Promise<void> }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [departments, setDepartments] = useState<Department[]>([])
+  const [route, setRoute] = useState<number[]>(ticket.route)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { dialog.current?.showModal(); api<Department[]>('/departments').then(setDepartments).catch((e) => setError(e.message)) }, [])
+  const all = departments.flatMap((d) => d.queues.map((q) => ({ ...q, department: d.name, color: d.color })))
+  const stops = route.map((id) => all.find((q) => q.id === id)).filter((q) => q !== undefined)
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="finish-title">
+      <h2 id="finish-title">Where does {ticket.patientName} go next?</h2>
+      <p>Choose each stop in order. They join the first queue straight away, then move on by themselves.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="choices">
+        {all.filter((q) => q.id !== here).map((q) => {
+          const at = route.indexOf(q.id)
+          return (
+            <button key={q.id} type="button" aria-pressed={at >= 0} style={{ '--line': q.color } as React.CSSProperties}
+              onClick={() => setRoute((r) => r.includes(q.id) ? r.filter((x) => x !== q.id) : [...r, q.id])}>
+              <span><strong>{q.department}</strong>{q.name}</span><span className="muted">{at >= 0 ? `Stop ${at + 1}` : `${q.waiting} waiting`}</span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="dialog-actions">
+        <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+        <button className="primary" disabled={busy || (!departments.length && route.length > 0)} onClick={async () => { setBusy(true); await onFinish(route) }}>
+          {stops.length ? `Finish and send to ${stops[0].department}` : 'Finish visit'}
+        </button>
+      </div>
+    </dialog>
+  )
+}

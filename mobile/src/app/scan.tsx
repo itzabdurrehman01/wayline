@@ -1,0 +1,37 @@
+import { CameraView, useCameraPermissions } from 'expo-camera'
+import { router } from 'expo-router'
+import { useRef, useState } from 'react'
+import { View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { Body, Button, ErrorText } from '../components/ui'
+import { useSession } from '../lib/session'
+
+export default function Scan() {
+  const { change } = useSession()
+  const [permission, requestPermission] = useCameraPermissions()
+  const [error, setError] = useState('')
+  const handled = useRef(false) // the camera reports the same code many times a second
+
+  async function onScan(code: string) {
+    if (handled.current) return
+    handled.current = true
+    try { await change('/my/scan', { code }); router.back() } catch (e) { setError((e as Error).message) }
+  }
+  if (!permission) return null
+  return (
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, padding: 16, gap: 16 }}>
+      {!permission.granted ? <>
+        <Body>Wayline needs the camera to read the check-in poster. You can also check in at reception.</Body>
+        <Button onPress={requestPermission}>Allow camera</Button>
+      </> : <>
+        <Body>Point the camera at the poster by your waiting area.</Body>
+        <View style={{ flex: 1, borderRadius: 6, overflow: 'hidden' }}>
+          <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { void onScan(data) }} />
+        </View>
+        <ErrorText>{error}</ErrorText>
+        {!!error && <Button onPress={() => { handled.current = false; setError('') }}>Scan again</Button>}
+      </>}
+      <Button kind="outline" onPress={() => router.back()}>Cancel</Button>
+    </SafeAreaView>
+  )
+}

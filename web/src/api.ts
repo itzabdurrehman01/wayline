@@ -1,0 +1,75 @@
+import { useCallback, useEffect, useState } from 'react'
+import { io } from 'socket.io-client'
+
+export type User = { id: number; name: string; role: 'patient' | 'reception' | 'staff' | 'admin' }
+export type QueueRef = { id: number; name: string; prefix: string; departmentId: number; department: string; color: string }
+export type Ticket = {
+  id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped'; counterId: number | null
+  priority: boolean; priorityReason: string | null; checkedIn: boolean; joinedAt: string; startedAt: string | null
+  patientName: string; phone: string | null; route: number[]
+}
+export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
+export type Board = {
+  arrival: Arrival | null
+  id: number; name: string; detail: string; status: 'open' | 'paused' | 'closed'; dailyLimit: number
+  department: string; location: string; color: string; counters: { id: number; name: string }[]; tickets: Ticket[]
+  today: { served: number; noShows: number; averageWait: number | null }
+}
+export type Department = {
+  id: number; name: string; location: string; color: string; selfJoin: boolean
+  queues: { id: number; name: string; detail: string; status: string; waiting: number }[]
+}
+export type Display = {
+  id: number; name: string; location: string; color: string; next: string[]
+  rooms: { id: number; room: string; queueId: number; queue: string; status: string; token: string | null; ticketStatus: string | null; calledAt: string | null }[]
+}
+
+const KEY = 'wayline.token'
+export const getToken = () => localStorage.getItem(KEY)
+export const setToken = (token: string | null) => token ? localStorage.setItem(KEY, token) : localStorage.removeItem(KEY)
+
+export async function api<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
+  const token = getToken()
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => { throw new Error('Can’t reach the hospital server. Check the connection.') })
+  const data = await res.json().catch(() => null)
+  if (res.status === 401 && token) { setToken(null); window.dispatchEvent(new Event('logged-out')) }
+  if (!res.ok) throw new Error(data?.error ?? 'Can’t reach the hospital server. Check the connection.')
+  return data
+}
+
+const socket = io()
+
+export function useOnline() {
+  const [online, setOnline] = useState(true)
+  useEffect(() => {
+    const up = () => setOnline(true), down = () => setOnline(false)
+    socket.on('connect', up); socket.on('disconnect', down); socket.on('connect_error', down)
+    return () => { socket.off('connect', up); socket.off('disconnect', down); socket.off('connect_error', down) }
+  }, [])
+  return online
+}
+
+/** Loads `path`, then reloads whenever one of the queues changes or the connection returns. */
+export function useLive<T>(path: string | null, queueIds: number[]) {
+  const [data, setData] = useState<T | null>(null)
+  const [error, setError] = useState('')
+  const watching = queueIds.join()
+  const reload = useCallback(async () => {
+    if (!path) return
+    try { setData(await api<T>(path)); setError('') } catch (e) { setError((e as Error).message) }
+  }, [path])
+  useEffect(() => { setData(null); void reload() }, [reload])
+  useEffect(() => {
+    const ids = watching ? watching.split(',').map(Number) : []
+    const watch = () => { socket.emit('watch', ids); void reload() }
+    const changed = (e: { queueId: number }) => { if (ids.includes(e.queueId)) void reload() }
+    if (socket.connected) socket.emit('watch', ids)
+    socket.on('connect', watch); socket.on('queue:changed', changed)
+    return () => { socket.off('connect', watch); socket.off('queue:changed', changed) }
+  }, [watching, reload])
+  return { data, setData, error, reload }
+}

@@ -1,0 +1,258 @@
+import cors from 'cors'
+import express, { type ErrorRequestHandler } from 'express'
+import { rateLimit } from 'express-rate-limit'
+import helmet from 'helmet'
+import { z } from 'zod'
+import * as setup from './admin.ts'
+import { assertQueueAccess, checkPassword, hashPassword, requireRole, signToken, type User } from './auth.ts'
+import { config } from './config.ts'
+import { pool } from './db.ts'
+import { DEMO_ROLES, demoUser } from './demo.ts'
+import { HttpError } from './errors.ts'
+import * as queue from './queue.ts'
+import { background, broadcast, disconnectUser, notify } from './realtime.ts'
+import { resetPassword, sendResetCode } from './reset.ts'
+import { serveSites } from './static.ts'
+import { email, id, name, password, phone } from './validate.ts'
+
+async function announce(change: queue.Change, action?: string) {
+  await broadcast(change)
+  if ((action === 'called' || action === 'recall') && change.ticketId) {
+    const { rows: [t] } = await pool.query(
+      `SELECT t.patient_id, q.prefix, t.number, c.name AS room FROM tickets t JOIN queues q ON q.id = t.queue_id
+       JOIN counters c ON c.id = t.counter_id WHERE t.id = $1`, [change.ticketId])
+    if (t?.patient_id) background(notify(t.patient_id, 'It’s your turn', `Token ${t.prefix}-${String(t.number).padStart(3, '0')}, please go to ${t.room}.`))
+  }
+}
+
+export function createApp(demo = config.demo) {
+  const app = express()
+  app.set('trust proxy', config.trustProxy)
+  // HTTPS is the host's job. Forcing it here would break http://localhost.
+  app.use(helmet({ contentSecurityPolicy: { directives: {
+    upgradeInsecureRequests: null,
+    // In a browser, the patient app's QR scanner fetches its decoder from here.
+    connectSrc: ["'self'", 'https://fastly.jsdelivr.net'],
+    scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
+  } } }), cors({ origin: config.webOrigins }), express.json({ limit: '20kb' }))
+  const loginLimit = rateLimit({
+    windowMs: 15 * 60_000, limit: 20, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false,
+    message: { error: 'Too many attempts. Try again in 15 minutes.' },
+  })
+
+  app.get('/api/health', async (_req, res) => { await pool.query('SELECT 1'); res.json({ ok: true }) })
+
+  app.get('/api/config', (_req, res) => { res.json({ demo }) })
+
+  if (demo) {
+    const off = () => { throw new HttpError(403, 'This is switched off in the public demo.') }
+    app.post(['/api/auth/register', '/api/auth/forgot', '/api/auth/reset'], off)
+    app.use('/api/admin', (req, _res, next) => req.method === 'GET' ? next() : off())
+    const demoLimit = rateLimit({
+      windowMs: 15 * 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'The demo is busy. Try again in 15 minutes.' },
+    })
+    app.post('/api/auth/demo', demoLimit, async (req, res) => {
+      const { user, version } = await demoUser(z.object({ role: z.enum(DEMO_ROLES) }).parse(req.body).role)
+      res.json({ token: signToken(user, version), user })
+    })
+  }
+
+  // ---- Accounts ----
+  app.post('/api/auth/register', loginLimit, async (req, res) => {
+    const body = z.object({ name, email, phone, password }).parse(req.body)
+    const { rows: [user] } = await pool.query(
+      `INSERT INTO users (name, email, phone, password_hash, role) VALUES ($1, $2, $3, $4, 'patient')
+       ON CONFLICT (email) DO NOTHING RETURNING id, name, email, phone, role`,
+      [body.name, body.email, body.phone, await hashPassword(body.password)])
+    if (!user) throw new HttpError(409, 'That email already has an account. Log in instead.')
+    res.status(201).json({ token: signToken(user, 0), user })
+  })
+  app.post('/api/auth/login', loginLimit, async (req, res) => {
+    const body = z.object({ email, password: z.string() }).parse(req.body)
+    const { rows: [row] } = await pool.query('SELECT * FROM users WHERE email = $1 AND active', [body.email])
+    if (!row || !(await checkPassword(body.password, row.password_hash))) throw new HttpError(401, 'That email and password don’t match.')
+    const user: User = { id: row.id, name: row.name, email: row.email, phone: row.phone, role: row.role }
+    res.json({ token: signToken(user, row.token_version), user })
+  })
+  const forgotLimit = rateLimit({
+    windowMs: 15 * 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many attempts. Try again in 15 minutes.' },
+  })
+  // Answers the same, and as fast, whether or not the address has an account.
+  app.post('/api/auth/forgot', forgotLimit, (req, res) => {
+    background(sendResetCode(z.object({ email }).parse(req.body).email))
+    res.json({})
+  })
+  app.post('/api/auth/reset', loginLimit, async (req, res) => {
+    const body = z.object({ email, code: z.string().trim(), password }).parse(req.body)
+    disconnectUser(await resetPassword(body.email, body.code, body.password))
+    res.json({})
+  })
+  app.get('/api/auth/me', requireRole(), (req, res) => { res.json(req.user) })
+
+  // ---- Public ----
+  app.get('/api/departments', async (_req, res) => { res.json(await queue.listDepartments()) })
+  app.get('/api/display/:id', async (req, res) => { res.json(await queue.displayBoard(id.parse(req.params.id))) })
+
+  // ---- Patients ----
+  const patient = requireRole('patient')
+  app.get('/api/my/visit', patient, async (req, res) => { res.json(await queue.currentVisit(req.user.id)) })
+  app.get('/api/my/history', patient, async (req, res) => { res.json(await queue.visitHistory(req.user.id)) })
+  app.post('/api/my/push-token', patient, async (req, res) => {
+    const { token } = z.object({ token: z.string().regex(/^Expo(nent)?PushToken\[.+\]$/).max(200) }).parse(req.body)
+    await pool.query('INSERT INTO push_tokens VALUES ($1, $2) ON CONFLICT (token) DO UPDATE SET user_id = $2', [token, req.user.id])
+    res.sendStatus(204)
+  })
+  app.delete('/api/my/push-token', patient, async (req, res) => {
+    const { token } = z.object({ token: z.string().max(200) }).parse(req.body)
+    await pool.query('DELETE FROM push_tokens WHERE token = $1 AND user_id = $2', [token, req.user.id])
+    res.sendStatus(204)
+  })
+  app.post('/api/my/join', patient, async (req, res) => {
+    const { queueId } = z.object({ queueId: id }).parse(req.body)
+    await announce(await queue.joinQueue(req.user, queueId))
+    res.status(201).json(await queue.currentVisit(req.user.id))
+  })
+  app.post('/api/my/scan', patient, async (req, res) => {
+    const { code } = z.object({ code: z.string().max(200) }).parse(req.body)
+    await announce(await queue.scan(req.user, code))
+    res.json(await queue.currentVisit(req.user.id))
+  })
+  app.post('/api/my/leave', patient, async (req, res) => {
+    const { ticketId } = z.object({ ticketId: id }).parse(req.body)
+    if ((await queue.getTicket(ticketId)).patient_id !== req.user.id) throw new HttpError(404, 'That token isn’t yours.')
+    await announce(await queue.act(req.user, ticketId, 'leave'))
+    res.json(await queue.currentVisit(req.user.id))
+  })
+
+  // ---- Staff ----
+  const staff = requireRole('reception', 'staff', 'admin')
+  app.get('/api/staff/queues', staff, async (req, res) => {
+    const { rows } = await pool.query(
+      `SELECT q.id, q.name, q.prefix, d.id AS "departmentId", d.name AS department, d.color FROM queues q JOIN departments d ON d.id = q.department_id
+       WHERE q.archived_at IS NULL AND ($2 OR EXISTS (SELECT 1 FROM staff_queues s WHERE s.queue_id = q.id AND s.user_id = $1)) ORDER BY d.id, q.id`,
+      [req.user.id, req.user.role !== 'staff'])
+    res.json(rows)
+  })
+  app.use('/api/staff/queues/:id', staff, async (req, _res, next) => {
+    await assertQueueAccess(req.user, id.parse(req.params.id))
+    next()
+  })
+  app.get('/api/staff/queues/:id', async (req, res) => { res.json(await queue.queueBoard(id.parse(req.params.id))) })
+  app.get('/api/staff/queues/:id/qr', async (req, res) => {
+    const { rows: [row] } = await pool.query('SELECT qr_token AS code FROM queues WHERE id = $1', [id.parse(req.params.id)])
+    if (!row) throw new HttpError(404, 'That queue doesn’t exist.')
+    res.json(row)
+  })
+  app.post('/api/staff/queues/:id/walk-in', requireRole('reception', 'admin'), async (req, res) => {
+    const body = z.object({ name, phone, priorityReason: z.string().trim().max(120).optional().transform((v) => v || undefined) }).parse(req.body)
+    const queueId = id.parse(req.params.id)
+    const change = await queue.addWalkIn(req.user, queueId, body)
+    await announce(change)
+    const board = await queue.queueBoard(queueId)
+    res.status(201).json({ token: board.tickets.find((t: { id: number }) => t.id === change.ticketId)?.token, board })
+  })
+  app.post('/api/staff/queues/:id/call-next', async (req, res) => {
+    const { counterId } = z.object({ counterId: id }).parse(req.body)
+    const queueId = id.parse(req.params.id)
+    await announce(await queue.callNext(req.user, queueId, counterId), 'called')
+    res.json(await queue.queueBoard(queueId))
+  })
+  app.post('/api/staff/queues/:id/status', async (req, res) => {
+    const { status } = z.object({ status: z.enum(['open', 'paused', 'closed']) }).parse(req.body)
+    const queueId = id.parse(req.params.id)
+    await announce(await queue.setQueueStatus(req.user, queueId, status))
+    if (status === 'paused') {
+      const { rows } = await pool.query(
+        `SELECT t.patient_id, q.name FROM tickets t JOIN queues q ON q.id = t.queue_id
+         WHERE q.id = $1 AND t.day = current_date AND t.status = 'waiting' AND t.patient_id IS NOT NULL`, [queueId])
+      for (const r of rows) background(notify(r.patient_id, 'Your queue is paused', `${r.name} is delayed. You keep your place.`))
+    }
+    res.json(await queue.queueBoard(queueId))
+  })
+  app.post('/api/staff/queues/:id/arrival', async (req, res) => {
+    const body = z.object({ arrived: z.boolean(), lateMinutes: z.number().int().min(0).max(300).default(0) }).parse(req.body)
+    const queueId = id.parse(req.params.id)
+    const before = (await queue.queueBoard(queueId)).arrival
+    if (!before) throw new HttpError(409, 'This queue doesn’t track arrivals.')
+    await announce(await queue.setArrival(req.user, queueId, body))
+    if (body.arrived ? !before.arrived : body.lateMinutes > 0 && body.lateMinutes !== before.lateMinutes) {
+      const { rows } = await pool.query(
+        `SELECT t.patient_id, q.name FROM tickets t JOIN queues q ON q.id = t.queue_id
+         WHERE q.id = $1 AND t.day = current_date AND t.status = 'waiting' AND t.patient_id IS NOT NULL`, [queueId])
+      for (const r of rows) background(body.arrived
+        ? notify(r.patient_id, `${r.name} has arrived`, 'Patients are being seen now.')
+        : notify(r.patient_id, `${r.name} is running late`, `Expect a delay of about ${body.lateMinutes} minutes. You keep your place.`))
+    }
+    res.json(await queue.queueBoard(queueId))
+  })
+  app.post('/api/staff/tickets/:id/:action', staff, async (req, res) => {
+    const action = z.enum(['check-in', 'recall', 'start', 'complete', 'skip', 'restore', 'no-show']).parse(req.params.action)
+    const body = z.object({ route: z.array(id).max(6).optional() }).parse(req.body ?? {})
+    const ticketId = id.parse(req.params.id)
+    const { queue_id: queueId } = await queue.getTicket(ticketId)
+    await assertQueueAccess(req.user, queueId)
+    await announce(await queue.act(req.user, ticketId, action, body.route), action)
+    res.json(await queue.queueBoard(queueId))
+  })
+
+  // ---- Administration ----
+  const admin = requireRole('admin')
+  app.get('/api/admin/overview', admin, async (_req, res) => {
+    const { rows: queues } = await pool.query(
+      `SELECT q.id, q.name, d.name AS department, d.color, q.status,
+              count(t.id) FILTER (WHERE t.status = 'waiting') AS waiting, count(t.id) FILTER (WHERE t.status = 'done') AS served,
+              count(t.id) FILTER (WHERE t.status = 'no_show') AS "noShows",
+              round(avg(extract(epoch FROM t.called_at - t.joined_at) / 60) FILTER (WHERE t.status = 'done')) AS "averageWait"
+       FROM queues q JOIN departments d ON d.id = q.department_id LEFT JOIN tickets t ON t.queue_id = q.id AND t.day = current_date
+       WHERE q.archived_at IS NULL GROUP BY q.id, d.id ORDER BY d.id, q.id`)
+    res.json({ queues })
+  })
+  app.get('/api/admin/setup', admin, async (_req, res) => { res.json(await setup.readSetup()) })
+  app.post('/api/admin/departments', admin, async (req, res) => { res.status(201).json({ id: await setup.saveDepartment(null, setup.departmentBody.parse(req.body)) }) })
+  app.put('/api/admin/departments/:id', admin, async (req, res) => { res.json({ id: await setup.saveDepartment(id.parse(req.params.id), setup.departmentBody.parse(req.body)) }) })
+  app.delete('/api/admin/departments/:id', admin, async (req, res) => { await setup.removeDepartment(id.parse(req.params.id)); res.json({}) })
+
+  app.post('/api/admin/queues', admin, async (req, res) => { res.status(201).json({ id: await setup.saveQueue(null, setup.queueBody.parse(req.body)) }) })
+  app.put('/api/admin/queues/:id', admin, async (req, res) => {
+    const queueId = await setup.saveQueue(id.parse(req.params.id), setup.queueBody.parse(req.body))
+    await broadcast({ queueIds: [queueId] })
+    res.json({ id: queueId })
+  })
+  app.delete('/api/admin/queues/:id', admin, async (req, res) => { await setup.removeQueue(id.parse(req.params.id)); res.json({}) })
+
+  app.post('/api/admin/staff', admin, async (req, res) => { res.status(201).json({ id: (await setup.saveStaff(req.user, null, setup.staffBody.parse(req.body))).id }) })
+  app.put('/api/admin/staff/:id', admin, async (req, res) => {
+    const saved = await setup.saveStaff(req.user, id.parse(req.params.id), setup.staffBody.parse(req.body))
+    if (saved.signedOut) disconnectUser(saved.id)
+    res.json({ id: saved.id })
+  })
+  app.delete('/api/admin/staff/:id', admin, async (req, res) => {
+    const userId = id.parse(req.params.id)
+    await setup.removeStaff(req.user, userId)
+    disconnectUser(userId)
+    res.json({})
+  })
+
+  app.use('/api', () => { throw new HttpError(404, 'Not found.') })
+  serveSites(app)
+
+  const CONFLICTS: Record<string, string> = {
+    one_active_ticket_per_patient: 'You’re already in a queue. Leave it before joining another.',
+    one_patient_per_counter: 'Finish with the current patient first.',
+    users_email_key: 'That email already has an account.',
+    departments_name_key: 'A department with that name already exists.',
+    queues_prefix_key: 'Another queue already uses that token prefix.',
+    counters_queue_id_name_key: 'Each room needs a different name.',
+  }
+  const onError: ErrorRequestHandler = (err, _req, res, _next) => {
+    if (err instanceof HttpError) return void res.status(err.status).json({ error: err.message })
+    if (err instanceof z.ZodError) return void res.status(400).json({ error: err.issues[0].message })
+    if (err.code === '23505') return void res.status(409).json({ error: CONFLICTS[err.constraint] ?? 'That already exists.' })
+    if (err.code === '23503') return void res.status(400).json({ error: 'That refers to something that doesn’t exist.' })
+    if (err.status >= 400 && err.status < 500) return void res.status(err.status).json({ error: 'The request couldn’t be read.' })
+    console.error(err)
+    res.status(500).json({ error: 'Something went wrong on the server. Try again.' })
+  }
+  app.use(onError)
+  return app
+}

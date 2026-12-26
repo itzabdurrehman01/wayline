@@ -1,0 +1,25 @@
+# The production build on your own computer: docker compose up --build
+# Then open http://localhost:4000
+services:
+  app:
+    build: .
+    ports: ["4000:4000"]
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/hospital_queue
+      JWT_SECRET: ${JWT_SECRET:-only-for-this-computer}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      HOSPITAL_TZ: ${HOSPITAL_TZ:-UTC}
+    depends_on:
+      db: { condition: service_healthy }
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: hospital_queue
+    volumes: ["data:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hospital_queue"]
+      interval: 2s
+      retries: 30
+volumes:
+  data:
