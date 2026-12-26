@@ -4,6 +4,7 @@ services:
     name: wayline
     runtime: docker
     plan: free
+    region: singapore # keep this close to the database
     healthCheckPath: /api/health
     autoDeployTrigger: checksPass # deploys only after the GitHub tests pass
     envVars:
