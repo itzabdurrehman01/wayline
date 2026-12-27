@@ -6,7 +6,7 @@ import { worksIn } from './duty.ts'
 import { HttpError } from './errors.ts'
 import { NUMBER } from './files.ts'
 import { openFile } from './records.ts'
-import { IN_STOCK } from './stock.ts'
+import { inStock } from './stock.ts'
 import { SCANS, TESTS } from './tests.ts'
 import { TARGETS } from './triage.ts'
 import { wardWork } from './wards.ts'
@@ -62,7 +62,7 @@ export async function emergencyBoard(user: User) {
       FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id LEFT JOIN counters c ON c.id = t.counter_id
       WHERE d.emergency AND t.day = current_date AND t.status IN ('waiting', 'called', 'serving', 'skipped') ORDER BY t.level NULLS FIRST, t.joined_at`),
     onTheWay(),
-    rows(`SELECT w.id, w.name, count(b.id)::int AS beds, count(b.id) FILTER (WHERE b.state = 'ready' AND u.id IS NULL)::int AS free, count(b.id) FILTER (WHERE b.state = 'cleaning')::int AS cleaning, (SELECT count(*) FROM stays s WHERE s.ward_id = w.id AND s.status = 'waiting')::int AS waiting
+    rows(`SELECT w.id, w.name || branch_tail(w.branch_id) AS name, count(b.id)::int AS beds, count(b.id) FILTER (WHERE b.state = 'ready' AND u.id IS NULL)::int AS free, count(b.id) FILTER (WHERE b.state = 'cleaning')::int AS cleaning, (SELECT count(*) FROM stays s WHERE s.ward_id = w.id AND s.status = 'waiting')::int AS waiting
       FROM wards w LEFT JOIN beds b ON b.ward_id = w.id AND b.archived_at IS NULL LEFT JOIN bed_uses u ON u.bed_id = b.id AND u.to_at IS NULL WHERE w.archived_at IS NULL GROUP BY w.id ORDER BY w.id`),
     rows(`SELECT count(*) FILTER (WHERE t.status = 'done')::int AS seen, count(*) FILTER (WHERE t.level <= 2)::int AS serious, round(extract(epoch FROM percentile_cont(0.5) WITHIN GROUP (ORDER BY t.called_at - t.joined_at) FILTER (WHERE t.called_at IS NOT NULL)) / 60)::int AS wait
       FROM tickets t JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id WHERE d.emergency AND t.day = current_date`)])
@@ -96,10 +96,10 @@ export async function serviceWork(user: User) {
     return { kind: 'lab' as const, work: [...ward, ...work].map((w) => ({ ...w, what: testName(w.what) })), done: done.map((d) => ({ ...d, name: testName(d.test) })) }
   }
   const [supplies, work, done] = await Promise.all([
-    rows(`SELECT x.id, s.file_id AS "fileId", f.name, x.asked_at AS at, ${by('x.asked_by')} AS who, p.medicine || ', ' || p.dose AS what, CASE WHEN p.gap_hours IS NULL THEN cardinality(p.times) || ' a day' ELSE 'When needed' END AS detail, p.allergy_reason AS "allergyReason", ${IN_STOCK} AS "inStock", ${BED}
+    rows(`SELECT x.id, s.file_id AS "fileId", f.name, x.asked_at AS at, ${by('x.asked_by')} AS who, p.medicine || ', ' || p.dose AS what, CASE WHEN p.gap_hours IS NULL THEN cardinality(p.times) || ' a day' ELSE 'When needed' END AS detail, p.allergy_reason AS "allergyReason", ${inStock('(SELECT branch_id FROM wards WHERE id = s.ward_id)')} AS "inStock", ${BED}
           FROM ward_supplies x JOIN ward_medicines p ON p.id = x.medicine_id JOIN stays s ON s.id = p.stay_id JOIN patient_files f ON f.id = s.file_id WHERE x.status = 'asked' ORDER BY x.asked_at LIMIT 80`),
-    list('prescriptions', `p.medicine || ', ' || p.dose AS what, p.how_often AS detail, ${IN_STOCK} AS "inStock"`, 'pharmacy'),
-    rows(`SELECT p.medicine AS name, count(*)::int AS n, round(extract(epoch FROM percentile_cont(0.5) WITHIN GROUP (ORDER BY p.handled_at - p.at)) / 60)::int AS minutes, ${IN_STOCK} AS "inStock" FROM prescriptions p WHERE p.status = 'given' AND p.handled_at >= current_date GROUP BY p.medicine ORDER BY n DESC LIMIT 12`)])
+    list('prescriptions', `p.medicine || ', ' || p.dose AS what, p.how_often AS detail, ${inStock()} AS "inStock"`, 'pharmacy'),
+    rows(`SELECT p.medicine AS name, count(*)::int AS n, round(extract(epoch FROM percentile_cont(0.5) WITHIN GROUP (ORDER BY p.handled_at - p.at)) / 60)::int AS minutes, ${inStock('first_branch()')} AS "inStock" FROM prescriptions p WHERE p.status = 'given' AND p.handled_at >= current_date GROUP BY p.medicine ORDER BY n DESC LIMIT 12`)])
   return { kind: 'pharmacy' as const, work, done, supplies }
 }
 

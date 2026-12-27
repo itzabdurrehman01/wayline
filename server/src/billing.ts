@@ -2,6 +2,7 @@
 // the bill_totals view, and every change to a bill locks it first.
 import { z } from 'zod'
 import type { User } from './auth.ts'
+import { listBranches } from './branches.ts'
 import { pool, tx, type Db } from './db.ts'
 import { HttpError } from './errors.ts'
 import { NUMBER } from './files.ts'
@@ -163,11 +164,14 @@ export const refund = (user: User, billId: number, r: z.infer<typeof refundBody>
 // ---- The cash drawer ----
 const CASH = `coalesce((SELECT sum(CASE kind WHEN 'payment' THEN amount ELSE -amount END) FROM payments p WHERE p.shift_id = s.id), 0)`
 export async function myShift(user: User) {
-  const { rows: [open] } = await pool.query(`SELECT s.id, s.opened_at AS "openedAt", s.start_cash AS "startCash" FROM shifts s WHERE s.user_id = $1 AND s.closed_at IS NULL`, [user.id])
-  const { rows: [last] } = await pool.query('SELECT id, closed_at AS "closedAt", expected, counted, note FROM shifts WHERE user_id = $1 AND closed_at IS NOT NULL ORDER BY closed_at DESC LIMIT 1', [user.id])
-  return { open: open ?? null, last: last ?? null }
+  const { rows: [open] } = await pool.query(`SELECT s.id, s.opened_at AS "openedAt", s.start_cash AS "startCash", b.name AS branch FROM shifts s JOIN branches b ON b.id = s.branch_id WHERE s.user_id = $1 AND s.closed_at IS NULL`, [user.id])
+  const { rows: [last] } = await pool.query('SELECT id, closed_at AS "closedAt", expected, counted, note, branch_id AS "branchId" FROM shifts WHERE user_id = $1 AND closed_at IS NOT NULL ORDER BY closed_at DESC LIMIT 1', [user.id])
+  return { open: open ?? null, last: last ?? null, branches: await listBranches() }
 }
-export const openShift = (user: User, startCash: number) => pool.query('INSERT INTO shifts (user_id, start_cash) VALUES ($1, $2)', [user.id, startCash])
+export async function openShift(user: User, startCash: number, branchId?: number) {
+  const { rowCount } = await pool.query('INSERT INTO shifts (user_id, start_cash, branch_id) SELECT $1, $2, id FROM branches WHERE archived_at IS NULL AND id = coalesce($3, first_branch())', [user.id, startCash, branchId ?? null])
+  if (!rowCount) throw new HttpError(404, 'That branch no longer exists.')
+}
 /** The cashier counts first. The expected amount is shown only when the count is different, and then a note is needed. */
 export const closeShift = (user: User, counted: number, note: string): Promise<{ closed: boolean; expected: number }> => tx(async (db) => {
   const { rows: [s] } = await db.query('SELECT id FROM shifts WHERE user_id = $1 AND closed_at IS NULL FOR UPDATE', [user.id])
@@ -188,7 +192,7 @@ export async function priceList() {
      WHERE d.kind = 'clinic' AND q.archived_at IS NULL ORDER BY q.id`)
   const { rows } = await pool.query('SELECT kind, ref, name, price FROM services WHERE archived_at IS NULL ORDER BY name')
   const tests = Object.entries({ ...TESTS, ...SCANS }).map(([ref, t]) => ({ kind: 'test', ref, name: t.name, price: rows.find((r) => r.kind === 'test' && r.ref === ref)?.price ?? null }))
-  const { rows: beds } = await pool.query(`SELECT 'bed' AS kind, w.id::text AS ref, w.name, s.price FROM wards w LEFT JOIN services s ON s.kind = 'bed' AND s.ref = w.id::text AND s.archived_at IS NULL WHERE w.archived_at IS NULL ORDER BY w.id`)
+  const { rows: beds } = await pool.query(`SELECT 'bed' AS kind, w.id::text AS ref, w.name || branch_tail(w.branch_id) AS name, s.price FROM wards w LEFT JOIN services s ON s.kind = 'bed' AND s.ref = w.id::text AND s.archived_at IS NULL WHERE w.archived_at IS NULL ORDER BY w.id`)
   return { items: [...queues, ...tests, ...beds, ...rows.filter((r) => r.kind === 'medicine' || r.kind === 'other')], payers: await listPayers(), currency: await currency(), currencies: CURRENCIES }
 }
 /** Bills already made keep their prices. An empty price takes the service off the list. */
@@ -208,11 +212,11 @@ export async function setCurrency(code: string) {
 
 export async function moneyReport(day: string) {
   const all = async (sql: string, args: unknown[] = [day]) => (await pool.query(sql, args)).rows
-  const [[bills], methods, shifts, changes, [owed], payers] = await Promise.all([
+  const [[bills], methods, shifts, changes, [owed], payers, branches] = await Promise.all([
     all(`SELECT count(*) AS count, coalesce(sum(m.total), 0) AS total, coalesce(sum(m.discount), 0) AS discount, coalesce(sum(m.payer_share), 0) AS "payerShare", coalesce(sum(m.paid), 0) AS paid, coalesce(sum(m.due), 0) AS due, coalesce(sum(m.unpriced), 0) AS unpriced
          FROM bill_totals m JOIN visits v ON v.id = m.visit_id WHERE v.day = $1`),
     all(`SELECT method, coalesce(sum(amount) FILTER (WHERE kind = 'payment'), 0) AS taken, coalesce(sum(amount) FILTER (WHERE kind = 'refund'), 0) AS refunded FROM payments WHERE at >= $1::date AND at < $1::date + 1 GROUP BY method ORDER BY method`),
-    all(`SELECT s.id, u.name, s.opened_at AS "openedAt", s.closed_at AS "closedAt", s.start_cash AS "startCash", ${CASH} AS cash, s.expected, s.counted, s.note FROM shifts s JOIN users u ON u.id = s.user_id
+    all(`SELECT s.id, u.name, s.opened_at AS "openedAt", s.closed_at AS "closedAt", s.start_cash AS "startCash", ${CASH} AS cash, s.expected, s.counted, s.note, b.name AS branch FROM shifts s JOIN users u ON u.id = s.user_id JOIN branches b ON b.id = s.branch_id
          WHERE s.opened_at < $1::date + 1 AND coalesce(s.closed_at, now()) >= $1::date ORDER BY s.id`),
     all(`SELECT x.*, u.name AS by FROM (
            SELECT 'discount' AS what, bill_id AS "billId", amount::bigint AS amount, reason, by_id, at FROM discounts WHERE cancelled_at IS NULL
@@ -221,6 +225,10 @@ export async function moneyReport(day: string) {
          ) x JOIN users u ON u.id = x.by_id WHERE x.at >= $1::date AND x.at < $1::date + 1 ORDER BY x.at DESC LIMIT 100`),
     all('SELECT coalesce(sum(due) FILTER (WHERE due > 0), 0) AS patients, coalesce(sum(payer_due), 0) AS payers FROM bill_totals', []),
     all('SELECT y.name, sum(m.payer_due) AS due, count(*) AS bills FROM bill_totals m JOIN bills b ON b.id = m.bill_id JOIN payers y ON y.id = b.payer_id GROUP BY y.name HAVING sum(m.payer_due) <> 0 ORDER BY 2 DESC', []),
+    // Money counts where the visit began, whoever took it.
+    all(`SELECT b.name, coalesce(sum(CASE x.kind WHEN 'payment' THEN x.amount ELSE -x.amount END), 0) AS kept FROM branches b
+         LEFT JOIN (SELECT visit_branch(l.visit_id) AS branch, p.kind, p.amount FROM payments p JOIN bills l ON l.id = p.bill_id WHERE p.at >= $1::date AND p.at < $1::date + 1) x ON x.branch = b.id
+         WHERE b.archived_at IS NULL OR x.amount IS NOT NULL GROUP BY b.id ORDER BY b.id`),
   ])
-  return { day, bills, methods, shifts, changes, owed, payers }
+  return { day, bills, methods, shifts, changes, owed, payers, branches }
 }

@@ -97,7 +97,7 @@ export function Setup({ onChange }: { onChange: () => void }) {
         <div><dt>Notice</dt><dd>{setup.hospital.notice ? `${setup.hospital.notice}${setup.hospital.noticeUntil ? ` (until ${dayName(setup.hospital.noticeUntil)})` : ''}` : 'None'}</dd></div>
       </dl>
       <div className="heading"><h2>Branches</h2><button onClick={() => setEditing({ kind: 'branch' })}>Add branch</button></div>
-      <p>Departments belong to a branch, and patients are sent on only inside it. Patient files, staff, wards, stock, bills and ambulances are shared by the whole hospital.</p>
+      <p>Each branch has its own departments, wards, medicine shelf and cash drawers, and patients are sent on only inside it. Patient files, staff, prices and ambulances are shared by the whole hospital.</p>
       <div className="scroll next"><table><thead><tr><th>Name</th><th>Address</th><th>Phone</th><th /></tr></thead>
         <tbody>{setup.branches.map((b) => <tr key={b.id}><th scope="row">{b.name}</th><td className="wrap">{b.address || 'Not set'}</td><td>{b.phone || 'Not set'}</td><td><button aria-label={`Edit ${b.name}`} onClick={() => setEditing({ kind: 'branch', item: b })}>Edit</button></td></tr>)}</tbody></table></div>
       <div className="heading"><h2>Departments</h2><button onClick={() => setEditing({ kind: 'department' })}>Add department</button></div>

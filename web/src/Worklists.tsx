@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 // The page of work behind each portal: everything one job must do next, from every queue and ward.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'

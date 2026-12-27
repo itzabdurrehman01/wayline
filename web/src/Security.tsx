@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import QRCode from 'qrcode'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, setToken } from './api.ts'

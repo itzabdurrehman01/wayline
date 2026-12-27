@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import { useState, type FormEvent } from 'react'
 import { api, useLive, WARDS } from './api.ts'
 

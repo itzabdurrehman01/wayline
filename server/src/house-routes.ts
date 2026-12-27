@@ -26,13 +26,14 @@ export function houseRoutes(app: Express) {
 
   // ---- Stock: the pharmacy runs it, administrators read it and set up the list ----
   const pharmacy = async (req: Request) => { if (req.user.role !== 'admin' || req.method !== 'GET') await only(req.user, 'pharmacy', 'Only the pharmacy can do this.') }
-  app.get('/api/stock', requireRole('staff', 'admin'), async (req, res) => { await pharmacy(req); res.json({ ...await stock.readStock(), suggestions: await stock.suggestions() }) })
+  app.get('/api/stock', requireRole('staff', 'admin'), async (req, res) => { await pharmacy(req); const branch = id.optional().parse(req.query.branch || undefined); res.json({ ...await stock.readStock(branch), suggestions: await stock.suggestions(branch) }) })
   app.get('/api/stock/orders/:id', requireRole('staff', 'admin'), async (req, res) => { await pharmacy(req); res.json(await stock.readOrder(param(req))) })
   const onStock = (path: string, work: (req: Request) => Promise<unknown>) => app.post(`/api/stock/${path}`, staff, async (req, res) => { await pharmacy(req); assertCan(req.user, 'stock'); const answer = await work(req); await changed(); res.json(answer ?? {}) })
   onStock('orders', async (req) => ({ id: await stock.placeOrder(req.user, stock.orderBody.parse(req.body)) }))
   onStock('orders/:id/receive', (req) => stock.receive(req.user, param(req), stock.receiveBody.parse(req.body)))
   onStock('orders/:id/close', (req) => stock.closeOrder(param(req)))
   onStock('batches/:id/count', (req) => stock.countBatch(req.user, param(req), stock.countBody.parse(req.body)))
+  onStock('batches/:id/move', (req) => stock.moveBatch(req.user, param(req), stock.moveBody.parse(req.body)))
   onStock('batches/:id/throw', (req) => stock.countBatch(req.user, param(req), stock.countBody.parse({ ...req.body, packs: 0 }), true))
 
   // ---- Rota ----

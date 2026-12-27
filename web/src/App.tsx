@@ -1,9 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+/** @jsxImportSource ./say */
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Overview, Setup } from './Admin.tsx'
 import { api, dayName, getToken, setToken, useLive, useOnline, type Department, type Found, type QueueRef, type User } from './api.ts'
 import { ApiDocs } from './ApiDocs.tsx'
 import { logOut } from './login.ts'
+import { CLINICAL, keepLanguage, speaking, staffLanguage, type StaffLanguage } from './say/say.ts'
 import { Console } from './Console.tsx'
 import { Display } from './Display.tsx'
 import { Insights } from './Insights.tsx'
@@ -87,7 +89,20 @@ function Staff() {
   if (!user) return getToken() && error ? <p className="center error" role="alert">{error}</p> : <Navigate to="/portals" replace state={{ from: pathname === '/desk' ? undefined : pathname }} />
   if (user.role === 'patient') return <PatientNotice onLeave={() => { setToken(null); setUser(null) }} />
   if (user.mustSetUp) return <main className="solo"><Brand /><Security onReady={() => api<User>('/auth/me').then(setUser).catch((e) => setError(e.message))} onLogout={() => { logOut('staff'); setUser(null) }} /></main>
-  return <Shell user={user} onLogout={() => { setToken(null); setUser(null) }} />
+  return <InLanguage>{(language, choose) => <Shell user={user} language={language} choose={choose} onLogout={() => { logOut('staff'); setUser(null) }} />}</InLanguage>
+}
+
+/** Draws the staff pages again from the start when the language changes, because the words live outside React. */
+function InLanguage({ children }: { children: (language: StaffLanguage, choose: (l: StaffLanguage) => void) => ReactNode }) {
+  const [language, setLanguage] = useState(staffLanguage)
+  speaking.on = language === 'ur' // before anything below is drawn
+  useEffect(() => {
+    speaking.on = language === 'ur'
+    const page = document.documentElement
+    page.lang = language; page.dir = language === 'ur' ? 'rtl' : 'ltr'
+    return () => { speaking.on = false; page.lang = 'en'; page.dir = 'ltr' }
+  }, [language])
+  return <Fragment key={language}>{children(language, (l) => { keepLanguage(l); setLanguage(l) })}</Fragment>
 }
 
 const PatientNotice = ({ onLeave }: { onLeave: () => void }) => (
@@ -144,7 +159,7 @@ const PAGE_ICON: Record<string, IconName> = {
   '/admin/voice': 'heart', '/admin/audit': 'search', '/arrivals': 'calendar', '/questions': 'chat', '/round': 'check', '/results': 'flask', '/repeats': 'pill', '/board': 'siren', '/worklist': 'check', '/books': 'money', '/machines': 'chart', '/on-duty': 'user',
   '/monitors': 'pulse', '/maternity': 'heart', '/vaccines': 'drop', '/theatres': 'scissors', '/rota': 'calendar', '/jobs': 'wrench', '/stock': 'box', '/blood': 'drop', '/ambulances': 'van',
 }
-function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
+function Shell({ user, language, choose, onLogout }: { user: User; language: StaffLanguage; choose: (l: StaffLanguage) => void; onLogout: () => void }) {
   const [queues, setQueues] = useState<QueueRef[] | null>(null)
   const hospital = useHospital(), branches = hospital?.branches ?? []
   const [small, setSmall] = useState(() => localStorage.getItem('wayline.menu') === 'small')
@@ -201,7 +216,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
         <ThemeButton />
         <div className="menu" ref={menu}>
           <button className="me" aria-expanded={account} aria-label={`${user.name}, your account`} onClick={() => setAccount(!account)}><i>{user.name.replace(/^Dr\. /, '').split(' ').map((w) => w[0]).slice(0, 2).join('')}</i><span>{user.name}</span></button>
-          {account && <div className="menu-panel"><Link to="/profile" onClick={() => setAccount(false)}><Icon name="user" />Your profile</Link><Link to="/security" onClick={() => setAccount(false)}><Icon name="shield" />Login security</Link><Link to="/"><Icon name="globe" />Public site</Link><button onClick={onLogout}><Icon name="out" />Log out</button></div>}
+          {account && <div className="menu-panel"><Link to="/profile" onClick={() => setAccount(false)}><Icon name="user" />Your profile</Link><Link to="/security" onClick={() => setAccount(false)}><Icon name="shield" />Login security</Link><Link to="/"><Icon name="globe" />Public site</Link><button translate="no" lang={language === 'ur' ? 'en' : 'ur'} onClick={() => choose(language === 'ur' ? 'en' : 'ur')}><Icon name="chat" />{language === 'ur' ? 'English' : 'اردو'}</button><button onClick={onLogout}><Icon name="out" />Log out</button></div>}
         </div>
       </header>
       <nav id="side" aria-label={`${portal.name} portal`}>
@@ -221,7 +236,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
         <button className="fold" onClick={fold} aria-label={small ? 'Widen the menu' : 'Narrow the menu'}><Icon name={small ? 'right' : 'left'} size={18} /><span>Narrow menu</span></button>
       </nav>
       {open && <button className="shade" aria-label="Close the menu" onClick={() => setOpen(false)} />}
-      <main>
+      <main {...(language === 'ur' && CLINICAL.test(pathname) && { dir: 'ltr', lang: 'en' })}>
         {!online && <p className="offline" role="alert">Connection lost. This page may be out of date until it reconnects.</p>}
         <Suspense fallback={<p>Loading…</p>}><Routes>
           <Route path="/home" element={<Home user={user} watch={watch} places={places} />} />

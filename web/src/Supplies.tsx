@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import { useState } from 'react'
 import { Editor } from './Admin.tsx'
 import { api, dayName, HOUSE, useLive } from './api.ts'

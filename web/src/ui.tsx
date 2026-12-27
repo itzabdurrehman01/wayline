@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { api, dayName, type Department, type User, setToken } from './api.ts'
 import { useTheme } from './theme.ts'

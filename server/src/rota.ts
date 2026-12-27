@@ -50,7 +50,7 @@ export async function readRota(user: User, monday: string) {
      FROM shift_swaps w JOIN work_shifts s ON s.id = w.shift_id LEFT JOIN work_shifts r ON r.id = w.return_id JOIN users f ON f.id = w.from_id JOIN users t ON t.id = w.to_id
      WHERE w.status IN ('asked', 'agreed') AND s.starts_at > now() AND ($1 IN (w.from_id, w.to_id) OR ($2 AND w.status = 'agreed')) ORDER BY s.starts_at LIMIT 40`, [user.id, admin])
   const { rows: queues } = await pool.query('SELECT id, name, rota FROM queues WHERE archived_at IS NULL ORDER BY id')
-  const { rows: wards } = await pool.query('SELECT id, name FROM wards WHERE archived_at IS NULL ORDER BY id')
+  const { rows: wards } = await pool.query('SELECT id, name || branch_tail(branch_id) AS name FROM wards WHERE archived_at IS NULL ORDER BY id')
   return { people, shifts, away, mine, open, leave, swaps, queues, wards }
 }
 

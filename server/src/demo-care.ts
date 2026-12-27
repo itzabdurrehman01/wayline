@@ -82,7 +82,7 @@ export async function sampleDispense(actor: User, ticketId: number) {
   for (const p of rows) {
     const handle = (status: string, note: string) => tx(async (db) => {
       const { rowCount } = await db.query(`UPDATE prescriptions SET status = $2, handled_by = $3, handled_at = now(), handled_note = $4 WHERE id = $1 AND status = 'ordered'`, [p.id, status, actor.id, note])
-      if (rowCount && status === 'given') await takeStock(db, actor, p.medicine, 1, { prescription: p.id })
+      if (rowCount && status === 'given') await takeStock(db, actor, p.medicine, 1, { prescription: p.id }, (await db.query('SELECT shelf_branch(visit_id) AS b FROM prescriptions WHERE id = $1', [p.id])).rows[0].b)
     })
     await handle('given', '').catch((e) => { if (!(e instanceof HttpError)) throw e; return handle('not_given', 'Out of stock today') })
   }

@@ -9,7 +9,7 @@ import { HttpError } from './errors.ts'
 import { fileFor, NUMBER } from './files.ts'
 import type { Person } from './people.ts'
 import type { Change } from './queue.ts'
-import { IN_STOCK, takeStock } from './stock.ts'
+import { inStock, takeStock } from './stock.ts'
 import { allergyClash, readResults, SCANS, TESTS } from './tests.ts'
 import { wardOrder } from './wards.ts'
 
@@ -70,7 +70,7 @@ const NOTES = `SELECT n.id, n.kind, n.name, n.detail, ${by('n.added_by')} AS by,
 const VITALS = `SELECT r.id, r.at, r.at::date AS day, r.temperature, r.systolic, r.diastolic, r.pulse, r.oxygen, r.weight, ${by('r.by_id')} AS by FROM vitals r JOIN visits v ON v.id = r.visit_id WHERE v.file_id = $1 ORDER BY r.id DESC LIMIT 12`
 const CONSULTATIONS = `SELECT c.ticket_id AS id, c.visit_id AS "visitId", v.day, c.complaint, c.notes, c.diagnosis, t.advice, q.name AS queue, d.name AS department
   FROM consultations c JOIN visits v ON v.id = c.visit_id JOIN tickets t ON t.id = c.ticket_id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id WHERE v.file_id = $1 ORDER BY c.ticket_id DESC LIMIT 30`
-const PRESCRIPTIONS = `SELECT p.id, p.visit_id AS "visitId", p.ticket_id AS "ticketId", v.day, v.day = current_date AS today, p.medicine, p.dose, p.how_often AS "howOften", p.days, p.note, p.allergy_reason AS "allergyReason", p.status, p.packs, CASE WHEN p.status = 'ordered' THEN ${IN_STOCK} END AS "inStock", p.handled_note AS "handledNote", q.name AS queue
+const PRESCRIPTIONS = `SELECT p.id, p.visit_id AS "visitId", p.ticket_id AS "ticketId", v.day, v.day = current_date AS today, p.medicine, p.dose, p.how_often AS "howOften", p.days, p.note, p.allergy_reason AS "allergyReason", p.status, p.packs, CASE WHEN p.status = 'ordered' THEN ${inStock()} END AS "inStock", p.handled_note AS "handledNote", q.name AS queue
   FROM prescriptions p JOIN visits v ON v.id = p.visit_id JOIN tickets t ON t.id = p.ticket_id JOIN queues q ON q.id = t.queue_id WHERE v.file_id = $1 AND p.status <> 'cancelled' ORDER BY p.visit_id DESC, p.id LIMIT 60`
 const ORDERS = `SELECT o.id, o.visit_id AS "visitId", o.ticket_id AS "ticketId", o.stay_id AS "stayId", o.at::date AS day, (v.day = current_date OR (o.stay_id IS NOT NULL AND (o.status = 'ordered' OR o.done_at::date = current_date))) AS today, o.test, o.status, o.results, o.note, o.done_at AS "doneAt", o.corrected_at IS NOT NULL AS corrected, jsonb_array_length(o.before) AS corrections, coalesce(q.name, 'Ward') AS queue
   FROM lab_orders o JOIN visits v ON v.id = o.visit_id LEFT JOIN tickets t ON t.id = o.ticket_id LEFT JOIN queues q ON q.id = t.queue_id WHERE v.file_id = $1 AND o.status <> 'cancelled' ORDER BY o.visit_id DESC, o.id LIMIT 60`
@@ -225,7 +225,7 @@ export async function dispense(user: User, id: number, given: boolean, note: str
     const { rows: [done] } = await db.query(
     `UPDATE prescriptions SET status = $2, handled_by = $3, handled_at = now(), handled_note = $4, packs = $5 WHERE id = $1 AND status = 'ordered' RETURNING visit_id AS visit, medicine, ${HANDLED}`, [id, given ? 'given' : 'not_given', user.id, note, packs])
     if (!done) throw new HttpError(409, 'This medicine has already been handled. The file is now up to date.')
-    if (given) await takeStock(db, user, done.medicine, packs, { prescription: id })
+    if (given) await takeStock(db, user, done.medicine, packs, { prescription: id }, (await db.query('SELECT shelf_branch($1) AS b', [done.visit])).rows[0].b)
     await chargeVisit(db, done.visit)
     return done
   })

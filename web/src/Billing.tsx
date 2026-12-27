@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { api, dayName, useLive, type Permission } from './api.ts'
@@ -38,7 +39,7 @@ type Bill = Row & {
   payments: { id: number; kind: 'payment' | 'refund'; payer: boolean; method: keyof typeof METHODS; amount: number; reason: string; by: string | null; at: string }[]
 }
 type Choices = { services: { id: number; kind: string; name: string; price: number }[]; payers: { id: number; name: string; percent: number }[] }
-type Shift = { open: { id: number; openedAt: string; startCash: number } | null; last: { closedAt: string; expected: number; counted: number; note: string } | null }
+type Shift = { branches: { id: number; name: string }[]; open: { branch: string; id: number; openedAt: string; startCash: number } | null; last: { branchId: number; closedAt: string; expected: number; counted: number; note: string } | null }
 
 const state = (b: Row, money: (c: number) => string) => b.unpriced ? 'Needs a price' : b.due > 0 ? `${money(b.due)} to pay` : b.due < 0 ? `${money(-b.due)} to give back` : 'Paid'
 
@@ -76,7 +77,7 @@ function Drawer() {
     const value = cents(f.cash)
     if (value === null) return setError('Enter an amount like 12.50.')
     try {
-      if (!closing) setData(await api<Shift>('/billing/shift', { startCash: value }))
+      if (!closing) setData(await api<Shift>('/billing/shift', { startCash: value, ...(f.branchId && { branchId: Number(f.branchId) }) }))
       else {
         const r = await api<{ closed: boolean; expected: number }>('/billing/shift/close', { counted: value, note: f.note ?? '' })
         if (!r.closed) { setError(''); return setExpected(r.expected) }
@@ -87,9 +88,10 @@ function Drawer() {
   }
   return (
     <section className="drawer" aria-label="Cash drawer">
-      {data.open && !closing ? <><p><strong>Your cash drawer is open.</strong> Started {clock(data.open.openedAt)} with {money(data.open.startCash)}.</p><button onClick={() => { setClosing(true); setError('') }}>Close and count</button></>
+      {data.open && !closing ? <><p><strong>Your cash drawer is open.</strong> Started {clock(data.open.openedAt)} with {money(data.open.startCash)}{data.branches.length > 1 && ` at ${data.open.branch}`}.</p><button onClick={() => { setClosing(true); setError('') }}>Close and count</button></>
         : <form key={String(closing)} onSubmit={submit}>
           <p><strong>{closing ? 'Count all the cash in the drawer.' : 'Open your cash drawer to take cash.'}</strong>{!closing && data.last && ` Last closed ${clock(data.last.closedAt)}${data.last.counted === data.last.expected ? ', and it matched.' : `, ${money(Math.abs(data.last.counted - data.last.expected))} ${data.last.counted < data.last.expected ? 'short' : 'over'}.`}`}</p>
+          {!closing && data.branches.length > 1 && <label>Branch<select name="branchId" defaultValue={data.last?.branchId}>{data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
           <Money name="cash" label={closing ? 'Cash counted' : 'Cash in the drawer now'} onType={() => setExpected(null)} />
           {expected !== null && <div className="warning" role="alert"><strong>There should be {money(expected)}.</strong><label>Count again, or say why it’s different<input name="note" required maxLength={200} autoFocus /></label></div>}
           <div className="actions"><button className="primary">{closing ? 'Close drawer' : 'Open drawer'}</button>{closing && <button type="button" onClick={() => { setClosing(false); setExpected(null) }}>Cancel</button>}</div>
@@ -237,7 +239,8 @@ const KINDS: Record<string, string> = { consultation: 'Consultations', test: 'Te
 type Report = {
   bills: { count: number; total: number; discount: number; payerShare: number; paid: number; due: number; unpriced: number }
   methods: { method: keyof typeof METHODS; taken: number; refunded: number }[]
-  shifts: { id: number; name: string; openedAt: string; closedAt: string | null; startCash: number; cash: number; expected: number | null; counted: number | null; note: string }[]
+  branches: { name: string; kept: number }[]
+  shifts: { id: number; branch: string; name: string; openedAt: string; closedAt: string | null; startCash: number; cash: number; expected: number | null; counted: number | null; note: string }[]
   changes: { what: 'discount' | 'refund' | 'cancelled'; billId: number; amount: number | null; reason: string; by: string; at: string }[]
   owed: { patients: number; payers: number }; payers: { name: string; due: number; bills: number }[]
 }
@@ -261,9 +264,10 @@ export function MoneyReport({ watch }: { watch: number[] }) {
         {r.bills.unpriced > 0 && <p>{r.bills.unpriced} {r.bills.unpriced === 1 ? 'item has' : 'items have'} no price yet, so the total will rise.</p>}
         <h2>Money taken on this day</h2>
         {!r.methods.length ? <p>No payments yet.</p> : <div className="scroll"><table><thead><tr><th>How</th><th>Taken</th><th>Refunded</th><th>Kept</th></tr></thead><tbody>{r.methods.map((m) => <tr key={m.method}><th scope="row">{METHODS[m.method]}</th><td>{money(m.taken)}</td><td>{money(m.refunded)}</td><td>{money(m.taken - m.refunded)}</td></tr>)}</tbody></table></div>}
+        {r.branches.length > 1 && <><h2>Money kept, by branch</h2><div className="scroll"><table><tbody>{r.branches.map((b) => <tr key={b.name}><th scope="row">{b.name}</th><td>{money(b.kept)}</td></tr>)}</tbody></table></div><p className="muted">By where each visit began.</p></>}
         <h2>Cash drawers</h2>
         {!r.shifts.length ? <p>No drawer was open.</p> : <div className="scroll"><table><thead><tr><th>Cashier</th><th>Started with</th><th>Cash taken</th><th>Expected</th><th>Counted</th><th>Difference</th></tr></thead><tbody>{r.shifts.map((s) => <tr key={s.id}>
-          <th scope="row">{s.name}<small>{clock(s.openedAt)} {s.closedAt ? `to ${clock(s.closedAt)}` : 'and still open'}</small></th><td>{money(s.startCash)}</td><td>{money(s.cash)}</td><td>{money(s.expected ?? s.startCash + s.cash)}</td><td>{s.counted === null ? 'Not yet' : money(s.counted)}</td>
+          <th scope="row">{s.name}<small>{r.branches.length > 1 && `${s.branch}, `}{clock(s.openedAt)} {s.closedAt ? `to ${clock(s.closedAt)}` : 'and still open'}</small></th><td>{money(s.startCash)}</td><td>{money(s.cash)}</td><td>{money(s.expected ?? s.startCash + s.cash)}</td><td>{s.counted === null ? 'Not yet' : money(s.counted)}</td>
           <td className="wrap">{s.counted === null || s.expected === null ? '' : s.counted === s.expected ? 'None' : <strong className="error">{money(Math.abs(s.counted - s.expected))} {s.counted < s.expected ? 'short' : 'over'}<small>{s.note}</small></strong>}</td></tr>)}</tbody></table></div>}
         <h2>Discounts, refunds and items taken off</h2>
         {!r.changes.length ? <p>None.</p> : <ul className="mini-list">{r.changes.map((c, i) => <li key={i}><strong>{c.by}</strong> {CHANGE[c.what]} {c.amount === null ? 'an unknown amount' : money(c.amount)} on bill {billNumber(c.billId)}.<span className="muted"> {c.reason}, {clock(c.at)}</span></li>)}</ul>}

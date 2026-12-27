@@ -5,7 +5,7 @@ import { moveCall, takeCall } from './ambulances.ts'
 import { SAMPLE_NAMES } from './demo-care.ts'
 import { pool, tx, type Db } from './db.ts'
 import type { Change } from './queue.ts'
-import { placeOrder, receive, suggestions } from './stock.ts'
+import { moveBatch, placeOrder, receive, suggestions } from './stock.ts'
 import { endJob, report, takeJob } from './upkeep.ts'
 
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]
@@ -116,19 +116,25 @@ export async function houseStep(autopilot: User): Promise<{ changed: boolean; ar
   }
 
   const order = await one(`SELECT o.id, l.medicine_id AS medicine, l.packs - l.received AS packs FROM purchase_orders o JOIN purchase_lines l ON l.order_id = o.id AND l.received < l.packs WHERE o.status = 'ordered'
-     AND o.at < now() - CASE WHEN (SELECT coalesce(sum(packs), 0) FROM batches b WHERE b.medicine_id = l.medicine_id AND b.expires > current_date) < 4 THEN interval '3 minutes' ELSE interval '25 minutes' END ORDER BY o.id LIMIT 1`)
+     AND o.at < now() - CASE WHEN (SELECT coalesce(sum(packs), 0) FROM batches b WHERE b.medicine_id = l.medicine_id AND b.branch_id = o.branch_id AND b.expires > current_date) < 4 THEN interval '3 minutes' ELSE interval '25 minutes' END ORDER BY o.id LIMIT 1`)
   if (order) {
     const { expires } = await one(`SELECT current_date + 200 + floor(random() * 400)::int AS expires`)
     return receive(autopilot, order.id, { medicineId: order.medicine, number: `B${digits(5)}`, expires, packs: order.packs }).then(() => done)
   }
   // Only when a medicine has nearly run out: the rest is for a visitor to order.
   const empty = await one(
-    `SELECT m.supplier_id AS supplier FROM medicines m WHERE m.archived_at IS NULL AND m.supplier_id IS NOT NULL AND (SELECT coalesce(sum(packs), 0) FROM batches b WHERE b.medicine_id = m.id AND b.expires > current_date) < 4
+    `SELECT m.supplier_id AS supplier FROM medicines m WHERE m.archived_at IS NULL AND m.supplier_id IS NOT NULL AND (SELECT coalesce(sum(packs), 0) FROM batches b WHERE b.medicine_id = m.id AND b.branch_id = first_branch() AND b.expires > current_date) < 4
        AND NOT EXISTS (SELECT 1 FROM purchase_lines l JOIN purchase_orders o ON o.id = l.order_id WHERE l.medicine_id = m.id AND o.status = 'ordered') LIMIT 1`)
   if (empty) {
     const lines = (await suggestions()).filter((s) => s.supplierId === empty.supplier).map(({ medicineId, packs }) => ({ medicineId, packs }))
     if (lines.length) return placeOrder(autopilot, { supplierId: empty.supplier, lines }).then(() => done)
   }
+
+  // The clinic's shelf is filled from the main hospital's.
+  const clinic = await one(
+    `SELECT b.branch_id AS branch, (SELECT x.id FROM batches x WHERE x.medicine_id = b.medicine_id AND x.branch_id = first_branch() AND x.expires > current_date AND x.packs >= 20 ORDER BY x.packs DESC LIMIT 1) AS batch
+     FROM batches b JOIN branches r ON r.id = b.branch_id AND r.archived_at IS NULL WHERE b.branch_id <> first_branch() GROUP BY b.branch_id, b.medicine_id HAVING coalesce(sum(b.packs) FILTER (WHERE b.expires > current_date), 0) < 4 LIMIT 1`)
+  if (clinic?.batch) return moveBatch(autopilot, clinic.batch, { packs: 10, branchId: clinic.branch }).then(() => done)
 
   const job = await one(`SELECT id, status FROM jobs WHERE bed_id IS NULL AND status IN ('open', 'taken') AND coalesce(taken_at, at) < now() - interval '40 minutes' ORDER BY id LIMIT 1`)
   if (job) return (job.status === 'open' ? takeJob(autopilot, job.id) : endJob(autopilot, job.id, true, 'Fixed')).then(() => done)

@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { createApp } from './app.ts'
 import { config } from './config.ts'
 import { autopilotUser, startAutopilot } from './autopilot.ts'
-import { addDemoBranch } from './demo-branch.ts'
+import { addDemoBranch, stockDemoBranch } from './demo-branch.ts'
 import { migrate, pool } from './db.ts'
 import { seedHistory } from './history.ts'
 import { startMonitors } from './monitor/demo.ts'
@@ -18,7 +18,7 @@ if (config.demo) {
   await upgradeDemo() // before seeding, which looks for its own names
   await seed()
   await seedNotices()
-  await addDemoBranch().catch((e) => console.error('Second branch not added:', e.message))
+  await addDemoBranch().then(stockDemoBranch).catch((e) => console.error('Second branch not added:', e.message))
   await seedHistory().catch((e) => console.error('Sample history not added:', e.message))
 }
 else await migrate()

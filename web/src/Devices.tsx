@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import { useEffect, useState } from 'react'
 import { t } from '../../mobile/src/lib/language.ts'
 import { send, type Who } from './login.ts'

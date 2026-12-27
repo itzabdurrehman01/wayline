@@ -8,6 +8,7 @@ import { pool, tx, type Db } from './db.ts'
 import { HttpError } from './errors.ts'
 import { NUMBER } from './files.ts'
 import { consulting } from './records.ts'
+import { listBranches } from './branches.ts'
 import { takeStock } from './stock.ts'
 import { allergyClash } from './tests.ts'
 import { id, name, time } from './validate.ts'
@@ -29,7 +30,8 @@ export const taskBody = z.object({ what: words(3, 200, 'Write what needs doing.'
 export const stayNoteBody = z.object({ text: words(2, 1500, 'Write a note.'), handover: z.boolean().default(false) })
 export const leaveBody = z.object({ diagnosis: words(2, 300, 'Enter the diagnosis.'), treatment: words(3, 3000, 'Write what was done.'), medicines: maybe(2000), advice: maybe(2000), usualDoctor: maybe(160) })
 export const wardBody = z.object({
-  name, location: words(1, 80, 'Enter a location.'), visitFrom: time, visitTo: time, visitors: z.number().int().min(0).max(10),
+  name, location: words(1, 80, 'Enter a location.'), visitFrom: time, visitTo: time, visitors: z.number().int().min(0).max(10), branchId: id.nullish(), // left out: the first branch, or where it is now
+ 
   beds: z.array(z.object({ id: id.optional(), name: words(1, 30, 'Enter a name for each bed.') })).min(1, 'Add at least one bed.').max(80),
 }).refine((w) => w.visitTo > w.visitFrom, 'Visiting must end after it starts.')
 export const thingBody = z.object({ kind: z.enum(['theatre', 'equipment']), name })
@@ -79,12 +81,12 @@ const LATE = `((SELECT count(*) FROM (${DUE}) x WHERE x.stay_id = s.id AND x.due
 /** Administrators see which beds are taken, but not by whom. */
 export async function bedMap(user: User) {
   const { rows: wards } = await pool.query(
-    `SELECT id, name, location, to_char(visit_from, 'HH24:MI') AS "visitFrom", to_char(visit_to, 'HH24:MI') AS "visitTo", visitors FROM wards WHERE archived_at IS NULL ORDER BY id`)
+    `SELECT id, name || branch_tail(branch_id) AS name, location, to_char(visit_from, 'HH24:MI') AS "visitFrom", to_char(visit_to, 'HH24:MI') AS "visitTo", visitors FROM wards WHERE archived_at IS NULL ORDER BY id`)
   const { rows: beds } = await pool.query(
     `SELECT b.id, b.ward_id, b.name, b.state, b.changed_at AS "changedAt", s.id AS stay, s.file_id AS "fileId", f.name AS patient, s.admitted_at AS "admittedAt", s.doctor_id AS "doctorId", (SELECT name FROM users WHERE id = s.doctor_id) AS doctor, ${LATE} AS late
      FROM beds b LEFT JOIN bed_uses u ON u.bed_id = b.id AND u.to_at IS NULL LEFT JOIN stays s ON s.id = u.stay_id LEFT JOIN patient_files f ON f.id = s.file_id WHERE b.archived_at IS NULL ORDER BY b.id`)
   const { rows: waiting } = await pool.query(
-    `SELECT s.id, s.file_id AS "fileId", f.name, ${NUMBER} AS number, s.reason, w.name AS ward, s.ward_id AS "wardId", s.asked_at AS "askedAt", s.doctor_id AS "doctorId", (SELECT name FROM users WHERE id = s.doctor_id) AS doctor
+    `SELECT s.id, s.file_id AS "fileId", f.name, ${NUMBER} AS number, s.reason, w.name || branch_tail(w.branch_id) AS ward, s.ward_id AS "wardId", s.asked_at AS "askedAt", s.doctor_id AS "doctorId", (SELECT name FROM users WHERE id = s.doctor_id) AS doctor
      FROM stays s JOIN patient_files f ON f.id = s.file_id JOIN wards w ON w.id = s.ward_id WHERE s.status = 'waiting' ORDER BY s.asked_at`)
   const open = user.role !== 'admin'
   return {
@@ -225,12 +227,12 @@ export async function askForMore(user: User, medicineId: number): Promise<number
 }
 /** The pharmacy sends packs, which leave the shelf and join the bill, or says why it can't. */
 export const sendToWard = (user: User, supplyId: number, b: z.infer<typeof supplyBody>) => tx(async (db) => {
-  const { rows: [found] } = await db.query('SELECT m.stay_id, m.medicine FROM ward_supplies x JOIN ward_medicines m ON m.id = x.medicine_id WHERE x.id = $1', [supplyId])
+  const { rows: [found] } = await db.query('SELECT m.stay_id, m.medicine, w.branch_id AS branch FROM ward_supplies x JOIN ward_medicines m ON m.id = x.medicine_id JOIN stays s ON s.id = m.stay_id JOIN wards w ON w.id = s.ward_id WHERE x.id = $1', [supplyId])
   if (!found) throw new HttpError(404, 'That request no longer exists.')
   const s = await lockStay(db, found.stay_id, 'waiting', 'in')
   const { rowCount } = await db.query(`UPDATE ward_supplies SET status = $2, packs = $3, note = $4, handled_by = $5, handled_at = now() WHERE id = $1 AND status = 'asked'`, [supplyId, b.packs ? 'sent' : 'refused', b.packs, b.note, user.id])
   if (!rowCount) throw new HttpError(409, 'Someone has already handled this.')
-  if (b.packs) await takeStock(db as pg.PoolClient, user, found.medicine, b.packs, { supply: supplyId })
+  if (b.packs) await takeStock(db as pg.PoolClient, user, found.medicine, b.packs, { supply: supplyId }, found.branch)
   await chargeVisit(db, s.visit_id)
 })
 
@@ -343,10 +345,10 @@ export async function myStay(userId: number, memberId: number | null) {
 // ---- Setting up ----
 export async function wardSetup() {
   const { rows: wards } = await pool.query(
-    `SELECT w.id, w.name, w.location, to_char(w.visit_from, 'HH24:MI') AS "visitFrom", to_char(w.visit_to, 'HH24:MI') AS "visitTo", w.visitors,
+    `SELECT w.id, w.name, w.branch_id AS "branchId", w.location, to_char(w.visit_from, 'HH24:MI') AS "visitFrom", to_char(w.visit_to, 'HH24:MI') AS "visitTo", w.visitors,
             (SELECT coalesce(json_agg(json_build_object('id', b.id, 'name', b.name) ORDER BY b.id), '[]') FROM beds b WHERE b.ward_id = w.id AND b.archived_at IS NULL) AS beds FROM wards w WHERE w.archived_at IS NULL ORDER BY w.id`)
   const { rows: things } = await pool.query('SELECT id, kind, name FROM theatre_things WHERE archived_at IS NULL ORDER BY kind, id')
-  return { wards, things }
+  return { wards, things, branches: await listBranches() }
 }
 const removeBeds = async (db: pg.PoolClient, bedIds: number[]) => {
   await db.query('SELECT 1 FROM beds WHERE id = ANY($1) ORDER BY id FOR UPDATE', [bedIds])
@@ -355,10 +357,11 @@ const removeBeds = async (db: pg.PoolClient, bedIds: number[]) => {
   await db.query('UPDATE beds SET archived_at = now() WHERE id = ANY($1)', [bedIds])
 }
 export const saveWard = (wardId: number | null, b: z.infer<typeof wardBody>) => tx(async (db) => {
-  const values = [b.name, b.location, b.visitFrom, b.visitTo, b.visitors]
+  const values = [b.name, b.location, b.visitFrom, b.visitTo, b.visitors, b.branchId ?? null]
+  if (b.branchId && !(await db.query('SELECT 1 FROM branches WHERE id = $1 AND archived_at IS NULL', [b.branchId])).rowCount) throw new HttpError(404, 'That branch no longer exists.')
   const { rows: [w] } = wardId === null
-    ? await db.query('INSERT INTO wards (name, location, visit_from, visit_to, visitors) VALUES ($1, $2, $3, $4, $5) RETURNING id', values)
-    : await db.query('UPDATE wards SET name = $1, location = $2, visit_from = $3, visit_to = $4, visitors = $5 WHERE id = $6 AND archived_at IS NULL RETURNING id', [...values, wardId])
+    ? await db.query('INSERT INTO wards (name, location, visit_from, visit_to, visitors, branch_id) VALUES ($1, $2, $3, $4, $5, coalesce($6, first_branch())) RETURNING id', values)
+    : await db.query('UPDATE wards SET name = $1, location = $2, visit_from = $3, visit_to = $4, visitors = $5, branch_id = coalesce($6, branch_id) WHERE id = $7 AND archived_at IS NULL RETURNING id', [...values, wardId])
   if (!w) throw new HttpError(404, 'That ward no longer exists.')
   const { rows: now } = await db.query('SELECT id FROM beds WHERE ward_id = $1 AND archived_at IS NULL', [w.id])
   const kept = b.beds.flatMap((x) => x.id ?? [])

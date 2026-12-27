@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import { useState } from 'react'
 import { api, dayName, useLive } from './api.ts'
 import { Tape } from './Site.tsx'

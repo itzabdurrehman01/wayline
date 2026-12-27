@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 // What a job looks back on: the cashier's books, a machine's history, what patients say, and who did what.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'

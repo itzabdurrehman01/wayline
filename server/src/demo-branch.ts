@@ -1,6 +1,6 @@
 // Demo only: a small second building, so visitors can see how a hospital with branches works.
 import { randomBytes } from 'node:crypto'
-import { tx } from './db.ts'
+import { pool, tx } from './db.ts'
 
 const URDU = { 'Canal Road clinic': 'کینال روڈ کلینک', 'Civil Lines': 'سول لائنز', 'Family clinic': 'فیملی کلینک', 'Dr. Mehwish Tariq': 'ڈاکٹر مہوش طارق', 'Family medicine': 'خاندانی طب', 'Garden entrance': 'باغ والا دروازہ' }
 
@@ -26,3 +26,9 @@ export const addDemoBranch = () => tx(async (db) => {
   // One pharmacist runs both windows.
   await db.query(`INSERT INTO staff_queues SELECT u.id, q.id FROM users u, queues q WHERE u.email = 'pharmacy@demo.test' AND q.prefix = 'RP' ON CONFLICT DO NOTHING`)
 })
+
+/** The clinic's own small medicine shelf, once. */
+export const stockDemoBranch = () => pool.query(
+  `WITH c AS (SELECT id FROM branches WHERE name = 'Canal Road clinic' AND archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM batches b WHERE b.branch_id = branches.id)),
+     n AS (INSERT INTO batches (medicine_id, branch_id, number, expires, packs) SELECT m.id, c.id, 'C' || lpad((m.id * 7919 % 100000)::text, 5, '0'), current_date + 120 + m.id * 9 % 200, m.reorder_at + 12 FROM medicines m, c WHERE m.archived_at IS NULL AND m.reorder_at > 0 RETURNING id, packs)
+   INSERT INTO stock_moves (batch_id, change, kind, note, by_id) SELECT n.id, n.packs, 'counted', 'First count', (SELECT id FROM users WHERE email = 'admin@demo.test') FROM n`)

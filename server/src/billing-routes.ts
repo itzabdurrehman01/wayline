@@ -25,7 +25,8 @@ export function billingRoutes(app: Express, demo: boolean) {
   app.get('/api/billing/shift', cashier, async (req, res) => { res.json(await billing.myShift(req.user)) })
   const cash = z.number().int('Enter an amount like 12.50.').min(0).max(1_000_000_000)
   app.post('/api/billing/shift', cashier, async (req, res) => {
-    await billing.openShift(req.user, z.object({ startCash: cash }).parse(req.body).startCash)
+    const body = z.object({ startCash: cash, branchId: id.optional() }).parse(req.body)
+    await billing.openShift(req.user, body.startCash, body.branchId)
     res.json(await billing.myShift(req.user))
   })
   app.post('/api/billing/shift/close', cashier, async (req, res) => {

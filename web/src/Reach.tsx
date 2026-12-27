@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, useLive } from './api.ts'
 

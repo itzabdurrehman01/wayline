@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import { StayMonitor } from './Monitors.tsx'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'

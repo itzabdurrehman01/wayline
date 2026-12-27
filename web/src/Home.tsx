@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say */
 // The first page of every portal, the bell, the list of queues, and the person's own page.
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'

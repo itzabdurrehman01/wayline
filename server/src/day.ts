@@ -83,11 +83,14 @@ const PAGES: Record<Exclude<User['portal'], 'patient'>, (user: User) => Promise<
   },
   async pharmacy(user) {
     const [d, p, low, old] = await Promise.all([queueDay(true, user), row(`SELECT count(*) FILTER (WHERE status = 'ordered')::int AS open, count(*) FILTER (WHERE status = 'given')::int AS given FROM prescriptions WHERE at >= current_date`),
-      rows(`SELECT * FROM (SELECT m.id, m.name, m.reorder_at, coalesce((SELECT sum(packs) FROM batches b WHERE b.medicine_id = m.id AND b.expires > current_date), 0)::int AS packs FROM medicines m WHERE m.archived_at IS NULL) x WHERE packs <= reorder_at ORDER BY packs LIMIT 6`),
+      // At every branch whose pharmacy they work in.
+      rows(`SELECT * FROM (SELECT m.id || '-' || r.id AS id, m.name || branch_tail(r.id) AS name, m.reorder_at, r.id AS branch, (SELECT coalesce(sum(packs), 0) FROM batches b WHERE b.medicine_id = m.id AND b.branch_id = r.id AND b.expires >= current_date)::int AS packs
+              FROM medicines m CROSS JOIN (SELECT DISTINCT d.branch_id AS id FROM staff_queues s JOIN queues q ON q.id = s.queue_id JOIN departments d ON d.id = q.department_id WHERE s.user_id = $1 AND d.kind = 'pharmacy') r
+              WHERE m.archived_at IS NULL AND (r.id = first_branch() OR EXISTS (SELECT 1 FROM batches b WHERE b.medicine_id = m.id AND b.branch_id = r.id))) x WHERE packs <= reorder_at ORDER BY packs LIMIT 6`, [user.id]),
       row(`SELECT count(*)::int AS n FROM batches WHERE packs > 0 AND expires <= current_date + 60`)])
     return { tiles: [
       { label: 'Waiting now', value: d.waiting, hint: `${d.seen} served today`, to: '/queues' }, { label: 'Medicines to prepare', value: p.open, hint: `${p.given} given today`, to: '/queues' }, { label: 'Running low', value: low.length, hint: 'At or under the reorder level', to: '/stock', tone: act(low.length) }, { label: 'Batches expiring', value: old.n, hint: 'Within 60 days', to: '/stock', tone: old.n ? 'watch' : undefined },
-    ], items: low.map((m) => ({ id: `stock-${m.id}`, level: m.packs ? 'info' : 'urgent', title: `${m.name} is ${m.packs ? 'running low' : 'out of stock'}`, text: `${count(m.packs, 'pack')} left. Reorder at ${m.reorder_at}.`, at: null, to: '/stock' })) }
+    ], items: low.map((m) => ({ id: `stock-${m.id}`, level: m.packs ? 'info' : 'urgent', title: `${m.name} is ${m.packs ? 'running low' : 'out of stock'}`, text: `${count(m.packs, 'pack')} left. Reorder at ${m.reorder_at}.`, at: null, to: `/stock?branch=${m.branch}` })) }
   },
   async cashier(user) {
     const [b, t, unpriced] = await Promise.all([row(`SELECT count(*) FILTER (WHERE due > 0)::int AS n, coalesce(sum(due) FILTER (WHERE due > 0), 0)::float AS due, count(*) FILTER (WHERE unpriced > 0)::int AS unpriced FROM bill_totals`),

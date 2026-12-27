@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import { useState } from 'react'
 import { api, dayName, HOUSE, useLive, WARDS, type User } from './api.ts'
 import { Dialog, useSend } from './Wards.tsx'

@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/page */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { OnTheWay } from './Ambulances.tsx'
