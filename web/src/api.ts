@@ -6,10 +6,12 @@ export type QueueRef = { id: number; name: string; prefix: string; departmentId:
 export type Ticket = {
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped'; counterId: number | null
   priority: boolean; priorityReason: string | null; checkedIn: boolean; joinedAt: string; startedAt: string | null
-  patientName: string; phone: string | null; route: number[]; code: string
+  patientName: string; phone: string | null; route: number[]; code: string; slot: string | null
 }
 export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
+export type Appointment = { id: number; day: string; time: string; lateMinutes: number; lapsed: boolean; today: boolean; patientName: string; phone: string | null }
 export type Board = {
+  bookable: boolean; appointments: Appointment[]
   arrival: Arrival | null
   id: number; name: string; detail: string; status: 'open' | 'paused' | 'closed'; dailyLimit: number
   department: string; location: string; color: string; counters: { id: number; name: string }[]; tickets: Ticket[]
@@ -17,7 +19,10 @@ export type Board = {
 }
 export type Department = {
   id: number; name: string; location: string; color: string; selfJoin: boolean
-  queues: { id: number; name: string; detail: string; status: string; waiting: number }[]
+  queues: {
+    id: number; name: string; detail: string; status: string; waiting: number; full: boolean; hours: 'open' | 'off' | 'finished'
+    wait: { low: number; high: number }; arrival: Arrival | null; nextSlot: { day: string; time: string; today: boolean } | null
+  }[]
 }
 export type Display = {
   id: number; name: string; location: string; color: string; next: string[]
@@ -73,3 +78,7 @@ export function useLive<T>(path: string | null, queueIds: number[]) {
   }, [watching, reload])
   return { data, setData, error, reload }
 }
+
+/** A calendar day such as "Mon 4 Jan", without shifting it to another time zone. */
+export const dayName = (day: string, options: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' }) =>
+  new Date(`${day}T12:00`).toLocaleDateString('en-GB', options)

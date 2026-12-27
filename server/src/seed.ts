@@ -42,6 +42,7 @@ export async function seed() {
         const { rows: [queue] } = await db.query(
           `INSERT INTO queues (department_id, name, detail, prefix, daily_limit, default_minutes, qr_token) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
           [dep.id, q.name, q.detail, q.prefix, q.limit, q.minutes, randomBytes(16).toString('hex')])
+        if (d.selfJoin) await db.query(`UPDATE queues SET book_from = '09:00', book_to = '17:00' WHERE id = $1`, [queue.id])
         await db.query('INSERT INTO counters (queue_id, name) SELECT $1, unnest($2::text[])', [queue.id, q.rooms])
         // Doctors see patients every day in the demo, so it works whenever you try it.
         if (d.selfJoin) await db.query(`INSERT INTO queue_hours SELECT $1, day, '00:00', '23:59' FROM generate_series(0, 6) day`, [queue.id])

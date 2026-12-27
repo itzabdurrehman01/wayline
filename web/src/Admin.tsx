@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { api, useLive } from './api.ts'
+import { api, dayName, useLive } from './api.ts'
 import { HospitalMap, MapKey } from './HospitalMap.tsx'
 import { Activity } from './Insights.tsx'
 
 type Overview = { queues: { id: number; name: string; department: string; color: string; status: string; waiting: number; served: number; noShows: number; averageWait: number | null }[] }
 type Dept = { id: number; name: string; location: string; color: string; selfJoin: boolean }
 type Hours = { weekday: number; opens: string; closes: string }
+type Booking = { from: string; to: string; minutes: number }
+type Day = { queueId: number; day: string; opens: string | null; closes: string | null; note: string }
 type Room = { id?: number; name: string }
-type Queue = { id: number; departmentId: number; name: string; detail: string; prefix: string; dailyLimit: number; minutes: number; rooms: Room[]; hours: Hours[] }
+type Queue = { id: number; departmentId: number; name: string; detail: string; prefix: string; dailyLimit: number; minutes: number; rooms: Room[]; hours: Hours[]; booking: Booking | null }
 type Person = { id: number; name: string; email: string; role: 'admin' | 'reception' | 'staff'; queueIds: number[] }
-type Setup = { departments: Dept[]; queues: Queue[]; people: Person[] }
-type Editing = { kind: 'department'; item?: Dept } | { kind: 'queue'; item?: Queue } | { kind: 'person'; item?: Person }
+type Setup = { departments: Dept[]; queues: Queue[]; people: Person[]; days: Day[] }
+type Editing = { kind: 'department'; item?: Dept } | { kind: 'queue'; item?: Queue } | { kind: 'person'; item?: Person } | { kind: 'day' }
 
 const ROLES = { staff: 'Queue staff', reception: 'Reception', admin: 'Administrator' }
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -58,14 +60,21 @@ export function Overview() {
 export function Setup({ onChange }: { onChange: () => void }) {
   const { data: setup, error, reload } = useLive<Setup>('/admin/setup', [])
   const [editing, setEditing] = useState<Editing | null>(null)
+  const [undoing, setUndoing] = useState(false)
+  const [problem, setProblem] = useState('')
   if (!setup) return <p>{error || 'Loading…'}</p>
   const close = () => setEditing(null)
   const saved = () => { close(); void reload(); onChange() }
   const queueName = (id: number) => setup.queues.find((q) => q.id === id)?.name
+  async function undo(d: Day) {
+    setUndoing(true); setProblem('')
+    try { await api(`/admin/days/${d.queueId}/${d.day}`, {}, 'DELETE'); await reload() } catch (e) { setProblem((e as Error).message) }
+    setUndoing(false)
+  }
   return (
     <div className="admin">
       <h1>Departments and staff</h1>
-      {error && <p className="error" role="alert">{error}</p>}
+      {(problem || error) && <p className="error" role="alert">{problem || error}</p>}
       <div className="heading"><h2>Departments</h2><button onClick={() => setEditing({ kind: 'department' })}>Add department</button></div>
       <div className="scroll"><table>
         <thead><tr><th>Name</th><th>Location</th><th>Joining</th><th /></tr></thead>
@@ -79,15 +88,24 @@ export function Setup({ onChange }: { onChange: () => void }) {
 
       <div className="heading"><h2>Queues</h2><button disabled={!setup.departments.length} onClick={() => setEditing({ kind: 'queue' })}>Add queue</button></div>
       <div className="scroll"><table>
-        <thead><tr><th>Doctor or service</th><th>Hours</th><th>Rooms</th><th /></tr></thead>
+        <thead><tr><th>Doctor or service</th><th>Hours</th><th>Appointments</th><th>Rooms</th><th /></tr></thead>
         <tbody>{setup.queues.map((q) => (
           <tr key={q.id} style={{ '--line': setup.departments.find((d) => d.id === q.departmentId)?.color } as React.CSSProperties}>
             <th scope="row">{q.name}<small>Tokens {q.prefix}, up to {q.dailyLimit} a day</small></th>
-            <td className="wrap">{describeHours(q.hours)}</td><td className="wrap">{q.rooms.map((r) => r.name).join(', ')}</td>
+            <td className="wrap">{describeHours(q.hours)}</td><td className="wrap">{q.booking ? `${q.booking.from} to ${q.booking.to}, every ${q.booking.minutes} min` : 'Walk-in only'}</td><td className="wrap">{q.rooms.map((r) => r.name).join(', ')}</td>
             <td><button aria-label={`Edit ${q.name}`} onClick={() => setEditing({ kind: 'queue', item: q })}>Edit</button></td>
           </tr>
         ))}</tbody>
       </table></div>
+
+      <div className="heading"><h2>Days off and special hours</h2><button disabled={!setup.queues.length} onClick={() => setEditing({ kind: 'day' })}>Change a day</button></div>
+      {!setup.days.length ? <p>Everyone keeps their usual hours.</p> : <div className="scroll"><table>
+        <thead><tr><th>Day</th><th>Who</th><th>Hours</th><th>Reason</th><th /></tr></thead>
+        <tbody>{setup.days.map((d) => (
+          <tr key={`${d.queueId} ${d.day}`}><th scope="row">{dayName(d.day)}</th><td>{queueName(d.queueId)}</td><td>{d.opens ? `${d.opens} to ${d.closes}` : 'Day off'}</td><td className="wrap">{d.note}</td>
+            <td><button disabled={undoing} aria-label={`Undo ${dayName(d.day)} for ${queueName(d.queueId)}`} onClick={() => undo(d)}>Undo</button></td></tr>
+        ))}</tbody>
+      </table></div>}
 
       <div className="heading"><h2>Staff</h2><button onClick={() => setEditing({ kind: 'person' })}>Add staff member</button></div>
       <div className="scroll"><table>
@@ -101,6 +119,7 @@ export function Setup({ onChange }: { onChange: () => void }) {
 
       {editing?.kind === 'department' && <DepartmentForm item={editing.item} onClose={close} onSaved={saved} />}
       {editing?.kind === 'queue' && <QueueForm item={editing.item} departments={setup.departments} onClose={close} onSaved={saved} />}
+      {editing?.kind === 'day' && <DayForm queues={setup.queues} onClose={close} onSaved={saved} />}
       {editing?.kind === 'person' && <PersonForm item={editing.item} queues={setup.queues} onClose={close} onSaved={saved} />}
     </div>
   )
@@ -160,6 +179,7 @@ const DepartmentForm = ({ item, ...p }: FormProps & { item?: Dept }) => (
 function QueueForm({ item, departments, ...p }: FormProps & { item?: Queue; departments: Dept[] }) {
   const [rooms, setRooms] = useState<Room[]>(item?.rooms ?? [{ name: '' }])
   const [hours, setHours] = useState<Hours[]>(item?.hours ?? [])
+  const [booking, setBooking] = useState<Booking | null>(item?.booking ?? null)
   const setRoom = (i: number, name: string) => setRooms((all) => all.map((r, j) => j === i ? { ...r, name } : r))
   const setDay = (day: number, change: Partial<Hours>) => setHours((all) => all.map((h) => h.weekday === day ? { ...h, ...change } : h))
   const toggle = (day: number, on: boolean) => setHours((all) => on
@@ -169,7 +189,7 @@ function QueueForm({ item, departments, ...p }: FormProps & { item?: Queue; depa
     <Editor {...p} noun="queue" name={item?.name} path="queues" id={item?.id} warning="Past visits keep its name. Its check-in poster stops working."
       read={(f) => ({
         departmentId: Number(f.get('departmentId')), name: f.get('name'), detail: f.get('detail'), prefix: f.get('prefix'),
-        dailyLimit: Number(f.get('dailyLimit')), minutes: Number(f.get('minutes')), rooms, hours,
+        dailyLimit: Number(f.get('dailyLimit')), minutes: Number(f.get('minutes')), rooms, hours, booking,
       })}>
       <label>Department<select name="departmentId" defaultValue={item?.departmentId}>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
       <label>Doctor or service<input name="name" required minLength={2} defaultValue={item?.name} /></label>
@@ -199,7 +219,58 @@ function QueueForm({ item, departments, ...p }: FormProps & { item?: Queue; depa
           )
         })}
       </fieldset>
+      <fieldset><legend>Appointments</legend>
+        <label className="check"><input type="checkbox" checked={!!booking} onChange={(e) => setBooking(e.target.checked ? { from: '09:00', to: '17:00', minutes: 30 } : null)} />Patients can book a time</label>
+        {booking && <>
+          <small>One booking for each slot. Make slots longer than a usual visit, so walk-ins are seen in between.</small>
+          <div className="row wrap-row"><input type="time" required aria-label="First appointment" value={booking.from} onChange={(e) => setBooking({ ...booking, from: e.target.value })} />to
+            <input type="time" required aria-label="Appointments end" value={booking.to} onChange={(e) => setBooking({ ...booking, to: e.target.value })} />every
+            <input type="number" required min={5} max={240} aria-label="Minutes between appointments" value={booking.minutes || ''} onChange={(e) => setBooking({ ...booking, minutes: Number(e.target.value) })} />min</div>
+        </>}
+      </fieldset>
     </Editor>
+  )
+}
+
+function DayForm({ queues, onClose, onSaved }: FormProps & { queues: Queue[] }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [off, setOff] = useState(true)
+  const [inTheWay, setInTheWay] = useState(0)
+  const [toCall, setToCall] = useState(0)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget), who = f.get('who')
+    setBusy(true); setError('')
+    try {
+      const res = await api<{ saved: boolean; inTheWay: number; toCall: number }>('/admin/days', {
+        queueIds: who === 'all' ? queues.map((q) => q.id) : [Number(who)], day: f.get('day'), note: f.get('note'),
+        opens: off ? null : f.get('opens'), closes: off ? null : f.get('closes'), cancelBooked: inTheWay > 0,
+      })
+      if (!res.saved) setInTheWay(res.inTheWay)
+      else if (res.toCall) setToCall(res.toCall)
+      else return onSaved()
+    } catch (err) { setError((err as Error).message) }
+    setBusy(false)
+  }
+  return (
+    <dialog ref={dialog} onClose={toCall ? onSaved : onClose} aria-labelledby="day-title">
+      {toCall ? <><h2 id="day-title">Saved</h2><p>{toCall} cancelled {toCall === 1 ? 'appointment was' : 'appointments were'} booked at reception, so {toCall === 1 ? 'that patient needs' : 'those patients need'} a phone call. People who booked in the app have been told.</p>
+        <div className="dialog-actions"><button className="primary" onClick={() => dialog.current?.close()}>Done</button></div></>
+      : <form onSubmit={submit} onChange={() => setInTheWay(0)}>
+        <h2 id="day-title">Change a day</h2>
+        <label>Who<select name="who"><option value="all">The whole hospital</option>{queues.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</select></label>
+        <label>Day<input name="day" type="date" required /></label>
+        <label className="check"><input type="checkbox" checked={off} onChange={(e) => setOff(e.target.checked)} />Day off</label>
+        {!off && <div className="row"><input type="time" name="opens" required aria-label="Opens" defaultValue="09:00" />to<input type="time" name="closes" required aria-label="Closes" defaultValue="13:00" /></div>}
+        <label>Reason (optional)<input name="note" maxLength={80} placeholder="Public holiday" /></label>
+        {inTheWay > 0 && <p role="alert"><strong>{inTheWay} {inTheWay === 1 ? 'appointment is' : 'appointments are'} booked then.</strong> Saving cancels {inTheWay === 1 ? 'it' : 'them'} and tells the patients who booked in the app.</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="dialog-actions"><button type="button" onClick={() => dialog.current?.close()}>Go back</button><button className="primary" disabled={busy}>{inTheWay ? `Cancel ${inTheWay} and save` : 'Save day'}</button></div>
+      </form>}
+    </dialog>
   )
 }
 

@@ -1,7 +1,7 @@
 import QRCode from 'qrcode'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { api, useLive, type Arrival, type Board, type Department, type Ticket, type User } from './api.ts'
+import { api, dayName, useLive, type Appointment, type Arrival, type Board, type Department, type Ticket, type User } from './api.ts'
 
 const since = (iso: string, now: number) => Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000))
 
@@ -92,13 +92,14 @@ export function Console({ user, id, focus, embedded }: Props) {
 
       <div className="columns">
         <section>
+          {!embedded && <Appointments list={board.appointments} busy={busy} onAct={(a, action) => run(`/staff/appointments/${a.id}/${action}`)} />}
           <h2>Waiting ({waiting.length})</h2>
           {waiting.length === 0 && <p>The queue is empty.</p>}
           <ol className="line">
             {waiting.map((t) => (
               <li key={t.id} className={`${t.checkedIn ? '' : 'away'}${t.id === focus ? ' focus' : ''}`}>
                 <b>{t.token}</b>
-                <span>{t.patientName}{t.priority && <em>Priority: {t.priorityReason}</em>}</span>
+                <span>{t.patientName}{t.slot && <small className="slot">Booked for {t.slot}</small>}{t.priority && <em>Priority: {t.priorityReason}</em>}</span>
                 <span className="muted">{t.checkedIn ? `${since(t.joinedAt, now)} min` : 'Not here yet'}</span>
                 {!t.checkedIn && <button disabled={busy} onClick={() => act(t, 'check-in')}>Check in</button>}
               </li>
@@ -116,7 +117,7 @@ export function Console({ user, id, focus, embedded }: Props) {
           </>}
         </section>
         {!embedded && <aside>
-          {user.role !== 'staff' && <WalkIn queueId={id} onAdded={setData} />}
+          {user.role !== 'staff' && <AddPatient board={board} onAdded={setData} />}
           <h2>Today</h2>
           <dl>
             <div><dt>Seen</dt><dd>{board.today.served}</dd></div>
@@ -147,6 +148,82 @@ function Presence({ arrival, busy, onSet }: { arrival: Arrival; busy: boolean; o
   )
 }
 
+function Appointments({ list, busy, onAct }: { list: Appointment[]; busy: boolean; onAct: (a: Appointment, action: 'arrive' | 'cancel') => Promise<boolean> }) {
+  const [cancelling, setCancelling] = useState<Appointment | null>(null)
+  if (!list.length) return null
+  const row = (a: Appointment) => (
+    <li key={a.id} className={a.lapsed ? 'lapsed' : ''}><b>{a.time}</b>
+      <span>{a.patientName}<small>{[!a.today && dayName(a.day), a.lapsed ? 'Time has passed. They can still join the line.' : a.lateMinutes ? `Running ${a.lateMinutes} min late` : '', a.phone].filter(Boolean).join(', ')}</small></span>
+      <button disabled={busy} aria-label={`Cancel ${a.patientName} at ${a.time}`} onClick={() => setCancelling(a)}>Cancel</button>
+      {a.today && <button className="primary" disabled={busy} aria-label={`Check in ${a.patientName}`} onClick={() => onAct(a, 'arrive')}>Check in</button>}
+    </li>
+  )
+  const today = list.filter((a) => a.today), later = list.filter((a) => !a.today)
+  return (
+    <div className="booked">
+      <h2>Appointments today ({today.length})</h2>
+      {today.length ? <ol>{today.slice(0, 3).map(row)}</ol> : <p>No more appointments today.</p>}
+      {today.length > 3 && <details><summary>Later today ({today.length - 3})</summary><ol>{today.slice(3).map(row)}</ol></details>}
+      {later.length > 0 && <details><summary>Other days ({later.length})</summary><ol>{later.map(row)}</ol></details>}
+      {cancelling && <Confirm title={`Cancel ${cancelling.patientName}’s appointment?`} text={`${dayName(cancelling.day)} at ${cancelling.time}. The time opens up for someone else. ${cancelling.phone ? `Call them on ${cancelling.phone} to let them know.` : 'People who booked in the app are told straight away.'}`}
+        yes="Cancel appointment" no="Keep it" onClose={() => setCancelling(null)} onYes={async () => { await onAct(cancelling, 'cancel'); setCancelling(null) }} />}
+    </div>
+  )
+}
+
+export function Confirm({ title, text, yes, no, onYes, onClose }: { title: string; text: string; yes: string; no: string; onYes: () => Promise<void>; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="confirm-title">
+      <h2 id="confirm-title">{title}</h2><p>{text}</p>
+      <div className="dialog-actions"><button autoFocus onClick={() => dialog.current?.close()}>{no}</button>
+        <button className="primary" disabled={busy} onClick={async () => { setBusy(true); await onYes() }}>{yes}</button></div>
+    </dialog>
+  )
+}
+
+function AddPatient({ board, onAdded }: { board: Board; onAdded: (b: Board) => void }) {
+  const [later, setLater] = useState(false)
+  return (
+    <>
+      <h2>Add a patient</h2>
+      {board.bookable && <div className="segments" role="group" aria-label="When"><button aria-pressed={!later} onClick={() => setLater(false)}>Here now</button><button aria-pressed={later} onClick={() => setLater(true)}>Book a time</button></div>}
+      {later ? <BookFor board={board} onAdded={onAdded} /> : <WalkIn queueId={board.id} onAdded={onAdded} />}
+    </>
+  )
+}
+
+function BookFor({ board, onAdded }: { board: Board; onAdded: (b: Board) => void }) {
+  const [days, setDays] = useState<{ day: string; times: string[] }[] | null>(null)
+  const [day, setDay] = useState('')
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const booked = board.appointments.map((a) => a.id).join()
+  useEffect(() => { api<{ day: string; times: string[] }[]>(`/queues/${board.id}/slots`).then(setDays).catch((e) => setMessage({ ok: false, text: e.message })) }, [board.id, booked])
+  const chosen = days?.find((d) => d.day === day) ?? days?.[0]
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget, body = Object.fromEntries(new FormData(form)) as Record<string, string>
+    try {
+      onAdded(await api<Board>(`/staff/queues/${board.id}/appointments`, body))
+      setMessage({ ok: true, text: `Booked ${body.name} for ${dayName(body.day)} at ${body.time}.` })
+      form.reset()
+    } catch (err) { setMessage({ ok: false, text: (err as Error).message }) }
+  }
+  if (days && !days.length) return <p>There are no free times in the next two weeks.</p>
+  return (
+    <form onSubmit={submit} className="stack">
+      <label>Patient name<input name="name" required minLength={2} autoComplete="off" /></label>
+      <label>Phone (optional)<input name="phone" type="tel" autoComplete="off" /></label>
+      <label>Day<select name="day" value={chosen?.day ?? ''} onChange={(e) => setDay(e.target.value)}>{days?.map((d) => <option key={d.day} value={d.day}>{dayName(d.day)}</option>)}</select></label>
+      <label>Time<select name="time" key={chosen?.day}>{chosen?.times.map((t) => <option key={t}>{t}</option>)}</select></label>
+      <button className="primary" disabled={!chosen}>Book appointment</button>
+      {message && <p className={message.ok ? 'ok' : 'error'} role="status">{message.text}</p>}
+    </form>
+  )
+}
+
 function WalkIn({ queueId, onAdded }: { queueId: number; onAdded: (b: Board) => void }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string; link?: string; image?: string } | null>(null)
   const [priority, setPriority] = useState(false)
@@ -162,7 +239,6 @@ function WalkIn({ queueId, onAdded }: { queueId: number; onAdded: (b: Board) => 
   }
   return (
     <form onSubmit={submit} className="stack">
-      <h2>Add a walk-in</h2>
       <label>Patient name<input name="name" required minLength={2} autoComplete="off" /></label>
       <label>Phone (optional)<input name="phone" type="tel" autoComplete="off" /></label>
       <label className="check"><input type="checkbox" checked={priority} onChange={(e) => setPriority(e.target.checked)} />See before others</label>

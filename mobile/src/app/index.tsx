@@ -3,9 +3,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Rate, ShareVisit } from '../components/AfterVisit'
+import { Appointments } from '../components/Appointments'
 import { Journey } from '../components/Journey'
 import { Body, Bold, Button, C, ErrorText, F, Title } from '../components/ui'
-import { arrivalText, waitText, type Department, type Step } from '../lib/api'
+import { arrivalText, dayName, waitText, type Department, type Step } from '../lib/api'
 import { useSession } from '../lib/session'
 
 export default function Home() {
@@ -31,6 +32,7 @@ export default function Home() {
             {visit.active ? <ShareVisit visit={visit} /> : <Rate visit={visit} />}
           </View>
         )}
+        {visit !== undefined && <Appointments />}
         {visit !== undefined && !visit?.active && <Join />}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           <Button kind="outline" onPress={() => router.push('/history')}>Past visits</Button>
@@ -45,6 +47,7 @@ function headline(step: Step): [string, string] {
   if (step.status === 'called') return [`Go to ${step.room}`, 'It’s your turn. The staff are expecting you.']
   if (step.status === 'serving') return ['You’re being seen', step.room ?? '']
   if (step.status === 'skipped') return ['Your turn was skipped', 'Ask the staff to put you back in the queue.']
+  if (step.early) return [`Booked for ${step.slot}`, 'You’re checked in. Your turn comes close to that time.']
   const ahead = step.ahead === 0 ? 'You’re next' : step.ahead === 1 ? '1 person ahead of you' : `${step.ahead} people ahead of you`
   if (step.queueStatus === 'paused') return [ahead, 'The queue is paused. You keep your place.']
   return [ahead, step.wait ? waitText(step.wait) : '']
@@ -120,9 +123,13 @@ function Join() {
                   <Bold>{q.name}</Bold>
                   {!!q.detail && <Body>{q.detail}</Body>}
                   <Body style={{ color: C.soft }}>{closed ?? `${q.waiting} waiting. ${waitText(q.wait)}`}</Body>
+                  {q.nextSlot && <Body style={{ color: C.soft }}>Next appointment: {q.nextSlot.today ? 'today' : dayName(q.nextSlot.day)} at {q.nextSlot.time}</Body>}
                   {!closed && !!arrivalText(q.arrival) && <Body style={{ color: C.soft }}>{arrivalText(q.arrival)}</Body>}
                 </View>
-                <Button onPress={() => join(q.id)} disabled={busy || !!closed}>Join</Button>
+                <View style={{ gap: 8 }}>
+                  <Button onPress={() => join(q.id)} disabled={busy || !!closed}>Join now</Button>
+                  {q.nextSlot && <Button kind="outline" onPress={() => router.push({ pathname: '/book', params: { queue: q.id, name: q.name } })}>Book</Button>}
+                </View>
               </View>
             )
           })}

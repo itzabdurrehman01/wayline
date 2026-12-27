@@ -108,7 +108,7 @@ export function Tour() {
 
   const doctor = first?.queue ?? 'Dr. Sana Malik'
   const [title, text] = [
-    ['Join a queue on the phone', 'You’re a patient at home. Press Join next to Dr. Sana Malik.'],
+    ['Join a queue on the phone', 'You’re a patient at home. Press Join now next to Dr. Sana Malik.'],
     ['The patient has arrived. Check them in', `Now you’re the staff. Find ${active?.token} in the waiting list and press Check in.`],
     front || active?.ahead === 0 ? ['Your patient is next', 'Press Call next patient, and keep an eye on the phone.']
       : ['See the people in front', 'Call them one by one, or skip ahead. Watch the phone count down.'],

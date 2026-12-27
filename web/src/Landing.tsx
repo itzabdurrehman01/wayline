@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { api, getToken } from './api.ts'
+import { api, dayName, getToken, type Department } from './api.ts'
 import { HospitalMap, MapKey } from './HospitalMap.tsx'
-import { Brand, DEMO_ROLES, enterDemo, lineStyle, ThemeButton } from './ui.tsx'
+import { Brand, DEMO_ROLES, enterDemo, lineStyle, ThemeButton, waitText } from './ui.tsx'
 
 const CODE = 'https://github.com/itzabdurrehman01/wayline'
 const BLUE = '#1D5FC4', PINK = '#B3246B'
@@ -17,9 +17,42 @@ const STOPS = [
 const FACTS = [
   ['Two doctors can’t call the same patient', 'Each change locks its queue inside a PostgreSQL transaction, and database rules catch anything that slips past. One test has 30 patients join at the same instant.'],
   ['Every screen agrees', 'A live message says only which queue changed. Each screen then fetches what it’s allowed to see, so a dropped connection always catches up.'],
+  ['Booked and walk-in patients share one line', 'Someone with an appointment goes next once their time arrives. Bookings are spaced out, so walk-ins keep moving between them, and a place that’s booked is never given away.'],
   ['Names stay private', 'Waiting-room screens, tracking links and the map above carry token numbers. The server never sends them a name.'],
   ['Wait times come from today', 'Estimates use the last 20 finished visits, the number of rooms, and whether the doctor has arrived.'],
 ]
+
+function Services() {
+  const [departments, setDepartments] = useState<Department[] | null>(null)
+  useEffect(() => {
+    const load = () => { api<Department[]>('/departments').then(setDepartments).catch(() => {}) } // the next try is soon
+    load()
+    const timer = setInterval(load, 20_000)
+    return () => clearInterval(timer)
+  }, [])
+  const status = (q: Department['queues'][number]) => q.hours === 'off' ? 'Not working today' : q.hours === 'finished' ? 'Finished for today'
+    : q.status === 'closed' ? 'Closed to new patients' : q.status === 'paused' ? 'Paused for now' : q.full ? 'Full for today' : null
+  if (!departments) return null
+  return (
+    <section id="services" className="services">
+      <h2>Who you can see today</h2>
+      <p>Join now and wait where you like, or book a time.</p>
+      <ul>
+        {departments.flatMap((d) => d.queues.map((q) => {
+          const closed = status(q)
+          return (
+            <li key={q.id} style={lineStyle(d.color)}>
+              <div><h3>{q.name}</h3><p>{[q.detail, d.name].filter(Boolean).join(', ')}</p></div>
+              <p><strong>{closed ?? `${q.waiting} waiting`}</strong><br />{!closed && `Wait ${waitText(q.wait)}`}</p>
+              <p>{!d.selfJoin ? 'A doctor sends you here' : q.nextSlot ? <>Next appointment<br /><strong>{q.nextSlot.today ? 'Today' : dayName(q.nextSlot.day)} at {q.nextSlot.time}</strong></> : 'No free appointments'}</p>
+              {d.selfJoin ? <a className="button" href="/app/" target="_blank" aria-label={`Join or book with ${q.name} in the patient app`}>Join or book</a> : <span />}
+            </li>
+          )
+        }))}
+      </ul>
+    </section>
+  )
+}
 
 export function Landing() {
   const navigate = useNavigate()
@@ -35,7 +68,7 @@ export function Landing() {
     <div className="landing">
       <header className="bar">
         <Brand />
-        <nav aria-label="Main"><a href="#visit">A visit</a>{demo && <a href="#roles">Try a role</a>}<a href="#built">How it’s built</a></nav>
+        <nav aria-label="Main"><a href="#services">Who’s in today</a><a href="#visit">A visit</a>{demo && <a href="#roles">Try a role</a>}<a href="#built">How it’s built</a></nav>
         <ThemeButton />
         <Link to="/desk" className="button">{getToken() ? 'Your desk' : 'Staff log in'}</Link>
       </header>
@@ -54,6 +87,8 @@ export function Landing() {
           <HospitalMap />
           <div className="hero-foot"><p>{demo ? 'This is live. Each dot is an invented patient in the demo hospital, moving as staff call them.' : 'This is live. Each dot is a patient’s token.'}</p><MapKey /></div>
         </section>
+
+        <Services />
 
         <section id="visit" className="visit">
           <h2>One visit, start to finish</h2>

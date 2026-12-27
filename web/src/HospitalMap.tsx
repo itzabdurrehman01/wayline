@@ -138,8 +138,8 @@ export function HospitalMap({ highlight }: { highlight?: number }) {
             </g>
           ))}
         </svg>
-        <table className="sr"><caption>Queues now</caption><thead><tr><th>Queue</th><th>Department</th><th>Waiting</th><th>Seen today</th></tr></thead>
-          <tbody>{data.lines.map((l) => <tr key={l.id}><th scope="row">{l.name}</th><td>{l.department}</td><td>{l.waiting}</td><td>{l.served}</td></tr>)}</tbody></table>
+        <div className="sr"><table><caption>Queues now</caption><thead><tr><th>Queue</th><th>Department</th><th>Waiting</th><th>Seen today</th></tr></thead>
+          <tbody>{data.lines.map((l) => <tr key={l.id}><th scope="row">{l.name}</th><td>{l.department}</td><td>{l.waiting}</td><td>{l.served}</td></tr>)}</tbody></table></div>
       </>}
     </div>
   )

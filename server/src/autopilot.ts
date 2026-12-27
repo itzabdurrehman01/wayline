@@ -2,6 +2,7 @@
 // hospital is alive on arrival and a referred guest really is called by the lab.
 // It works only while someone has the site open, and leaves a queue alone for
 // three minutes after a visitor touches it.
+import { arrive } from './appointments.ts'
 import type { User } from './auth.ts'
 import { pool } from './db.ts'
 import { SAMPLE_NAMES } from './demo.ts'
@@ -56,6 +57,11 @@ export async function step(actor: User) {
     `SELECT t.id FROM tickets t JOIN users u ON u.id = t.patient_id WHERE t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NULL
      AND t.joined_at < now() - interval '15 minutes' AND u.email LIKE '%@demo.invalid' LIMIT 2`)
   for (const t of gone) moves.push(async () => announce(await act(actor, t.id, 'leave')))
+  // Sample patients who booked turn up around their time, except in the tour's queue,
+  // where one would push in front of the visitor.
+  const { rows: here } = await pool.query(
+    `SELECT a.id FROM appointments a JOIN queues q ON q.id = a.queue_id WHERE q.prefix <> 'A' AND a.status = 'booked' AND a.patient_id IS NULL AND a.day = current_date AND a.at BETWEEN localtime - interval '14 minutes' AND localtime LIMIT 2`)
+  for (const a of here) moves.push(async () => announce(await arrive(actor, a.id)))
   for (const move of moves.sort(() => Math.random() - 0.5).slice(0, 2)) {
     // A visitor may get there first, or the queue may be full. Try again next round.
     await move().catch((e) => { if (!(e instanceof HttpError) && e.code !== '23505') throw e })

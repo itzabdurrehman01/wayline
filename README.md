@@ -13,10 +13,11 @@ Patients join a doctor's queue from their phone, see their place change live, an
 ## What it does
 
 - **Patients** join from anywhere, see their place and expected wait, check in by QR code, are told when to go in, follow each next stop, share their progress with family, and rate the visit.
+- **Appointments** share the line with walk-ins. Patients book, move or cancel a time, say they're running late, and get a reminder an hour before.
 - **People without the app** get a QR code at reception that opens a private tracking page.
 - **Staff** call, recall, skip, finish and refer patients, with keyboard shortcuts and quick jump (Ctrl+K).
 - **Waiting rooms** get a full-screen board with a chime and spoken announcements.
-- **Administrators** watch a live map of the hospital, study waits, busy hours, no-shows and ratings over 7, 30 or 90 days, download them as CSV, see an activity log, and manage departments, rooms, hours and staff.
+- **Administrators** watch a live map of the hospital, study waits, busy hours, no-shows and ratings over 7, 30 or 90 days, download them as CSV, see an activity log, and manage departments, rooms, hours, days off and staff.
 - Light and dark colours, keyboard and screen-reader support, and layouts from phone to TV.
 
 ## The parts
@@ -50,7 +51,9 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **One visit, many tickets.** A visit holds a route such as doctor, lab, pharmacy. Finishing one stop creates the ticket for the next in the same transaction.
 - **No double calls.** Every change locks its queue's row, and unique indexes stop a patient holding two places or a room having two patients.
 - **Live, but private.** Sockets only announce "queue 3 changed". Each screen then fetches what its user may see, which also makes reconnecting simple. Waiting-room screens never receive names.
-- **Fair order.** Priority patients come first, with a recorded reason, then token order. People who haven't arrived keep their place but aren't called.
+- **Fair order.** Priority patients come first, with a recorded reason. Then come booked patients whose time has arrived, then walk-ins in token order. One rule in SQL decides this for every screen. People who haven't arrived keep their place but aren't called.
+- **Honest appointments.** Each slot has one booking, enforced by a unique index. Booked places are kept when walk-ins fill the day. Coming over 15 minutes late loses the slot unless the patient said so first.
+- **Days off.** Changing a day warns about bookings in the way, then cancels them and tells those patients.
 - **Wait estimates.** People ahead × the average of the last 20 consultations ÷ rooms, shown as a range.
 - **Tracking links** hold a random code, show tokens but no name, and stop at midnight.
 - **Living demo.** With `DEMO_MODE=true`, an autopilot plays the staff of every queue except one, only while someone is watching, and steps aside where a visitor is working. Past visits are simulated queue by queue and are invented.
@@ -86,6 +89,6 @@ The whole system builds into one container with a password-free public demo. [DE
 
 ## Hospital roadmap
 
-**Next:** appointments in the same queue as walk-ins, "I'm running late", family members on one account, SMS for people without the app, more languages, several branches.
+**Next:** family members on one account, SMS for people without the app, more languages, several branches.
 
 **Later:** radiology and billing, emergency triage levels, bed and ward status, lab-result alerts, digital prescriptions, online payment. These hold medical or payment data, so they need stronger privacy controls first.

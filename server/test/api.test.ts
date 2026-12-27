@@ -1,6 +1,9 @@
 // Runs against real PostgreSQL (start it with `npm run db`), because the
 // guarantees being tested come from its locks and unique indexes.
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5433/hospital_queue_test'
+// It's always about noon at the test hospital, so tests about "20 minutes ago" never cross midnight.
+const ahead = 12 - new Date().getUTCHours()
+process.env.HOSPITAL_TZ = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -56,8 +59,8 @@ before(async () => {
   }
 })
 beforeEach(async () => {
-  await pool.query('TRUNCATE visits, tickets, queue_days, audit_log, feedback RESTART IDENTITY')
-  await pool.query(`UPDATE queues SET status = 'open', daily_limit = 40, arrived_on = NULL, late_on = NULL, late_minutes = 0`)
+  await pool.query('TRUNCATE visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions RESTART IDENTITY')
+  await pool.query(`UPDATE queues SET status = 'open', daily_limit = 40, arrived_on = NULL, late_on = NULL, late_minutes = 0, book_from = '00:00', book_to = '23:59', slot_minutes = 30`)
   await pool.query('DELETE FROM queue_hours')
 })
 after(async () => { io.close(); await pool.end() })
@@ -501,4 +504,105 @@ test('the demo autopilot moves patients along, but not where a visitor is workin
   assert.equal(await state('B'), 'done')
   assert.equal(await state('L'), 'called')
   assert.equal((await call(null, 'POST', '/api/auth/login', { email: pilot.email, password: 'none' })).status, 401)
+})
+
+const slotsOf = async (prefix: string) => (await call(null, 'GET', `/api/queues/${queues[prefix]}/slots`)).body as { day: string; times: string[] }[]
+const bookedAt = async (prefix: string, name: string, minutes: number, late = 0) =>
+  (await pool.query(`INSERT INTO appointments (queue_id, patient_name, day, at, late_minutes) VALUES ($1, $2, current_date, date_trunc('minute', localtime) + make_interval(mins => $3), $4) RETURNING id`, [queues[prefix], name, minutes, late])).rows[0].id
+const arrives = (id: number) => call('reception', 'POST', `/api/staff/appointments/${id}/arrive`)
+
+test('one time can be booked only once, even when patients race for it', async () => {
+  const [, tomorrow] = await slotsOf('A')
+  const { rows } = await pool.query(`INSERT INTO users (name, email, password_hash, role) SELECT 'R' || n, 'r' || n || '@demo.test', 'x', 'patient' FROM generate_series(1, 8) n RETURNING *`)
+  const results = await Promise.all(rows.map((u) => fetch(`${base}/api/my/appointments`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${signToken(u, 0)}` }, body: JSON.stringify({ queueId: queues.A, day: tomorrow.day, time: '10:00' }),
+  })))
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 409, 409, 409, 409, 409, 409, 409])
+  assert.ok(!(await slotsOf('A')).find((d) => d.day === tomorrow.day)!.times.includes('10:00'))
+})
+
+test('patients book, move and cancel their own appointments, up to three', async () => {
+  const [, d1, d2, d3, d4] = await slotsOf('A')
+  const book = (day: string, time = '09:00') => call('patient', 'POST', '/api/my/appointments', { queueId: queues.A, day, time })
+  const first = (await book(d1.day)).body[0]
+  assert.equal((await book(d1.day, '11:00')).status, 409) // one a day with the same doctor
+  assert.equal((await book(d1.day, '09:07')).status, 409) // not a real slot
+  await book(d2.day); await book(d3.day)
+  assert.equal((await book(d4.day)).status, 409)
+  const moved = await call('patient', 'POST', `/api/my/appointments/${first.id}/move`, { day: d4.day, time: '12:30' })
+  assert.deepEqual([moved.body.at(-1).day, moved.body.at(-1).time], [d4.day, '12:30'])
+  assert.ok((await slotsOf('A')).find((d) => d.day === d1.day)!.times.includes('09:00'), 'the old time is free again')
+  assert.equal((await call('patient', 'POST', `/api/my/appointments/${first.id}/late`, { minutes: 10 })).status, 409) // not today
+  assert.equal((await call('patient', 'POST', `/api/my/appointments/${first.id}/cancel`)).body.length, 2)
+  assert.equal((await call('patient', 'POST', '/api/my/appointments', { queueId: queues.L, day: d1.day, time: '09:00' })).status, 403)
+  await register('someone-else')
+  const { body: [still] } = await call('patient', 'GET', '/api/my/appointments')
+  assert.equal((await call('someone-else', 'POST', `/api/my/appointments/${still.id}/cancel`)).status, 404)
+})
+
+test('a booked patient goes next once their time comes, but not before', async () => {
+  await walkIn('A', 'Walk One'); await walkIn('A', 'Walk Two')
+  const early = await bookedAt('A', 'Early Bird', 40), due = await bookedAt('A', 'On Time', 2)
+  assert.equal((await arrives(early)).status, 200)
+  const board = (await arrives(due)).body
+  assert.deepEqual(board.tickets.map((t: any) => t.patientName), ['On Time', 'Walk One', 'Walk Two', 'Early Bird'])
+  await walkIn('A', 'Urgent Case', 'Emergency')
+  assert.equal(active((await callNext('doctor', 'A')).body).patientName, 'Urgent Case')
+  const names = (await call('doctor', 'GET', `/api/staff/queues/${queues.A}`)).body.tickets.filter((t: any) => t.status === 'waiting').map((t: any) => t.patientName)
+  assert.deepEqual(names, ['On Time', 'Walk One', 'Walk Two', 'Early Bird'])
+})
+
+test('coming more than 15 minutes late loses the slot, unless they said so', async () => {
+  await walkIn('A', 'Walk One')
+  const lost = await bookedAt('A', 'Very Late', -20), told = await bookedAt('A', 'Said So', -21, 20)
+  await arrives(lost)
+  const board = (await arrives(told)).body
+  assert.deepEqual(board.tickets.map((t: any) => [t.patientName, !!t.slot]), [['Said So', true], ['Walk One', false], ['Very Late', false]])
+  assert.equal((await arrives(told)).status, 404)
+})
+
+test('booked places are kept when walk-ins fill the day', async () => {
+  await pool.query('UPDATE queues SET daily_limit = 2 WHERE id = $1', [queues.A])
+  const id = await bookedAt('A', 'Booked', 3)
+  assert.ok(await walkIn('A', 'Walk One'))
+  assert.equal((await call('reception', 'POST', `/api/staff/queues/${queues.A}/walk-in`, { name: 'Walk Two' })).status, 409)
+  assert.equal((await arrives(id)).status, 200)
+})
+
+test('scanning the poster checks in today’s appointment', async () => {
+  const id = await bookedAt('A', 'Pat Sample', 1)
+  await pool.query(`UPDATE appointments SET patient_id = (SELECT id FROM users WHERE email = 'patient@demo.test') WHERE id = $1`, [id])
+  assert.equal((await call('patient', 'POST', '/api/my/join', { queueId: queues.A })).status, 409)
+  const { code } = (await call('reception', 'GET', `/api/staff/queues/${queues.A}/qr`)).body
+  const { body } = await call('patient', 'POST', '/api/my/scan', { code })
+  assert.deepEqual([body.active.checkedIn, !!body.active.slot, body.active.ahead], [true, true, 0])
+})
+
+test('a day off closes the queue, warns about bookings and can be undone', async () => {
+  const [today, tomorrow] = await slotsOf('A')
+  await call('patient', 'POST', '/api/my/appointments', { queueId: queues.A, day: tomorrow.day, time: '10:00' })
+  const off = (day: string, extra = {}) => call('admin', 'POST', '/api/admin/days', { queueIds: [queues.A], day, opens: null, closes: null, note: 'Holiday', ...extra })
+  assert.deepEqual((await off(tomorrow.day)).body, { saved: false, inTheWay: 1, toCall: 0 })
+  assert.ok((await slotsOf('A')).some((d) => d.day === tomorrow.day), 'nothing changed yet')
+  assert.equal((await off(tomorrow.day, { cancelBooked: true })).body.saved, true)
+  assert.ok(!(await slotsOf('A')).some((d) => d.day === tomorrow.day))
+  assert.deepEqual((await call('patient', 'GET', '/api/my/appointments')).body, [])
+
+  const { rows: [{ d }] } = await pool.query('SELECT current_date AS d')
+  await off(d)
+  assert.equal((await call('patient', 'POST', '/api/my/join', { queueId: queues.A })).status, 409)
+  assert.equal((await doctorA()).hours, 'off')
+  assert.equal((await call('admin', 'DELETE', `/api/admin/days/${queues.A}/${d}`)).status, 200)
+  assert.equal((await call('patient', 'POST', '/api/my/join', { queueId: queues.A })).status, 201)
+  assert.equal((await off('2020-01-01')).status, 400)
+  assert.equal((await call('doctor', 'POST', '/api/admin/days', {})).status, 403)
+  assert.ok(today.times.length)
+})
+
+test('the autopilot checks in booked sample patients, but not in the tour’s queue', async () => {
+  const [a, b] = [await bookedAt('A', 'Tour Queue', -1), await bookedAt('B', 'Sample Patient', -1)]
+  const pilot = await autopilotUser()
+  for (let i = 0; i < 40; i++) await step(pilot)
+  const { rows } = await pool.query('SELECT id, status FROM appointments ORDER BY id')
+  assert.deepEqual(rows, [{ id: a, status: 'booked' }, { id: b, status: 'arrived' }])
 })

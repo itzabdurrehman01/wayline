@@ -167,6 +167,12 @@ summary { cursor: pointer; color: var(--soft); padding: .4rem 0; } .values { max
 .journey li::after { content: ''; position: absolute; left: 0; top: .1rem; width: 1.65rem; height: 1.65rem; border-radius: 50%; border: 5px solid color-mix(in oklab, var(--line), white var(--boost)); background: var(--amber); } .journey .done::after { background: color-mix(in oklab, var(--line), white var(--boost)); } .journey .planned::after, .journey .no_show::after, .journey .cancelled::after { background: var(--ground); }
 .rate { border: 0; padding: 0; } .rate legend { font: 900 1.25rem Overpass, sans-serif; } .rate div { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; } .rate button { flex-direction: column; padding: .5rem .2rem; font-weight: 400; font-size: .9rem; } .rate b { font: 900 1.5rem Overpass, sans-serif; } .rate [aria-pressed=true] { background: var(--ink) !important; color: var(--on-ink); }
 
+.booked { margin-bottom: 2rem; } .booked li { display: flex; align-items: center; gap: .75rem; padding: .55rem .9rem; background: var(--paper); border-bottom: 1px solid var(--rule); } .booked li > span { flex: 1; min-width: 0; } .booked b { font: 900 1.25rem Overpass, sans-serif; min-width: 4rem; font-variant-numeric: tabular-nums; } .booked .lapsed b { color: var(--soft); }
+.columns aside .segments { margin-bottom: 1rem; } .columns aside .segments button { flex: 1; } .slot { font-weight: 700; } .wrap-row { flex-wrap: wrap; } .wrap-row input { width: 9.5rem; } .wrap-row input[type=number] { width: 5rem; }
+
+.services { padding-block: clamp(3.5rem, 7vw, 6rem); } .services > * { margin-inline: auto; } .services > p { margin-top: .75rem; max-width: 88rem; } .services ul { margin-top: 2rem; }
+.services li { display: grid; grid-template-columns: 1.4fr 1fr 1fr 9.5rem; align-items: center; gap: .5rem 2rem; padding: 1.1rem 1.25rem; background: var(--paper); border-left: 11px solid var(--line); border-bottom: 1px solid var(--rule); } .services h3 { font: 900 1.35rem/1.2 Overpass, sans-serif; } .services li :is(h3, p) { margin: 0; line-height: 1.35; } .services li .button { justify-self: end; }
+
 @media (max-width: 92rem) { .overview { grid-template-columns: 1fr; } .bar .stages li { padding-inline: .5rem; } }
 @media (max-width: 64rem) {
   .hero-text, .board, .built, .pair { grid-template-columns: 1fr; } .visit ol { grid-template-columns: 1fr 1fr; row-gap: 2.5rem; } .stats { grid-template-columns: 1fr 1fr; } .stats div:nth-child(3) { border-left: 0; } .stats div:nth-child(n+3) { border-top: 1px solid var(--rule); }
@@ -174,7 +180,9 @@ summary { cursor: pointer; color: var(--soft); padding: .4rem 0; } .values { max
   .split { grid-template-columns: minmax(0, 1fr); } .show-phone .desk, .show-desk .phone { display: none; } .phone { position: static; margin: 0 auto; width: min(100%, 23.5rem); }
 }
 @media (max-width: 48rem) {
+  .services li { grid-template-columns: 1fr; } .services li .button { justify-self: start; } .booked li { flex-wrap: wrap; } .booked li > span { flex-basis: 60%; }
   .bar nav, .shell .who, .shell .search, .shell nav .quiet { display: none; } .landing .bar .icon { margin-left: auto; } .shell .top { padding: .6rem 1rem; } .shell .top a { margin-right: auto; } .built dl { grid-template-columns: 1fr; } .board li { grid-template-columns: 1fr; gap: .35rem; } .board button, .board .button { justify-self: start; margin-top: .4rem; }
   .display-body { grid-template-columns: 1fr; } .display aside { border-left: 0; border-top: 12px solid var(--line); } .display-rooms li { grid-template-columns: 1fr auto; padding-block: 1rem; } .display .state { grid-column: 1 / -1; } .display aside ol { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
 }
 @media (max-width: 34rem) { .visit ol { grid-template-columns: 1fr; } .visit li { padding: 0; } .visit li::before { top: -2.5rem; bottom: auto; left: 2rem; right: auto !important; width: 11px; height: 2.6rem; background: #1d5fc4; } .visit li:nth-child(4)::before { background: #b3246b; } .visit li:first-child::before { display: none; } .mini { margin: 0; min-height: 0; } }
+dialog h2 { margin-top: 0; }

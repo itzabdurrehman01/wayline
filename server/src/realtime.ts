@@ -1,5 +1,6 @@
 import type { Server as HttpServer } from 'node:http'
 import { Server } from 'socket.io'
+import { queuesDue, takeReminders } from './appointments.ts'
 import { userFromToken } from './auth.ts'
 import { config } from './config.ts'
 import { pool } from './db.ts'
@@ -23,6 +24,9 @@ export function startRealtime(server: HttpServer) {
   })
   return io
 }
+
+/** Tells one patient's app to fetch its visit and appointments again. */
+export const refreshPatient = (userId: number | null) => { if (userId) io?.to(`user:${userId}`).emit('visit:changed') }
 
 /** Whether anyone has a page open. */
 export const watching = () => (io?.engine.clientsCount ?? 0) > 0
@@ -68,4 +72,20 @@ export async function announce(change: Change, action?: string) {
        JOIN counters c ON c.id = t.counter_id WHERE t.id = $1`, [change.ticketId])
     if (t?.patient_id) background(notify(t.patient_id, 'It’s your turn', `Token ${t.prefix}-${String(t.number).padStart(3, '0')}, please go to ${t.room}.`))
   }
+}
+
+/** Moves booked patients up when their time comes, and sends reminders. */
+export function startClock() {
+  let last = Date.now()
+  return setInterval(async () => {
+    // The demo's database may sleep while nobody is looking.
+    if (config.demo && !watching()) return
+    const seconds = (Date.now() - last) / 1000 + 2
+    last = Date.now()
+    try {
+      const due = await queuesDue(seconds)
+      if (due.length) await broadcast({ queueIds: due })
+      for (const r of await takeReminders()) background(notify(r.patient_id, `Your appointment is at ${r.time}`, `${r.queue} is expecting you. If you’re running late, tell us in the app.`))
+    } catch (e) { console.error('Clock:', (e as Error).message) }
+  }, 30_000)
 }

@@ -1,6 +1,7 @@
 // The public demo (DEMO_MODE=true) lets visitors try each role without a
 // password. Anything that could break it for the next visitor is switched off.
 import { randomBytes, randomInt } from 'node:crypto'
+import { book, freeSlots } from './appointments.ts'
 import { hashPassword, type User } from './auth.ts'
 import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
@@ -43,5 +44,23 @@ async function tidy(actor: User) {
   for (let n = q ? q.waiting : 3; n < 3; n++) {
     await addWalkIn(actor, q.id, { name: SAMPLE_NAMES[(first + n) % SAMPLE_NAMES.length] })
       .catch((e) => { if (!(e instanceof HttpError)) throw e }) // full for today
+  }
+
+  // Times that visitors held and left are freed, and every doctor has a few bookings.
+  await pool.query(
+    `UPDATE appointments a SET status = 'cancelled' FROM users u WHERE u.id = a.patient_id AND u.email LIKE '%@demo.invalid' AND a.status = 'booked' AND a.created_at < now() - interval '3 hours'`)
+  const { rows: doctors } = await pool.query(
+    `SELECT q.id, (SELECT count(*) FROM appointments a WHERE a.queue_id = q.id AND a.status = 'booked' AND a.day BETWEEN current_date AND current_date + 1) AS booked
+     FROM queues q WHERE q.prefix IN ('A', 'B', 'C') AND q.archived_at IS NULL AND q.book_from IS NOT NULL`)
+  for (const d of doctors) {
+    if (d.booked >= 4) continue
+    const free = (await freeSlots(d.id)).slice(0, 2).flatMap((f) => f.times.map((time) => ({ day: f.day, time })))
+    const { rows: known } = await pool.query(`SELECT patient_name AS name FROM appointments WHERE status = 'booked' AND day >= current_date`)
+    const names = SAMPLE_NAMES.filter((n) => !known.some((k) => k.name === n))
+    for (let n = d.booked; n < 4 && free.length && names.length; n++) {
+      const [slot] = free.splice(randomInt(Math.min(free.length, 10)), 1)
+      await book(actor, d.id, { patientId: null, name: names.splice(randomInt(names.length), 1)[0] }, slot)
+        .catch((e) => { if (!(e instanceof HttpError) && e.code !== '23505') throw e }) // another visitor took it
+    }
   }
 }

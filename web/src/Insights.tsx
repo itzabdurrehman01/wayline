@@ -131,6 +131,8 @@ function sentence(a: Activity) {
   const done: Record<string, string> = {
     joined: `joined as ${token}`, walk_in: `added ${token}`, called: `called ${token}`, 'check-in': `checked in ${token}`, recall: `called ${token} again`, start: `started with ${token}`,
     complete: `finished with ${token}`, skip: `skipped ${token}`, restore: `put ${token} back`, 'no-show': `marked ${token} as a no-show`, leave: `left the queue (${token})`, referred: `sent a patient here as ${token}`,
+    booked: `booked ${a.detail}`, booking_cancelled: `cancelled the appointment on ${a.detail}`, booking_moved: `moved an appointment from ${a.detail}`, booking_late: `is running late (${a.detail})`,
+    booking_arrived: `checked in ${token}, booked for ${a.detail}`, day_changed: `changed hours: ${a.detail}`,
     status: a.detail === 'open' ? 'opened the queue' : a.detail === 'paused' ? 'paused the queue' : 'closed the queue',
     arrival: a.detail === 'arrived' ? 'marked the doctor as here' : a.detail?.startsWith('late') ? `reported a delay: ${a.detail}` : 'marked the doctor as not here',
   }

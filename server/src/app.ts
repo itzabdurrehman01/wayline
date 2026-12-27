@@ -11,10 +11,11 @@ import { DEMO_ROLES, demoUser } from './demo.ts'
 import { HttpError } from './errors.ts'
 import * as queue from './queue.ts'
 import { readInsights, recentActivity } from './insights.ts'
-import { announce, background, broadcast, disconnectUser, notify } from './realtime.ts'
+import { announce, background, broadcast, disconnectUser, notify, refreshPatient } from './realtime.ts'
+import * as booking from './appointments.ts'
 import { resetPassword, sendResetCode } from './reset.ts'
 import { serveSites } from './static.ts'
-import { email, id, name, password, phone } from './validate.ts'
+import { email, id, name, password, phone, day, time } from './validate.ts'
 
 // 15-minute limits per visitor.
 const limitBy = (limit: number, error: string, skipSuccessfulRequests = false) => rateLimit({
@@ -83,6 +84,7 @@ export function createApp(demo = config.demo) {
   app.get('/api/departments', async (_req, res) => { res.json(await queue.listDepartments()) })
   app.get('/api/display/:id', async (req, res) => { res.json(await queue.displayBoard(id.parse(req.params.id))) })
 
+  app.get('/api/queues/:id/slots', async (req, res) => { res.json(await booking.freeSlots(id.parse(req.params.id))) })
   app.get('/api/map', async (_req, res) => { res.json(await queue.hospitalMap()) })
   const code = z.string().regex(/^[0-9a-f]{32}$/, 'That link isn’t valid.')
   app.get('/api/track/:code', async (req, res) => { res.json(await queue.trackVisit(code.parse(req.params.code))) })
@@ -120,6 +122,29 @@ export function createApp(demo = config.demo) {
     if ((await queue.getTicket(ticketId)).patient_id !== req.user.id) throw new HttpError(404, 'That token isn’t yours.')
     await announce(await queue.act(req.user, ticketId, 'leave'))
     res.json(await queue.currentVisit(req.user.id))
+  })
+
+  const when = z.object({ day, time })
+  const mine = async (req: Request) => {
+    const found = await booking.getBooking(id.parse(req.params.id))
+    if (found.patient_id !== req.user.id) throw new HttpError(404, 'That appointment isn’t yours.')
+    return found
+  }
+  app.get('/api/my/appointments', patient, async (req, res) => { res.json(await booking.myAppointments(req.user.id)) })
+  app.post('/api/my/appointments', patient, async (req, res) => {
+    const { queueId, ...w } = when.extend({ queueId: id }).parse(req.body)
+    const { rowCount } = await pool.query('SELECT 1 FROM queues q JOIN departments d ON d.id = q.department_id WHERE q.id = $1 AND d.self_join', [queueId])
+    if (!rowCount) throw new HttpError(403, 'You need a referral for this department.')
+    await announce(await booking.book(req.user, queueId, { patientId: req.user.id, name: req.user.name, phone: req.user.phone }, w))
+    res.status(201).json(await booking.myAppointments(req.user.id))
+  })
+  app.post('/api/my/appointments/:id/:action', patient, async (req, res) => {
+    const action = z.enum(['move', 'late', 'cancel']).parse(req.params.action)
+    const b = await mine(req)
+    await announce(action === 'move' ? await booking.move(req.user, b, when.parse(req.body))
+      : action === 'late' ? await booking.runLate(req.user, b, z.object({ minutes: z.number().int().min(5).max(30) }).parse(req.body).minutes)
+      : await booking.cancel(req.user, b))
+    res.json(await booking.myAppointments(req.user.id))
   })
 
   // ---- Staff ----
@@ -184,6 +209,21 @@ export function createApp(demo = config.demo) {
     }
     res.json(await queue.queueBoard(queueId))
   })
+  app.post('/api/staff/queues/:id/appointments', requireRole('reception', 'admin'), async (req, res) => {
+    const { name: patientName, phone: patientPhone, ...w } = z.object({ name, phone, day, time }).parse(req.body)
+    const queueId = id.parse(req.params.id)
+    await announce(await booking.book(req.user, queueId, { patientId: null, name: patientName, phone: patientPhone }, w))
+    res.status(201).json(await queue.queueBoard(queueId))
+  })
+  app.post('/api/staff/appointments/:id/:action', staff, async (req, res) => {
+    const action = z.enum(['arrive', 'cancel']).parse(req.params.action)
+    const b = await booking.getBooking(id.parse(req.params.id))
+    await assertQueueAccess(req.user, b.queue_id)
+    await announce(action === 'arrive' ? await booking.arrive(req.user, b.id) : await booking.cancel(req.user, b))
+    if (action === 'cancel' && b.patient_id) background(notify(b.patient_id, 'Your appointment was cancelled', `${b.queue}, ${b.day} at ${b.time}. Book another time in the app, or call the hospital.`))
+    refreshPatient(b.patient_id)
+    res.json(await queue.queueBoard(b.queue_id))
+  })
   app.post('/api/staff/tickets/:id/:action', staff, async (req, res) => {
     const action = z.enum(['check-in', 'recall', 'start', 'complete', 'skip', 'restore', 'no-show']).parse(req.params.action)
     const body = z.object({ route: z.array(id).max(6).optional() }).parse(req.body ?? {})
@@ -212,6 +252,26 @@ export function createApp(demo = config.demo) {
   })
   app.get('/api/admin/activity', admin, async (_req, res) => { res.json(await recentActivity()) })
   app.get('/api/admin/setup', admin, async (_req, res) => { res.json(await setup.readSetup()) })
+  app.post('/api/admin/days', admin, async (req, res) => {
+    const body = z.object({
+      queueIds: z.array(id).min(1, 'Choose at least one queue.').max(200), day, opens: time.nullable(), closes: time.nullable(),
+      note: z.string().trim().max(80).default(''), cancelBooked: z.boolean().default(false),
+    }).refine((b) => (b.opens === null) === (b.closes === null) && (b.opens === null || b.closes! > b.opens), 'Closing time must be after opening time.').parse(req.body)
+    if ((await pool.query('SELECT $1::date < current_date AS past', [body.day])).rows[0].past) throw new HttpError(400, 'Choose today or a later day.')
+    const { inTheWay, cancelled } = await booking.changeDay(req.user, body)
+    if (!inTheWay) await announce({ queueIds: body.queueIds })
+    for (const b of cancelled) if (b.patient_id) {
+      background(notify(b.patient_id, 'Your appointment was cancelled', `${b.queue} isn’t available on ${b.day} at ${b.time}. Book another time in the app.`))
+      refreshPatient(b.patient_id)
+    }
+    res.json({ saved: !inTheWay, inTheWay, toCall: cancelled.filter((b) => !b.patient_id).length })
+  })
+  app.delete('/api/admin/days/:queueId/:day', admin, async (req, res) => {
+    const queueId = id.parse(req.params.queueId)
+    await booking.restoreDay(req.user, queueId, day.parse(req.params.day))
+    await announce({ queueIds: [queueId] })
+    res.json({})
+  })
   app.post('/api/admin/departments', admin, async (req, res) => { res.status(201).json({ id: await setup.saveDepartment(null, setup.departmentBody.parse(req.body)) }) })
   app.put('/api/admin/departments/:id', admin, async (req, res) => { res.json({ id: await setup.saveDepartment(id.parse(req.params.id), setup.departmentBody.parse(req.body)) }) })
   app.delete('/api/admin/departments/:id', admin, async (req, res) => { await setup.removeDepartment(id.parse(req.params.id)); res.json({}) })
@@ -243,6 +303,8 @@ export function createApp(demo = config.demo) {
   const CONFLICTS: Record<string, string> = {
     one_active_ticket_per_patient: 'You’re already in a queue. Leave it before joining another.',
     one_patient_per_counter: 'Finish with the current patient first.',
+    one_booking_per_slot: 'Someone has just booked that time. Choose another.',
+    one_booking_per_patient_day: 'You already have an appointment here that day.',
     users_email_key: 'That email already has an account.',
     departments_name_key: 'A department with that name already exists.',
     queues_prefix_key: 'Another queue already uses that token prefix.',

@@ -1,0 +1,60 @@
+import { router, useLocalSearchParams } from 'expo-router'
+import { useCallback, useEffect, useState } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { Body, Bold, Button, C, ErrorText, Title } from '../components/ui'
+import { dayName, type FreeDay } from '../lib/api'
+import { useSession } from '../lib/session'
+
+/** Books a time, or moves an appointment when `move` holds its number. */
+export default function Book() {
+  const { call } = useSession()
+  const { queue, name, move } = useLocalSearchParams<{ queue: string; name: string; move?: string }>()
+  const [days, setDays] = useState<FreeDay[] | null>(null)
+  const [day, setDay] = useState('')
+  const [time, setTime] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(() => call<FreeDay[]>(`/queues/${queue}/slots`).then(setDays).catch((e) => setError(e.message)), [call, queue])
+  useEffect(() => { void load() }, [load])
+  const chosen = days?.find((d) => d.day === day) ?? days?.[0]
+
+  async function save() {
+    if (!chosen) return
+    setBusy(true); setError('')
+    try {
+      await call(move ? `/my/appointments/${move}/move` : '/my/appointments', { queueId: Number(queue), day: chosen.day, time })
+      router.back()
+    } catch (e) {
+      setError((e as Error).message); setBusy(false); setTime('')
+      void load() // someone else may have taken it
+    }
+  }
+  const chip = (key: string, label: string, selected: boolean, press: () => void) => (
+    <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected }} onPress={press}
+      style={{ minHeight: 48, paddingHorizontal: 14, justifyContent: 'center', borderWidth: 1.5, borderRadius: 4, borderColor: C.ink, backgroundColor: selected ? C.ink : C.paper }}>
+      <Bold style={{ color: selected ? '#fff' : C.ink }}>{label}</Bold>
+    </Pressable>
+  )
+  return (
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 18, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
+        <Title>{name}</Title>
+        {!days && !error && <ActivityIndicator color={C.ink} />}
+        {days && !chosen && <Body>There are no free times in the next two weeks. You can still join the queue on the day.</Body>}
+        {chosen && days && <>
+          <Bold>Day</Bold>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {days.map((d) => chip(d.day, dayName(d.day), d === chosen, () => { setDay(d.day); setTime('') }))}
+          </ScrollView>
+          <Bold>Time</Bold>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{chosen.times.map((t) => chip(t, t, t === time, () => setTime(t)))}</View>
+          <Body>Check in when you arrive and you’ll go next once your time comes. If you’re more than 15 minutes late, you join the end of the line, unless you tell us in the app.</Body>
+        </>}
+        <ErrorText>{error}</ErrorText>
+        {chosen && <Button onPress={save} disabled={busy || !time}>{!time ? 'Choose a time' : `${move ? 'Move to' : 'Book'} ${dayName(chosen.day)} at ${time}`}</Button>}
+        <Button kind="outline" onPress={() => router.back()}>Go back</Button>
+      </ScrollView>
+    </SafeAreaView>
+  )
+}

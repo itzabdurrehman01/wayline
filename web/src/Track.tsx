@@ -4,13 +4,14 @@ import { api, useLive, useOnline } from './api.ts'
 import { Brand, lineStyle, ThemeButton, waitText } from './ui.tsx'
 
 type Stop = { queueId: number; queue: string; department: string; location: string; color: string }
-type Step = Stop & { id: number; token: string; status: string; checkedIn: boolean; queueStatus: string; room: string | null; ahead: number | null; wait: { low: number; high: number } | null }
+type Step = Stop & { id: number; token: string; status: string; checkedIn: boolean; early: boolean; slot: string | null; queueStatus: string; room: string | null; ahead: number | null; wait: { low: number; high: number } | null }
 type Visit = { steps: Step[]; active: Step | null; planned: Stop[]; rating: number | null }
 
 function words(s: Step): [string, string] {
   if (s.status === 'called') return [`Go to ${s.room}`, 'It’s time to go in.']
   if (s.status === 'serving') return ['Being seen', s.room ?? '']
   if (s.status === 'skipped') return ['The turn was skipped', 'Ask the staff to put the token back in the queue.']
+  if (s.early) return [`Booked for ${s.slot}`, 'Checked in. The call comes close to that time.']
   const ahead = s.ahead === 0 ? 'Next to go in' : s.ahead === 1 ? '1 person ahead' : `${s.ahead} people ahead`
   return [ahead, s.queueStatus === 'paused' ? 'The queue is paused. The place is kept.' : !s.checkedIn ? 'Not checked in yet. Tell reception on arrival.' : s.wait ? `Expected wait: ${waitText(s.wait)}` : '']
 }
