@@ -28,9 +28,13 @@ export async function readInsights(days: number) {
             LEFT JOIN tickets t ON t.day = days.day::date LEFT JOIN queues q ON q.id = t.queue_id LEFT JOIN departments d ON d.id = q.department_id
        GROUP BY days.day ORDER BY days.day`, [days]),
     pool.query(
-      `SELECT extract(dow FROM created_at)::int AS weekday, extract(hour FROM created_at)::int AS hour,
-              round(count(*)::numeric / (SELECT count(*) FROM generate_series(current_date - $1::int, current_date - 1, interval '1 day') d WHERE extract(dow FROM d) = extract(dow FROM created_at)), 1) AS arrivals
-       FROM visits WHERE day BETWEEN current_date - $1::int AND current_date - 1 GROUP BY 1, 2, extract(dow FROM created_at)`, [days]),
+      `WITH arrivals AS (
+         SELECT extract(dow FROM created_at)::int AS weekday, extract(hour FROM created_at)::int AS hour, count(*) AS total
+         FROM visits WHERE day BETWEEN current_date - $1::int AND current_date - 1 GROUP BY 1, 2),
+       days AS (
+         SELECT extract(dow FROM d)::int AS weekday, count(*) AS total
+         FROM generate_series(current_date - $1::int, current_date - 1, interval '1 day') d GROUP BY 1)
+       SELECT a.weekday, a.hour, round(a.total::numeric / days.total, 1) AS arrivals FROM arrivals a JOIN days ON days.weekday = a.weekday`, [days]),
     pool.query(
       `SELECT q.id, q.name, d.name AS department, d.color, count(t.id) FILTER (WHERE t.status = 'done')::int AS seen,
               round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ${WAIT}) FILTER (WHERE t.status = 'done'))::int AS wait,
