@@ -19,15 +19,15 @@ export async function seedWards(db: Db, passwordHash: string) {
   const { rows: [q] } = await db.query(
     `INSERT INTO queues (department_id, name, detail, prefix, daily_limit, default_minutes, qr_token) VALUES ($1, 'Emergency care', 'Open day and night', 'E', 400, 15, $2) RETURNING id`, [d.id, randomBytes(16).toString('hex')])
   await db.query(`INSERT INTO counters (queue_id, name) VALUES ($1, 'Bay 1'), ($1, 'Bay 2')`, [q.id])
-  for (const [name, email, prefix] of [['Dr. Tariq Bell', 'emergency@demo.test', 'E'], ['Dr. Lena Fischer', 'doctor3@demo.test', 'C']]) await db.query(
+  for (const [name, email, prefix] of [['Dr. Tariq Mehmood', 'emergency@demo.test', 'E'], ['Dr. Amna Siddiqui', 'doctor3@demo.test', 'C']]) await db.query(
     `WITH u AS (INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'staff') ON CONFLICT DO NOTHING RETURNING id) INSERT INTO staff_queues SELECT u.id, q.id FROM u, queues q WHERE q.prefix = $4 AND q.archived_at IS NULL`, [name, email, passwordHash, prefix])
-  for (const [name, location, beds, price] of [['General ward', 'Second floor', 8, 9000], ['Surgical ward', 'Third floor', 6, 14000]] as const) {
+  for (const [name, location, beds, price] of [['General ward', 'Second floor', 8, 225000], ['Surgical ward', 'Third floor', 6, 350000]] as const) {
     const { rows: [w] } = await db.query('INSERT INTO wards (name, location) VALUES ($1, $2) RETURNING id', [name, location])
     await db.query(`INSERT INTO beds (ward_id, name) SELECT $1, 'Bed ' || n FROM generate_series(1, $2::int) n`, [w.id, beds])
     await db.query(`INSERT INTO services (kind, ref, name, price) VALUES ('bed', $1, $2, $3) ON CONFLICT DO NOTHING`, [String(w.id), name, price])
   }
-  await db.query(`INSERT INTO services (kind, ref, name, price) SELECT 'consultation', $1, 'Emergency care', 5000 ON CONFLICT DO NOTHING`, [String(q.id)])
-  await db.query(`INSERT INTO services (kind, ref, name, price) VALUES ('other', 'appendix removal', 'Appendix removal', 180000), ('other', 'hernia repair', 'Hernia repair', 150000), ('other', 'gallbladder removal', 'Gallbladder removal', 210000) ON CONFLICT DO NOTHING`)
+  await db.query(`INSERT INTO services (kind, ref, name, price) SELECT 'consultation', $1, 'Emergency care', 125000 ON CONFLICT DO NOTHING`, [String(q.id)])
+  await db.query(`INSERT INTO services (kind, ref, name, price) VALUES ('other', 'appendix removal', 'Appendix removal', 4500000), ('other', 'hernia repair', 'Hernia repair', 3750000), ('other', 'gallbladder removal', 'Gallbladder removal', 5250000) ON CONFLICT DO NOTHING`)
   await db.query(`INSERT INTO theatre_things (kind, name) VALUES ('theatre', 'Theatre 1'), ('theatre', 'Theatre 2'), ('equipment', 'Keyhole camera'), ('equipment', 'X-ray arm'), ('equipment', 'Heart-lung machine')`)
   await db.query('INSERT INTO wordings SELECT * FROM unnest($1::text[], $2::text[]) ON CONFLICT DO NOTHING', [Object.keys(URDU), Object.values(URDU)])
 }

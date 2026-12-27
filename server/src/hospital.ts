@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
+import { publicNotices } from './notices.ts'
 import { day } from './validate.ts'
 
 const text = (max: number) => z.string().trim().max(max).default('')
@@ -14,7 +15,7 @@ export async function hospitalInfo() {
   const { rows: [h] } = await pool.query(
     `SELECT name, address, phone, emergency, CASE WHEN notice_until < current_date THEN '' ELSE notice END AS notice, urdu FROM hospital`)
   const { rows: branches } = await pool.query('SELECT id, name, address, phone FROM branches WHERE archived_at IS NULL ORDER BY id')
-  return { ...h, branches }
+  return { ...h, branches, notices: await publicNotices() }
 }
 export async function hospitalSetup() {
   const { rows: [h] } = await pool.query('SELECT name, address, phone, emergency, notice, notice_until AS "noticeUntil", two_step AS "twoStep" FROM hospital')

@@ -14,8 +14,8 @@ export const DEMO_PASSWORD = 'demo-pass-123'
 const DEPARTMENTS = [
   { name: 'Outpatients', location: 'Ground floor', color: '#1D5FC4', selfJoin: true, kind: 'clinic', queues: [
     { name: 'Dr. Sana Malik', detail: 'General medicine', prefix: 'A', limit: 40, minutes: 10, rooms: ['Room 1'] },
-    { name: 'Dr. Omar Reyes', detail: 'Children', prefix: 'B', limit: 40, minutes: 12, rooms: ['Room 2'] },
-    { name: 'Dr. Lena Fischer', detail: 'Heart', prefix: 'C', limit: 25, minutes: 15, rooms: ['Room 3'] },
+    { name: 'Dr. Omar Farooq', detail: 'Children', prefix: 'B', limit: 40, minutes: 12, rooms: ['Room 2'] },
+    { name: 'Dr. Amna Siddiqui', detail: 'Heart', prefix: 'C', limit: 25, minutes: 15, rooms: ['Room 3'] },
   ] },
   { name: 'Laboratory', location: 'First floor', color: '#B3246B', selfJoin: false, kind: 'lab', queues: [
     { name: 'Blood and samples', detail: 'Blood tests and sample drop-off', prefix: 'L', limit: 200, minutes: 5, rooms: ['Booth 1', 'Booth 2'] },
@@ -25,35 +25,35 @@ const DEPARTMENTS = [
   ] },
 ]
 const PEOPLE = [
-  { name: 'Ada Admin', email: 'admin@demo.test', role: 'admin', prefixes: [] },
-  { name: 'Remy Desk', email: 'reception@demo.test', role: 'reception', prefixes: [] },
-  { name: 'Nour Aziz', email: 'nurse@demo.test', role: 'nurse', prefixes: [] },
-  { name: 'Cato Lind', email: 'cashier@demo.test', role: 'cashier', prefixes: [] },
+  { name: 'Rukhsana Qureshi', email: 'admin@demo.test', role: 'admin', prefixes: [] },
+  { name: 'Adeel Hussain', email: 'reception@demo.test', role: 'reception', prefixes: [] },
+  { name: 'Shazia Parveen', email: 'nurse@demo.test', role: 'nurse', prefixes: [] },
+  { name: 'Waqas Ahmed', email: 'cashier@demo.test', role: 'cashier', prefixes: [] },
   { name: 'Dr. Sana Malik', email: 'doctor@demo.test', role: 'staff', prefixes: ['A'] },
-  { name: 'Dr. Omar Reyes', email: 'doctor2@demo.test', role: 'staff', prefixes: ['B'] },
-  { name: 'Lou Tran', email: 'lab@demo.test', role: 'staff', prefixes: ['L'] },
-  { name: 'Pia Novak', email: 'pharmacy@demo.test', role: 'staff', prefixes: ['P'] },
+  { name: 'Dr. Omar Farooq', email: 'doctor2@demo.test', role: 'staff', prefixes: ['B'] },
+  { name: 'Bushra Iqbal', email: 'lab@demo.test', role: 'staff', prefixes: ['L'] },
+  { name: 'Hamza Sheikh', email: 'pharmacy@demo.test', role: 'staff', prefixes: ['P'] },
   { name: 'Pat Sample', email: 'patient@demo.test', role: 'patient', prefixes: [] },
 ]
 
 const PRICES: Record<string, Record<string, number>> = {
-  test: { 'blood-count': 1200, sugar: 600, hba1c: 1800, kidney: 1500, liver: 1500, cholesterol: 1400, thyroid: 2200, urine: 500, dengue: 1900 },
-  medicine: { 'Paracetamol 500 mg': 250, 'Saline nasal spray': 480, 'Ferrous sulfate 200 mg': 620, 'Metformin 500 mg': 890, 'Amlodipine 5 mg': 740, 'Ibuprofen 400 mg': 390 },
-  other: { 'Wound dressing': 1500, 'Medical certificate': 1000, 'Wheelchair for the day': 800, 'ECG': 3500 },
+  test: { 'blood-count': 30000, sugar: 15000, hba1c: 45000, kidney: 37500, liver: 37500, cholesterol: 35000, thyroid: 55000, urine: 12500, dengue: 47500 },
+  medicine: { 'Paracetamol 500 mg': 6250, 'Saline nasal spray': 12000, 'Ferrous sulfate 200 mg': 15500, 'Metformin 500 mg': 22250, 'Amlodipine 5 mg': 18500, 'Ibuprofen 400 mg': 9750 },
+  other: { 'Wound dressing': 37500, 'Medical certificate': 25000, 'Wheelchair for the day': 20000, 'ECG': 87500 },
 }
 /** Invented prices, added once and only to the demo hospital. */
 async function seedPrices(db: Db) {
   if ((await db.query(`SELECT 1 FROM services UNION ALL SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'admin@demo.test') LIMIT 1`)).rowCount) return
-  await db.query(`INSERT INTO services (kind, ref, name, price) SELECT 'consultation', q.id::text, q.name, CASE q.prefix WHEN 'C' THEN 6000 ELSE 4000 END FROM queues q JOIN departments d ON d.id = q.department_id WHERE d.kind = 'clinic' AND q.archived_at IS NULL`)
+  await db.query(`INSERT INTO services (kind, ref, name, price) SELECT 'consultation', q.id::text, q.name, CASE q.prefix WHEN 'C' THEN 150000 ELSE 100000 END FROM queues q JOIN departments d ON d.id = q.department_id WHERE d.kind = 'clinic' AND q.archived_at IS NULL`)
   for (const [kind, list] of Object.entries(PRICES)) for (const [name, price] of Object.entries(list)) await db.query(
     'INSERT INTO services (kind, ref, name, price) VALUES ($1, $2, $3, $4)', [kind, kind === 'test' ? name : name.toLowerCase(), kind === 'test' ? TESTS[name].name : name, price])
-  await db.query(`INSERT INTO payers (name, percent) VALUES ('Northwind Health (invented)', 80), ('Harbour Works staff plan (invented)', 100) ON CONFLICT DO NOTHING`)
+  await db.query(`INSERT INTO payers (name, percent) VALUES ('Khidmat Health Plan (invented)', 80), ('Mehrabad Mills staff plan (invented)', 100) ON CONFLICT DO NOTHING`)
 }
 
 const URDU: Record<string, string> = {
-  'Harbour Road Hospital': 'ہاربر روڈ ہسپتال', 'Outpatients': 'او پی ڈی', 'Laboratory': 'لیبارٹری', 'Pharmacy': 'فارمیسی',
+  'DHQ Hospital Mehrabad': 'ڈی ایچ کیو ہسپتال مہرآباد', 'Outpatients': 'او پی ڈی', 'Laboratory': 'لیبارٹری', 'Pharmacy': 'فارمیسی',
   'Ground floor': 'گراؤنڈ فلور', 'First floor': 'پہلی منزل', 'Main entrance': 'مرکزی دروازہ',
-  'Dr. Sana Malik': 'ڈاکٹر ثنا ملک', 'Dr. Omar Reyes': 'ڈاکٹر عمر رئیس', 'Dr. Lena Fischer': 'ڈاکٹر لینا فشر',
+  'Dr. Sana Malik': 'ڈاکٹر ثنا ملک', 'Dr. Omar Farooq': 'ڈاکٹر عمر فاروق', 'Dr. Amna Siddiqui': 'ڈاکٹر آمنہ صدیقی',
   'General medicine': 'عام امراض', 'Children': 'بچوں کے امراض', 'Heart': 'دل کے امراض',
   'Blood and samples': 'خون اور نمونے', 'Blood tests and sample drop-off': 'خون کے ٹیسٹ اور نمونے جمع کرانا', 'Medicine collection': 'ادویات کی وصولی', 'Prescriptions': 'نسخے',
   'Room 1': 'کمرہ 1', 'Room 2': 'کمرہ 2', 'Room 3': 'کمرہ 3', 'Booth 1': 'بوتھ 1', 'Booth 2': 'بوتھ 2', 'Window 1': 'کھڑکی 1', 'Window 2': 'کھڑکی 2',
@@ -69,7 +69,7 @@ async function seedUrdu(db: Db) {
 export async function seed() {
   await migrate()
   await pool.query(
-    `UPDATE hospital SET name = 'Harbour Road Hospital', address = '12 Harbour Road', phone = '555 0100', emergency = '555 0199',
+    `UPDATE hospital SET name = 'DHQ Hospital Mehrabad', address = 'Hospital Road, Civil Lines, Mehrabad', phone = '+92 61 000 0100', emergency = '1122', currency = 'PKR',
        notice = 'Flu vaccines are given every morning at Outpatients. No appointment needed.' WHERE name = ''`)
   const hash = await hashPassword(DEMO_PASSWORD)
   return tx(async (db) => {

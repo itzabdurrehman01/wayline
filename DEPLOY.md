@@ -57,6 +57,8 @@ Not with the free setup, and not before a privacy and security review for your c
 - Create the first administrator with `npm run create-admin -- "Full Name" name@example.com` in `server/`, with `DATABASE_URL` and `JWT_SECRET` set.
 - Set `SMTP_URL` and `MAIL_FROM`, or password resets and appointment emails with calendar files won't arrive.
 - To offer text messages, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM`, plus `PHONE_COUNTRY` (92 for Pakistan) so local numbers work. Twilio charges for each text, and Urdu texts cost more because fewer letters fit in one. On hosts other than Railway, set `PUBLIC_URL` so links in texts work. Texts are never sent while `DEMO_MODE` is on.
+- To log in through Clerk, create your own application at [dashboard.clerk.com](https://dashboard.clerk.com), choose email as the way to sign in, and require it to be verified. Put `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in the server's settings, never in the code, and set `PUBLIC_URL`. Staff also need a Wayline account with the same email: `npm run create-admin` makes the first one, and that person adds the rest. In the public demo, Clerk makes patient accounts only.
+- To connect bedside monitors, set `MONITOR_KEY` and have your gateway send readings with it. The engine learned from simulated patients, so it must not guide real care.
 - Have a fluent speaker check the Urdu in `server/src/messages.ts`, `web/src/urdu.ts` and `mobile/src/lib/language.ts`.
 - Require two-step login: turn it on for yourself under your name, then for everyone in **Hospital setup**.
 - Set how many years records are kept in **Records and privacy**. The number comes from your country's law.

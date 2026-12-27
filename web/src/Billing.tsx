@@ -3,13 +3,18 @@ import { Link, useParams } from 'react-router'
 import { api, dayName, useLive, type Permission } from './api.ts'
 import { useHospital } from './ui.tsx'
 
+/** "Rs. 1,000", or "Rs. 1,000.50" when there are paisas. Other currencies keep their usual symbol and decimals. */
+export function moneyText(cents: number, code: string) {
+  if (code !== 'PKR') return new Intl.NumberFormat('en-US', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' }).format(cents / 100)
+  const digits = cents % 100 ? 2 : 0
+  return `${cents < 0 ? '-' : ''}Rs. ${new Intl.NumberFormat('en-PK', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Math.abs(cents) / 100)}`
+}
 let currency: Promise<string> | undefined
 /** Shows cents as money in the hospital's currency. */
 export function useMoney() {
-  const [code, setCode] = useState('USD')
+  const [code, setCode] = useState('PKR')
   useEffect(() => { (currency ??= api<{ currency: string }>('/currency').then((c) => c.currency)).then(setCode).catch(() => { currency = undefined }) }, [])
-  const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' })
-  return (cents: number) => format.format(cents / 100)
+  return (cents: number) => moneyText(cents, code)
 }
 /** "12.5" to 1250 without rounding surprises, or null if it isn't an amount. */
 export function cents(text: string): number | null {

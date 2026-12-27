@@ -350,7 +350,7 @@ export function QueueWork({ queueId }: { queueId: number }) {
 
 export function PatientPage({ user, watch }: { user: User; watch: number[] }) {
   const fileId = Number(useParams().file)
-  return <div><Link to={user.role === 'nurse' ? '/nurse' : '/desk'} className="back">{user.role === 'nurse' ? 'Back to the nurse station' : 'Back to your queue'}</Link><Record key={fileId} fileId={fileId} watch={watch} /></div>
+  return <div><Link to={user.role === 'nurse' ? '/nurse' : '/queues'} className="back">{user.role === 'nurse' ? 'Back to the nurse station' : 'Back to your queues'}</Link><Record key={fileId} fileId={fileId} watch={watch} /></div>
 }
 
 type Waiting = { patients: { fileId: number; name: string; token: string; priority: boolean; queue: string; color: string; joinedAt: string; measuredAt: string | null }[]; queueIds: number[] }

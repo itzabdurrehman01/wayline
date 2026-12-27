@@ -2,16 +2,16 @@
 import { randomBytes } from 'node:crypto'
 import { tx } from './db.ts'
 
-const URDU = { 'Riverside clinic': 'ریور سائیڈ کلینک', 'Harbour Road': 'ہاربر روڈ', 'Family clinic': 'فیملی کلینک', 'Dr. Ines Okafor': 'ڈاکٹر اینس اوکافور', 'Family medicine': 'خاندانی طب', 'Garden entrance': 'باغ والا دروازہ' }
+const URDU = { 'Canal Road clinic': 'کینال روڈ کلینک', 'Civil Lines': 'سول لائنز', 'Family clinic': 'فیملی کلینک', 'Dr. Mehwish Tariq': 'ڈاکٹر مہوش طارق', 'Family medicine': 'خاندانی طب', 'Garden entrance': 'باغ والا دروازہ' }
 
 export const addDemoBranch = () => tx(async (db) => {
   await db.query(`SELECT pg_advisory_xact_lock(hashtext('demo branch'))`)
-  const { rowCount } = await db.query(`SELECT 1 FROM branches WHERE name = 'Riverside clinic' UNION ALL SELECT 1 FROM queues WHERE prefix IN ('RA', 'RP') UNION ALL SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'admin@demo.test')`)
+  const { rowCount } = await db.query(`SELECT 1 FROM branches WHERE name = 'Canal Road clinic' UNION ALL SELECT 1 FROM queues WHERE prefix IN ('RA', 'RP') UNION ALL SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'admin@demo.test')`)
   if (rowCount) return
-  await db.query(`UPDATE branches SET name = 'Harbour Road', address = '12 Harbour Road', phone = '555 0100' WHERE name = 'Main hospital'`)
-  const { rows: [branch] } = await db.query(`INSERT INTO branches (name, address, phone) VALUES ('Riverside clinic', '3 Mill Lane', '555 0140') RETURNING id`)
+  await db.query(`UPDATE branches SET name = 'Civil Lines', address = 'Hospital Road, Civil Lines, Mehrabad', phone = '+92 61 000 0100' WHERE name = 'Main hospital'`)
+  const { rows: [branch] } = await db.query(`INSERT INTO branches (name, address, phone) VALUES ('Canal Road clinic', 'Canal Road, Mehrabad', '+92 61 000 0140') RETURNING id`)
   for (const [name, color, selfJoin, kind, queue, detail, prefix, minutes, room] of [
-    ['Family clinic', '#6B4FA0', true, 'clinic', 'Dr. Ines Okafor', 'Family medicine', 'RA', 10, 'Room 1'],
+    ['Family clinic', '#6B4FA0', true, 'clinic', 'Dr. Mehwish Tariq', 'Family medicine', 'RA', 10, 'Room 1'],
     ['Pharmacy', '#1A7A4C', false, 'pharmacy', 'Medicine collection', 'Prescriptions', 'RP', 4, 'Window 1'],
   ] as const) {
     const { rows: [d] } = await db.query('INSERT INTO departments (name, location, color, self_join, kind, branch_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', [name, selfJoin ? 'Ground floor' : 'Garden entrance', color, selfJoin, kind, branch.id])
@@ -20,7 +20,7 @@ export const addDemoBranch = () => tx(async (db) => {
     if (!selfJoin) continue
     await db.query(`UPDATE queues SET book_from = '09:00', book_to = '17:00' WHERE id = $1`, [q.id])
     await db.query(`INSERT INTO queue_hours SELECT $1, day, '00:00', '23:59' FROM generate_series(0, 6) day`, [q.id])
-    await db.query(`INSERT INTO services (kind, ref, name, price) VALUES ('consultation', $1, $2, 3500) ON CONFLICT DO NOTHING`, [String(q.id), queue])
+    await db.query(`INSERT INTO services (kind, ref, name, price) VALUES ('consultation', $1, $2, 87500) ON CONFLICT DO NOTHING`, [String(q.id), queue])
   }
   await db.query('INSERT INTO wordings SELECT * FROM unnest($1::text[], $2::text[]) ON CONFLICT DO NOTHING', [Object.keys(URDU), Object.values(URDU)])
   // One pharmacist runs both windows.

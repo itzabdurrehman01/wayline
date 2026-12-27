@@ -36,5 +36,10 @@ export const config = {
   backupKey: process.env.BACKUP_KEY ?? '',
   // Who hears about new problems by email.
   alertEmail: process.env.ALERT_EMAIL ?? '',
+  // Logging in through Clerk is offered only when both keys are set. The JWT key is optional and saves a request.
+  clerk: process.env.CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY
+    ? { publishableKey: process.env.CLERK_PUBLISHABLE_KEY, secretKey: process.env.CLERK_SECRET_KEY, jwtKey: process.env.CLERK_JWT_KEY || undefined } : null as { publishableKey: string; secretKey: string; jwtKey?: string } | null,
+  // The key a bedside monitor gateway sends with its readings.
+  monitorKey: process.env.MONITOR_KEY ?? '',
   timeZone: process.env.HOSPITAL_TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
 }

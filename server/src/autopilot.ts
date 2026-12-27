@@ -22,7 +22,7 @@ export async function autopilotUser(): Promise<User> {
   await pool.query(
     `INSERT INTO users (name, email, password_hash, role, active) VALUES ('Autopilot', 'autopilot@demo.invalid', 'none', 'staff', false) ON CONFLICT (email) DO NOTHING`)
   const { rows: [user] } = await pool.query(`SELECT id, name, email, phone, role FROM users WHERE email = 'autopilot@demo.invalid'`)
-  return { ...user, can: [], mustSetUp: false }
+  return { ...user, portal: 'doctor', can: [], mustSetUp: false }
 }
 
 /** One round: at most two moves, so visitors can follow what happens. */

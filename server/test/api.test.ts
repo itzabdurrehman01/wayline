@@ -482,7 +482,7 @@ test('administrators write the Urdu names, and only in-use names are public', as
 
 test('demo login does not exist outside demo mode', async () => {
   assert.equal(config.demo, false)
-  assert.deepEqual((await call(null, 'GET', '/api/config')).body, { demo: false, texts: false })
+  assert.deepEqual((await call(null, 'GET', '/api/config')).body, { demo: false, texts: false, clerk: null })
   assert.equal((await call(null, 'POST', '/api/auth/demo', { role: 'admin' })).status, 404)
 })
 
@@ -580,7 +580,7 @@ test('insights cover past days, compare with the period before, and are for admi
 test('activity lists what staff did, newest first', async () => {
   await walkIn('A', 'One'); await callNext('doctor', 'A')
   const { body } = await call('admin', 'GET', '/api/admin/activity')
-  assert.deepEqual(body.map((a: any) => [a.action, a.token, a.actor]), [['called', 'A-001', 'Dr. Sana Malik'], ['walk_in', 'A-001', 'Remy Desk']])
+  assert.deepEqual(body.map((a: any) => [a.action, a.token, a.actor]), [['called', 'A-001', 'Dr. Sana Malik'], ['walk_in', 'A-001', 'Adeel Hussain']])
   assert.equal((await call('doctor', 'GET', '/api/admin/activity')).status, 403)
 })
 
@@ -852,7 +852,7 @@ test('files open only for people treating the patient, and every opening is reco
   await openFile('doctor', file); await openFile('doctor', file)
   await openFile('nurse', file)
   const views = (await call('admin', 'GET', '/api/admin/file-views')).body
-  assert.deepEqual(views.map((v: any) => v.who).sort(), ['Dr. Sana Malik', 'Nour Aziz'])
+  assert.deepEqual(views.map((v: any) => v.who).sort(), ['Dr. Sana Malik', 'Shazia Parveen'])
   assert.equal(JSON.stringify(views).includes('Ora Case'), false)
   await pool.query(`UPDATE visits SET day = current_date - 1`)
   assert.equal((await openFile('doctor', file)).status, 403) // yesterday's patient
@@ -1011,7 +1011,7 @@ test('the drawer and the day’s report match to the last cent', async () => {
   const taken = r.methods.reduce((sum: number, m: any) => sum + m.taken - m.refunded, 0)
   assert.deepEqual([taken, r.bills.paid], [4501, 4501])
   assert.equal(r.shifts[0].startCash + r.shifts[0].cash, r.shifts[0].expected)
-  assert.deepEqual(r.changes.map((c: any) => [c.what, c.by, c.reason]), [['refund', 'Cato Lind', 'Paid too much']])
+  assert.deepEqual(r.changes.map((c: any) => [c.what, c.by, c.reason]), [['refund', 'Waqas Ahmed', 'Paid too much']])
 })
 
 test('only cashiers open bills, and patients see and pay their own', async () => {

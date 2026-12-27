@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import { isUrdu, speech } from '../lib/language'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type TextStyle } from 'react-native'
 
-export const C = { ink: '#10262b', soft: '#4b6268', ground: '#e8eef0', paper: '#ffffff', rule: '#c3d0d4', amber: '#ffc93c', red: '#a8201a' }
-export const F = { body: 'AtkinsonHyperlegible_400Regular', bold: 'AtkinsonHyperlegible_700Bold', sign: 'Overpass_900Black', urdu: 'NotoNastaliqUrdu_400Regular', urduBold: 'NotoNastaliqUrdu_700Bold' }
+export const C = { ink: '#0b2b26', soft: '#47625d', ground: '#edf4f2', paper: '#ffffff', rule: '#cbdcd7', amber: '#ffc23c', red: '#ae221b', brand: '#0a6b54' }
+export const F = { body: 'PlusJakartaSans_400Regular', bold: 'PlusJakartaSans_700Bold', sign: 'PlusJakartaSans_800ExtraBold', urdu: 'NotoNastaliqUrdu_400Regular', urduBold: 'NotoNastaliqUrdu_700Bold' }
 
 // Nastaliq slopes downwards, so it needs far taller lines than Latin letters.
 function shape(base: TextStyle, style: StyleProp<TextStyle>, bold = false): TextStyle {
@@ -33,9 +33,9 @@ export function Field({ label, ...p }: TextInputProps & { label: string }) {
 
 const s = StyleSheet.create({
   body: { fontFamily: F.body, fontSize: 17, lineHeight: 24, color: C.ink },
-  title: { fontFamily: F.sign, fontSize: 26, lineHeight: 32, color: C.ink },
-  button: { minHeight: 52, borderRadius: 10, paddingHorizontal: 18, justifyContent: 'center', backgroundColor: C.ink, borderWidth: 1.5, borderColor: C.ink },
-  outline: { backgroundColor: 'transparent' },
+  title: { fontFamily: F.sign, fontSize: 25, lineHeight: 32, letterSpacing: -0.6, color: C.ink },
+  button: { minHeight: 52, borderRadius: 14, paddingHorizontal: 18, justifyContent: 'center', backgroundColor: C.brand, borderWidth: 1.5, borderColor: C.brand },
+  outline: { backgroundColor: 'transparent', borderColor: C.soft },
   light: { backgroundColor: '#fff', borderColor: '#fff' },
-  input: { minHeight: 50, borderWidth: 1.5, borderColor: C.ink, borderRadius: 10, backgroundColor: '#fff', paddingHorizontal: 12, fontFamily: F.body, fontSize: 17, color: C.ink },
+  input: { minHeight: 50, borderWidth: 1.5, borderColor: C.soft, borderRadius: 12, backgroundColor: '#fff', paddingHorizontal: 12, fontFamily: F.body, fontSize: 17, color: C.ink },
 })

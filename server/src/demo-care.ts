@@ -8,10 +8,10 @@ import { takeStock } from './stock.ts'
 import { readResults, TESTS } from './tests.ts'
 
 export const SAMPLE_NAMES = [
-  'Tomas Berg', 'Ines Costa', 'Hugo Lind', 'Mara Quist', 'Noel Abara', 'Yuki Sato', 'Priya Nair', 'Bilal Aziz', 'Clara Voss', 'Idris Kone',
-  'Lucia Prieto', 'Owen Hart', 'Zara Iqbal', 'Mateo Silva', 'Anya Petrov', 'Hana Kim', 'Felix Moreau', 'Amira Haddad', 'Jonas Weber', 'Leila Rahimi',
-  'Adaeze Obi', 'Pavel Horak', 'Mina Park', 'Oscar Lund', 'Salma Noor', 'Ruben Dias', 'Greta Holm', 'Imran Shah', 'Lola Marin', 'Viktor Balan', 'Nina Falk', 'Samir Haddou', 'Chloe Martin', 'Daan Visser',
-  'Kofi Mensah', 'Elena Rossi', 'Sven Dahl', 'Aisha Bello', 'Marco Bianchi', 'Nadia Karim', 'Theo Laurent', 'Rosa Medina', 'Emil Novotny', 'Farah Siddiq',
+  'Muhammad Aslam', 'Rabia Khatoon', 'Ghulam Mustafa', 'Mariam Yousaf', 'Naveed Akram', 'Zarmina Wazir', 'Parveen Bibi', 'Bilal Aziz', 'Kiran Fatima', 'Idrees Khattak',
+  'Lubna Shaheen', 'Owais Qadri', 'Zara Iqbal', 'Mudassar Butt', 'Anum Zahra', 'Hina Baloch', 'Fahad Abbasi', 'Amina Durrani', 'Junaid Mirza', 'Laiba Rahim',
+  'Asma Kakar', 'Parvez Masih', 'Mehreen Gul', 'Asif Lashari', 'Salma Noor', 'Rizwan Dar', 'Ghazala Memon', 'Imran Shah', 'Laraib Mengal', 'Waseem Tareen', 'Naila Soomro', 'Sameer Hunzai', 'Sunita Kumari', 'Danish Rajput',
+  'Kamran Bugti', 'Iqra Chaudhry', 'Shahid Bangash', 'Ayesha Nawaz', 'Mansoor Gilani', 'Nadia Karim', 'Tahir Janjua', 'Rukhsar Awan', 'Ehsan Panhwar', 'Farah Siddiq',
 ]
 type Medicine = [name: string, dose: string, howOften: string, days: number, note: string]
 type Case = { queues: string; complaint: string; notes: string; diagnosis: string; advice: string; tests: string[]; medicines: Medicine[] }

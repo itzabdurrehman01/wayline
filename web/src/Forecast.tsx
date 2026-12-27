@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { api, dayName } from './api.ts'
+import { heatOf } from './ui.tsx'
 
 type Day = { day: string; known: boolean; expected: number; low: number | null; high: number | null; hours: number[]; closed: string[]
   tight: { queueId: number; queue: string; department: string; hour: number; need: number; have: number; rota: boolean }[] }
@@ -25,7 +26,7 @@ export function Forecast({ canPlan }: { canPlan: boolean }) {
       <div className="scroll"><table className="heat"><thead><tr><td />{columns.map((h) => <th key={h} scope="col">{hour(h)}</th>)}<th scope="col">All day</th></tr></thead>
         <tbody>{week.map((d) => <tr key={d.day}><th scope="row">{dayName(d.day, { weekday: 'short', day: 'numeric' })}</th>{columns.map((h) => {
           const share = d.hours[h] / most
-          return <td key={h} style={{ '--heat': `${Math.round(share * 100)}%` } as React.CSSProperties} className={share > 0.78 ? 'hot' : ''} title={`${dayName(d.day)} ${hour(h)}: about ${d.hours[h]}`}>{Math.round(d.hours[h])}</td>
+          return <td key={h} style={{ '--heat': heatOf(share) } as React.CSSProperties} className={share > 0.78 ? 'hot' : ''} title={`${dayName(d.day)} ${hour(h)}: about ${d.hours[h]}`}>{Math.round(d.hours[h])}</td>
         })}<td className="total"><strong>{d.expected}</strong>{d.low !== null && <small>{d.low} to {d.high}</small>}</td></tr>)}</tbody></table></div>
       {tried && <p className="muted next">Four days in five landed inside the range on the right.{away.length > 0 && ` Without ${away.map((c) => `${c} on ${list.format(week.filter((d) => d.closed.includes(c)).map((d) => dayName(d.day, { weekday: 'long' })))}`).join('; ')}.`}</p>}
       <h3>Where more hands would help</h3>

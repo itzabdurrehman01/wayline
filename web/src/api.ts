@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { io } from 'socket.io-client'
 
-export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support' | 'admin'; can: Permission[]; mustSetUp: boolean }
+export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support' | 'admin'; can: Permission[]; mustSetUp: boolean; portal: 'patient' | 'reception' | 'nurse' | 'doctor' | 'emergency' | 'lab' | 'pharmacy' | 'cashier' | 'support' | 'admin'; email: string; phone: string | null }
 export type Permission = 'refund' | 'discount' | 'stock' | 'rota' | 'insights' | 'money'
 export type QueueRef = { id: number; name: string; prefix: string; departmentId: number; department: string; color: string; branchId: number }
 export type Ticket = {
@@ -56,6 +56,8 @@ export type Identity = { id: number; number: string; name: string; phone: string
 export const WARDS = 0
 /** The live channel for stock, the rota, equipment, blood and ambulances. */
 export const HOUSE = -1
+/** The live channel for bedside monitors. */
+export const MONITORS = -2
 
 const KEY = 'wayline.token'
 export const getToken = () => localStorage.getItem(KEY)
@@ -70,7 +72,7 @@ export async function api<T>(path: string, body?: unknown, method = body === und
   }).catch(() => { throw new Error('Can’t reach the hospital server. Check the connection.') })
   const data = await res.json().catch(() => null)
   if (res.status === 401 && token) { setToken(null); window.dispatchEvent(new Event('logged-out')) }
-  if (!res.ok) throw new Error(data?.error ?? 'Can’t reach the hospital server. Check the connection.')
+  if (!res.ok) throw Object.assign(new Error(data?.error ?? 'Can’t reach the hospital server. Check the connection.'), { data })
   return data
 }
 

@@ -5,7 +5,8 @@ const NAMES = `
   SELECT 1 AS place, name AS english FROM hospital UNION SELECT 1, notice FROM hospital UNION SELECT 1, address FROM hospital
   UNION SELECT 2, name FROM departments WHERE archived_at IS NULL UNION SELECT 3, location FROM departments WHERE archived_at IS NULL
   UNION SELECT 4, name FROM queues WHERE archived_at IS NULL UNION SELECT 5, detail FROM queues WHERE archived_at IS NULL
-  UNION SELECT 6, name FROM counters WHERE archived_at IS NULL`
+  UNION SELECT 6, name FROM counters WHERE archived_at IS NULL
+  UNION SELECT 7, text FROM notices WHERE removed_at IS NULL AND audience = 'everyone' AND (until IS NULL OR until >= current_date)`
 
 /** Public: only names already on the hospital's walls. */
 export async function urduNames(): Promise<Record<string, string>> {

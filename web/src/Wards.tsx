@@ -1,3 +1,4 @@
+import { StayMonitor } from './Monitors.tsx'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { api, dayName, useLive, WARDS, type User } from './api.ts'
@@ -187,6 +188,7 @@ export function StayPage({ user }: { user: User }) {
       {(problem || error) && <p className="error" role="alert">{problem || error}</p>}
       <div className="stay-parts">
         <div>
+          {s.status === 'in' && <StayMonitor user={user} stayId={s.id} />}
           {active && <section><h2>To do</h2>{due.length ? <ul className="due-list">{due.map((d) => <DueRow key={`${d.kind}${d.id}${d.dueAt}`} d={d} who={false} nurse={nurse && s.status === 'in'} lateMinutes={s.lateMinutes} send={send} />)}</ul> : <p>Nothing is due.</p>}<AddTask stayId={s.id} send={send} /></section>}
           <section><h2>Ward medicines</h2>
             {!s.medicines.length && <p>None ordered.</p>}

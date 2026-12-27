@@ -1,10 +1,14 @@
-# Wayline: a live queue for a whole hospital
+# Wayline: a live queue for a district hospital
 
 Patients join a doctor's queue from their phone, see their place change live, and are told when to go in. When the doctor sends them on for tests or medicine, the same visit moves to the next department's queue by itself.
 
 **[Try the live demo](https://wayline-production-562670aa.up.railway.app)** (no password needed). The [tour](https://wayline-production-562670aa.up.railway.app/tour) shows the patient's phone and the staff desk side by side, and walks you through one visit.
 
-![The home page, with a live map of the hospital](docs/home.jpg)
+![The home page, with the ticket being called right now](docs/home.jpg)
+
+| One door for each team | Bedside monitors |
+|---|---|
+| ![Ten portals](docs/portals.jpg) | ![Bedside monitors, with the patients who need someone first](docs/monitors.jpg) |
 
 | Tour: phone and desk together | Insights for administrators | Waiting-room screen |
 |---|---|---|
@@ -14,6 +18,10 @@ Patients join a doctor's queue from their phone, see their place change live, an
 
 ## What it does
 
+- **Ten portals,** one for each kind of person: patients, reception, nursing, doctors, emergency, laboratory, pharmacy, billing, support services and administration. Each has its own login page, first page, menu and alerts, and an account opens only its own.
+- **Bedside monitors** learn what is usual for each patient, ignore a slipped sensor, and call a nurse when several signs change together. Nurses see an early warning score, the reasons for each alert, and who answered it.
+- **Notices** from the administrator run along the top of the home page, in English and Urdu, and reach staff on their first page.
+- **Login through Clerk,** when a hospital sets it up, beside Wayline's own passwords.
 - **Patients** join from anywhere, see their place and expected wait, check in by QR code, are told when to go in, follow each next stop, share their progress with family, and rate the visit.
 - **Appointments** share the line with walk-ins. Patients book, move or cancel a time, say they're running late, and get a reminder an hour before.
 - **Families** share one account. Each child or parent gets their own place in line, and alerts say whose turn it is.
@@ -42,7 +50,6 @@ Patients join a doctor's queue from their phone, see their place change live, an
 - Light and dark colours, keyboard and screen-reader support, and layouts from phone to TV.
 
 ## The parts
-
 
 | Part | Who uses it | Built with |
 |---|---|---|
@@ -105,6 +112,9 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **Record exchange** is read-only HL7 FHIR R4. Another system needs its own key and sees only patients who allowed sharing. Every read is recorded for the patient.
 - **Rules for old records.** Closing an account removes the login and contact details at once. The health record is erased after the number of years the hospital sets, leaving only counts.
 - **The forecast** averages the same weekday and hour over eight weeks, with recent weeks counting more. It's tested against the last 28 days and shown next to the simplest guess, the same as last week.
+- **Portals are checked by the server.** A right password at the wrong door gives no login, only the way to the right one. Hiding a menu item is never the protection.
+- **Clerk proves who someone is; Wayline decides what they may do.** The browser swaps Clerk's token for a Wayline login. Only a confirmed email counts, and staff accounts must already exist, so nobody can register as a doctor.
+- **The monitor engine** is a TypeScript port of [VitalWatch](https://github.com/muhmmadalikhan94/vitalwatch) by Muhammad Ali Khan (MIT). A test replays the same readings through both, and every risk and alert matches. It learned from simulated patients only and isn't a medical device. The demo's readings are simulated.
 - **Rushes.** Changes to one queue within half a second refresh each phone once, but being called is never held back.
 
 ## Tests
@@ -157,5 +167,9 @@ The whole system builds into one container with a password-free public demo. [DE
 ## Hospital roadmap
 
 [PLAN.md](PLAN.md) lists seven phases, and all seven are built. What still needs an outside account is listed above.
+
+## Credits
+
+The bedside monitor engine comes from VitalWatch, © 2026 Muhammad Ali Khan, MIT licence. The hospital photos are from Wikimedia Commons: Nishtar Hospital by QamarHafeez (CC BY-SA 4.0), Aga Khan University Hospital by khadim-un-nabi Rao (CC BY-SA 3.0) and Services Hospital by S.M. Samee (CC BY-SA 4.0). They were cropped, resized and tinted, and those hospitals have no connection with Wayline. DHQ Hospital Mehrabad and everyone in it are invented.
 
 Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands.

@@ -12,7 +12,7 @@ const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list
 const digits = (n: number) => String(Math.floor(Math.random() * 10 ** n)).padStart(n, '0')
 
 const STAFF = [
-  ['Kai Moreno', 'support', 'support', ''], ['Bea Olsen', 'support2', 'support', ''], ['Ivy Chen', 'nurse2', 'nurse', ''], ['Joel Amari', 'nurse3', 'nurse', ''], ['Tess Aldo', 'reception2', 'reception', ''], ['Milo Grant', 'pharmacy2', 'staff', 'P'],
+  ['Imran Ali', 'support', 'support', ''], ['Nasreen Akhtar', 'support2', 'support', ''], ['Sadia Batool', 'nurse2', 'nurse', ''], ['Faisal Rehman', 'nurse3', 'nurse', ''], ['Hira Nawaz', 'reception2', 'reception', ''], ['Usman Ghani', 'pharmacy2', 'staff', 'P'],
 ]
 // name, supplier, reorder at, fill up to, then batches as [packs, days until it expires]
 const MEDICINES: [string, number, number, number, [number, number][]][] = [
@@ -31,7 +31,7 @@ export async function seedHouse(db: Db, passwordHash: string) {
   for (const [name, email, role, prefix] of STAFF) await db.query(
     `WITH u AS (INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING id) INSERT INTO staff_queues SELECT u.id, q.id FROM u, queues q WHERE q.prefix = $5 AND q.archived_at IS NULL`, [name, `${email}@demo.test`, passwordHash, role, prefix])
   const { rows: [{ by }] } = await db.query(`SELECT id AS by FROM users WHERE email = 'admin@demo.test'`)
-  const { rows: suppliers } = await db.query(`INSERT INTO suppliers (name, phone, email) VALUES ('Clearwater Medical (invented)', '555 0140', 'orders@clearwater.invalid'), ('Beacon Pharma (invented)', '555 0171', 'sales@beacon.invalid') RETURNING id`)
+  const { rows: suppliers } = await db.query(`INSERT INTO suppliers (name, phone, email) VALUES ('Chenab Medical Supplies (invented)', '+92 61 000 0140', 'orders@chenab-medical.invalid'), ('Chenar Pharma (invented)', '+92 61 000 0171', 'sales@chenar-pharma.invalid') RETURNING id`)
   for (const [name, supplier, at, to, batches] of MEDICINES) {
     const { rows: [m] } = await db.query('INSERT INTO medicines (name, supplier_id, reorder_at, reorder_to) VALUES ($1, $2, $3, $4) RETURNING id', [name, suppliers[supplier].id, at, to])
     for (const [packs, days] of batches) await db.query(
@@ -87,8 +87,8 @@ export async function tidyHouse(autopilot: User) {
 const PROBLEMS = ['The tap in the staff room drips', 'A light flickers in the corridor', 'The printer at the desk jams', 'A door closes too hard', 'A wheelchair has a flat tyre', 'The window blind is stuck']
 const PLACES = ['Outpatients', 'General ward', 'Surgical ward', 'Reception', 'Laboratory']
 const CALLS: [place: string, problem: string, condition: string][] = [
-  ['Mill Lane, by the bakery', 'Fell off a bicycle, arm hurts', 'Arm in a splint. Awake and talking.'], ['8 Orchard Street', 'Chest pain for an hour', 'Given oxygen. Pain a little better.'],
-  ['Harbour bus station', 'Fainted in the queue', 'Awake again. Blood pressure low.'], ['Hill Road school', 'Trouble breathing, has asthma', 'Inhaler given. Breathing easier.'],
+  ['Canal Road, by the bakery', 'Fell off a bicycle, arm hurts', 'Arm in a splint. Awake and talking.'], ['Street 4, Satellite Town', 'Chest pain for an hour', 'Given oxygen. Pain a little better.'],
+  ['Lari Adda bus stand', 'Fainted in the queue', 'Awake again. Blood pressure low.'], ['Government school, Canal Road', 'Trouble breathing, has asthma', 'Inhaler given. Breathing easier.'],
 ]
 /** One small thing in the store room, workshop, blood bank or on the road. Leaves recent work for the visitor to try. */
 export async function houseStep(autopilot: User): Promise<{ changed: boolean; arrived?: Change | null }> {
@@ -112,7 +112,7 @@ export async function houseStep(autopilot: User): Promise<{ changed: boolean; ar
     const known = await one(`SELECT 1 FROM ambulance_calls WHERE problem = $1 AND at > now() - interval '40 minutes'`, [problem])
     const free = await one(
       `SELECT n AS name FROM unnest($1::text[]) n WHERE NOT EXISTS (SELECT 1 FROM visits v WHERE v.day = current_date AND v.patient_name = n) AND NOT EXISTS (SELECT 1 FROM stays s JOIN patient_files f ON f.id = s.file_id WHERE f.name = n AND s.status IN ('waiting', 'in')) ORDER BY random() LIMIT 1`, [SAMPLE_NAMES])
-    if (!known) return takeCall(autopilot, { place, problem, phone: `555 01${digits(2)}`, patient: free?.name ?? '', urgent: /Chest|breathing/.test(problem) }).then(() => done)
+    if (!known) return takeCall(autopilot, { place, problem, phone: `+92 300 000 0${digits(3)}`, patient: free?.name ?? '', urgent: /Chest|breathing/.test(problem) }).then(() => done)
   }
 
   const order = await one(`SELECT o.id, l.medicine_id AS medicine, l.packs - l.received AS packs FROM purchase_orders o JOIN purchase_lines l ON l.order_id = o.id AND l.received < l.packs WHERE o.status = 'ordered' AND o.at < now() - interval '25 minutes' ORDER BY o.id LIMIT 1`)

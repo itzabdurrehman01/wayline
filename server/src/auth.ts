@@ -6,9 +6,10 @@ import { config } from './config.ts'
 import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
 import { canOf, type Permission } from './permissions.ts'
+import { PORTAL, type Portal } from './portals.ts'
 
 export type Role = 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support' | 'admin'
-export type User = { id: number; name: string; email: string; phone: string | null; role: Role; can: Permission[]; mustSetUp: boolean }
+export type User = { id: number; name: string; email: string; phone: string | null; role: Role; portal: Portal; can: Permission[]; mustSetUp: boolean }
 
 declare global {
   namespace Express { interface Request { user: User } }
@@ -32,7 +33,7 @@ export const signToken = (user: Pick<User, 'id' | 'role'>, version: number) =>
 /** `version` is left out only right after someone has proved who they are. */
 export async function userById(userId: number, version?: number): Promise<User | null> {
   const { rows: [u] } = await pool.query(
-    `SELECT u.id, u.name, u.email, u.phone, u.role, h.two_step AND u.role <> 'patient' AND u.totp_on_at IS NULL AS "mustSetUp",
+    `SELECT u.id, u.name, u.email, u.phone, u.role, ${PORTAL} AS portal, h.two_step AND u.role <> 'patient' AND u.totp_on_at IS NULL AS "mustSetUp",
             (SELECT json_object_agg(p.permission, p.allowed) FROM permissions p WHERE p.user_id = u.id) AS changes
      FROM users u, hospital h WHERE u.id = $1 AND u.active AND ($2::int IS NULL OR u.token_version = $2)`, [userId, version ?? null])
   if (!u) return null

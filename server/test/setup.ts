@@ -68,6 +68,8 @@ before(async () => {
   await main.end()
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public')
   await seed()
+  // These tests were written with small prices, which are easier to follow.
+  await pool.query('UPDATE services SET price = price / 25')
   await new Promise<void>((r) => server.listen(0, r))
   base = `http://localhost:${(server.address() as AddressInfo).port}`
   for (const who of ['admin', 'reception', 'nurse', 'cashier', 'doctor', 'emergency', 'lab', 'pharmacy', 'support', 'nurse2', 'doctor3', 'patient']) {
@@ -81,7 +83,7 @@ before(async () => {
   }
 })
 beforeEach(async () => {
-  await pool.query('TRUNCATE consents, connection_reads, connections, permissions, problems, backups, erasures, batches, stock_moves, purchase_orders, purchase_lines, work_shifts, leave_requests, shift_swaps, jobs, blood_bags, blood_requests, ambulance_calls, ambulance_steps, stays, bed_uses, ward_medicines, ward_doses, ward_tasks, stay_notes, discharge_summaries, operations, theatre_claims, visitor_passes, triages, visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions, patient_files, health_notes, vitals, consultations, prescriptions, lab_orders, file_views, bills, charges, discounts, payments, shifts RESTART IDENTITY')
+  await pool.query('TRUNCATE monitors, monitor_minutes, monitor_alerts, notices, consents, connection_reads, connections, permissions, problems, backups, erasures, batches, stock_moves, purchase_orders, purchase_lines, work_shifts, leave_requests, shift_swaps, jobs, blood_bags, blood_requests, ambulance_calls, ambulance_steps, stays, bed_uses, ward_medicines, ward_doses, ward_tasks, stay_notes, discharge_summaries, operations, theatre_claims, visitor_passes, triages, visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions, patient_files, health_notes, vitals, consultations, prescriptions, lab_orders, file_views, bills, charges, discounts, payments, shifts RESTART IDENTITY')
   await pool.query(`UPDATE queues SET status = 'open', daily_limit = 40, arrived_on = NULL, late_on = NULL, late_minutes = 0, book_from = '00:00', book_to = '23:59', slot_minutes = 30`)
   await pool.query('DELETE FROM queue_hours')
   await pool.query('UPDATE queues SET rota = false; UPDATE equipment SET working = true, problem = \'\'')

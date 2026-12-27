@@ -14,6 +14,9 @@ import { readInsights, recentActivity } from './insights.ts'
 import { announce, background, broadcast, disconnectUser, refreshPatient } from './realtime.ts'
 import * as booking from './appointments.ts'
 import { calendarFor, calendarPath } from './calendar.ts'
+import { clerkHost, wrongPortal } from './clerk.ts'
+import { portalRoutes } from './portal-routes.ts'
+import { PORTAL_KEYS } from './portals.ts'
 import { wardRoutes } from './ward-routes.ts'
 import { report } from './problems.ts'
 import { requirePermission } from './permissions.ts'
@@ -50,18 +53,20 @@ function assertTextable(p: { phone?: string | null; texts?: boolean }) {
 export function createApp(demo = config.demo) {
   const app = express()
   app.set('trust proxy', config.trustProxy)
+  const clerkAt = config.clerk && clerkHost(config.clerk.publishableKey), robots = 'https://challenges.cloudflare.com', guards = 'https://*.protect.clerk.com'
   // HTTPS is the host's job. Forcing it here would break http://localhost.
   app.use(helmet({ contentSecurityPolicy: { directives: {
     upgradeInsecureRequests: null,
     // In a browser, the patient app's QR scanner fetches its decoder from here.
-    connectSrc: ["'self'", 'https://fastly.jsdelivr.net'],
-    scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
+    connectSrc: ["'self'", 'https://fastly.jsdelivr.net', ...(clerkAt ? [clerkAt, guards] : [])],
+    scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(clerkAt ? [clerkAt, robots, guards] : [])],
+    ...(clerkAt && { imgSrc: ["'self'", 'data:', 'https://img.clerk.com'], frameSrc: ["'self'", robots, guards], workerSrc: ["'self'", 'blob:'] }),
   } } }), cors({ origin: config.webOrigins }), express.json({ limit: '20kb' }))
   const loginLimit = limitBy(20, 'Too many attempts. Try again in 15 minutes.', true)
 
   app.get('/api/health', async (_req, res) => { await pool.query('SELECT 1'); res.json({ ok: true }) })
 
-  app.get('/api/config', async (_req, res) => { res.json({ demo, texts: textsOn(), ...(demo && { kiosk: await kioskCode() }) }) })
+  app.get('/api/config', async (_req, res) => { res.json({ demo, texts: textsOn(), clerk: config.clerk?.publishableKey ?? null, ...(demo && { kiosk: await kioskCode() }) }) })
   app.get('/api/hospital', async (_req, res) => { res.json(await hospitalInfo()) })
   app.get('/api/names', async (_req, res) => { res.json(await urduNames()) })
 
@@ -87,11 +92,13 @@ export function createApp(demo = config.demo) {
     res.status(201).json({ token: signToken(user, 0), user: await userById(user.id) })
   })
   app.post('/api/auth/login', loginLimit, async (req, res) => {
-    const body = z.object({ email, password: z.string() }).parse(req.body)
+    const body = z.object({ email, password: z.string(), portal: z.enum(PORTAL_KEYS).optional() }).parse(req.body)
     const { rows: [row] } = await pool.query('SELECT * FROM users WHERE email = $1 AND active', [body.email])
     if (!row || !(await checkPassword(body.password, row.password_hash))) throw new HttpError(401, 'That email and password don’t match.')
+    const user = (await userById(row.id))!
+    if (body.portal && body.portal !== user.portal) return void res.status(409).json({ error: wrongPortal(user), portal: user.portal })
     if (row.totp_on_at) return void res.json({ needsCode: halfway(row.id, row.token_version) })
-    res.json({ token: signToken(row, row.token_version), user: await userById(row.id) })
+    res.json({ token: signToken(row, row.token_version), user })
   })
   const forgotLimit = limitBy(10, 'Too many attempts. Try again in 15 minutes.')
   // Answers the same, and as fast, whether or not the address has an account.
@@ -105,6 +112,8 @@ export function createApp(demo = config.demo) {
     res.json({})
   })
   app.get('/api/auth/me', requireRole(), (req, res) => { res.json(req.user) })
+
+  portalRoutes(app, loginLimit)
 
   // ---- Public ----
   app.get('/api/departments', async (_req, res) => { res.json(await queue.listDepartments()) })
@@ -422,6 +431,7 @@ export function createApp(demo = config.demo) {
     one_patient_per_bed: 'Someone has just been given that bed. Choose another.',
     one_record_per_dose: 'Someone has already recorded this dose.',
     one_ward_per_name: 'A ward with that name already exists.',
+    one_monitor_per_stay: 'This patient already has a monitor.',
     one_bed_per_name: 'Each bed needs a different name.',
     one_theatre_thing_per_name: 'That’s already on the list.',
     one_medicine_per_name: 'That medicine is already on the list.',

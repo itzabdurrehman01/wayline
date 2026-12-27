@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { api, useLive } from './api.ts'
+import { heatOf } from './ui.tsx'
 import { Forecast } from './Forecast.tsx'
 import { lineStyle, useWidth } from './ui.tsx'
 
@@ -122,7 +123,7 @@ function Busy({ data }: { data: Data['busy'] }) {
       <div className="scroll"><table className="heat"><thead><tr><td />{Array.from({ length: to - from + 1 }, (_, i) => <th key={i} scope="col">{hour(from + i)}</th>)}</tr></thead>
         <tbody>{WEEK.map(([w, name]) => <tr key={w}><th scope="row">{name}</th>{Array.from({ length: to - from + 1 }, (_, i) => {
           const v = find(w, from + i), share = v / most
-          return <td key={i} style={{ '--heat': `${Math.round(share * 100)}%` } as React.CSSProperties} className={share > 0.78 ? 'hot' : ''} title={`${name} ${hour(from + i)}: ${v} arrivals`}>{Math.round(v)}</td>
+          return <td key={i} style={{ '--heat': heatOf(share) } as React.CSSProperties} className={share > 0.78 ? 'hot' : ''} title={`${name} ${hour(from + i)}: ${v} arrivals`}>{Math.round(v)}</td>
         })}</tr>)}</tbody></table></div></section>
   )
 }

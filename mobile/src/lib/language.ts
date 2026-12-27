@@ -9,7 +9,7 @@ const URDU: Record<string, string> = {
   'This is a public demo. You’ll be an invented patient, and no details are needed.': 'یہ ایک عوامی ڈیمو ہے۔ آپ ایک فرضی مریض ہوں گے اور کسی معلومات کی ضرورت نہیں۔',
   'Start as a patient': 'مریض کے طور پر شروع کریں', 'Log in': 'لاگ اِن کریں', 'Create account': 'اکاؤنٹ بنائیں', 'Send code': 'کوڈ بھیجیں', 'Set new password': 'نیا پاس ورڈ رکھیں', 'Set a new password': 'نیا پاس ورڈ رکھیں',
   'Enter your email and we’ll send you a code.': 'اپنا ای میل لکھیں، ہم آپ کو ایک کوڈ بھیجیں گے۔', 'Your name': 'آپ کا نام', 'Email': 'ای میل', 'Phone (optional)': 'فون نمبر (ضروری نہیں)', '8-digit code': '8 ہندسوں کا کوڈ',
-  'New password': 'نیا پاس ورڈ', 'Password': 'پاس ورڈ', 'Create an account': 'نیا اکاؤنٹ بنائیں', 'Forgot password': 'پاس ورڈ بھول گئے', 'Send another code': 'دوسرا کوڈ بھیجیں', 'Back to log in': 'لاگ اِن پر واپس',
+  'New password': 'نیا پاس ورڈ', 'Password': 'پاس ورڈ', 'Create an account': 'نیا اکاؤنٹ بنائیں', 'More ways to log in': 'لاگ اِن کے دوسرے طریقے', 'Forgot password': 'پاس ورڈ بھول گئے', 'Send another code': 'دوسرا کوڈ بھیجیں', 'Back to log in': 'لاگ اِن پر واپس',
   'If {email} has an account, a code is on its way. It works for 15 minutes.': 'اگر {email} کا اکاؤنٹ ہے تو کوڈ بھیج دیا گیا ہے۔ یہ 15 منٹ تک کام کرے گا۔', 'Password changed. Log in with your new one.': 'پاس ورڈ بدل گیا۔ نئے پاس ورڈ سے لاگ اِن کریں۔',
   'This app is for patients. Staff use the Wayline website.': 'یہ ایپ مریضوں کے لیے ہے۔ عملہ وے لائن کی ویب سائٹ استعمال کرے۔',
   // Page titles and home

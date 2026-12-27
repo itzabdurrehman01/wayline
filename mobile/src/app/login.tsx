@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native'
+import { KeyboardAvoidingView, Linking, Platform, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LanguagePicker } from '../components/Options'
 import { Body, Button, C, ErrorText, F, Field, Title } from '../components/ui'
@@ -18,7 +18,9 @@ export default function Login() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [demo, setDemo] = useState(false)
-  useEffect(() => { request<{ demo: boolean }>(null, '/config').then((c) => setDemo(c.demo)).catch(() => {}) }, [])
+  // On the website, the patient portal offers every way to log in.
+  const [portal, setPortal] = useState(false)
+  useEffect(() => { request<{ demo: boolean; clerk: string | null }>(null, '/config').then((c) => { setDemo(c.demo); setPortal(!!c.clerk && Platform.OS === 'web') }).catch(() => {}) }, [])
   const set = (key: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [key]: value }))
   function go(next: Mode, message = '') {
     setMode(next); setError(''); setNotice(message); setForm((f) => ({ ...f, password: '', code: '' }))
@@ -74,6 +76,7 @@ export default function Login() {
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'} onSubmitEditing={submit} />}
           <ErrorText>{error}</ErrorText>
           <Button onPress={submit} disabled={busy}>{t(ACTION[mode])}</Button>
+          {portal && mode === 'login' && <Button kind="outline" onPress={() => void Linking.openURL('/portal/patient')}>{t('More ways to log in')}</Button>}
           {mode === 'login' && <Button kind="outline" onPress={() => go('new')}>{t('Create an account')}</Button>}
           {mode === 'login' && <Button kind="outline" onPress={() => go('forgot')}>{t('Forgot password')}</Button>}
           {mode === 'reset' && <Button kind="outline" onPress={() => go('forgot')}>{t('Send another code')}</Button>}

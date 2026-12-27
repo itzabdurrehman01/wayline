@@ -1,5 +1,4 @@
-import { AtkinsonHyperlegible_400Regular, AtkinsonHyperlegible_700Bold } from '@expo-google-fonts/atkinson-hyperlegible'
-import { Overpass_900Black } from '@expo-google-fonts/overpass'
+import { PlusJakartaSans_400Regular, PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans'
 import { useFonts } from 'expo-font'
 import { Platform, View } from 'react-native'
 import { Stack } from 'expo-router'
@@ -19,7 +18,7 @@ export default function Layout() {
 function Screens() {
   const { ready, user, language } = useSession() // reading it redraws the titles when it changes
   void language
-  const [loaded, fontError] = useFonts({ AtkinsonHyperlegible_400Regular, AtkinsonHyperlegible_700Bold, Overpass_900Black })
+  const [loaded, fontError] = useFonts({ PlusJakartaSans_400Regular, PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold })
   const show = ready && (loaded || !!fontError)
   useEffect(() => { if (show) void SplashScreen.hideAsync() }, [show])
   if (!show) return null

@@ -52,10 +52,11 @@ export type Bill = {
   charges: { id: number; name: string; quantity: number; unitPrice: number | null }[]
   payments: { id: number; kind: 'payment' | 'refund'; method: 'cash' | 'card' | 'online'; amount: number; at: string }[]
 }
-const SYMBOLS: Record<string, string> = { USD: '$', EUR: '€', GBP: '£', PKR: 'Rs ', INR: '₹', BDT: '৳', CAD: '$', AUD: '$' }
+const SYMBOLS: Record<string, string> = { USD: '$', EUR: '€', GBP: '£', PKR: 'Rs. ', INR: '₹', BDT: '৳', CAD: '$', AUD: '$' }
 /** Written out by hand because phones differ in the currencies they can format. */
 export const moneyText = (cents: number, currency: string) =>
-  `${cents < 0 ? '−' : ''}${SYMBOLS[currency] ?? `${currency} `}${Math.floor(Math.abs(cents) / 100).toString().replace(/\B(?=(\d{3})+$)/g, ',')}.${String(Math.abs(cents) % 100).padStart(2, '0')}`
+  // Rupees are written without ".00", as on every price in Pakistan.
+  `${cents < 0 ? '−' : ''}${SYMBOLS[currency] ?? `${currency} `}${Math.floor(Math.abs(cents) / 100).toString().replace(/\B(?=(\d{3})+$)/g, ',')}${currency === 'PKR' && cents % 100 === 0 ? '' : `.${String(Math.abs(cents) % 100).padStart(2, '0')}`}`
 
 export class ApiError extends Error {
   status: number
