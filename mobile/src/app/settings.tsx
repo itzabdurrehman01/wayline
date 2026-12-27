@@ -49,6 +49,8 @@ export default function Settings() {
             <Field label={t('Mobile number with country code')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" placeholder="+92 300 1234567" />
             <Button disabled={busy || !phone.trim()} onPress={() => texts(true)}>{t('Turn on texts')}</Button></>}
         </View>}
+        <View style={{ gap: 12 }}><Title>{t('Your data')}</Title><Body>{t('Choose who can read your health record, take a copy, or close your account.')}</Body>
+          <Button kind="outline" onPress={() => router.push('/privacy')}>{t('Open')}</Button></View>
         <ErrorText>{error}</ErrorText>
         <Button kind="outline" onPress={() => router.back()}>{t('Go back')}</Button>
       </ScrollView>

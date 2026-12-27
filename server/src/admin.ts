@@ -6,11 +6,14 @@ import { hashPassword, type User } from './auth.ts'
 import { pool, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import { hospitalSetup } from './hospital.ts'
+import { ALL, canOf, PERMISSIONS, savePermissions } from './permissions.ts'
+import { listBranches } from './branches.ts'
 import { email, id, name, password, time } from './validate.ts'
 
 export const departmentBody = z.object({
   name, location: z.string().trim().min(1, 'Enter a location.').max(80),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/), selfJoin: z.boolean(), kind: z.enum(['clinic', 'lab', 'pharmacy']).default('clinic'), emergency: z.boolean().default(false),
+  branchId: id.nullish(), // left out: the first branch, or where it is now
 }).refine((d) => !d.emergency || (d.kind === 'clinic' && !d.selfJoin), 'An emergency department is where doctors see patients, and people can’t join it from the app.')
 export const queueBody = z.object({
   departmentId: id, name, detail: z.string().trim().max(80).default(''),
@@ -24,6 +27,7 @@ export const queueBody = z.object({
     .refine((b) => b.to > b.from, 'The last appointment must be after the first.').nullable().default(null),
 })
 export const staffBody = z.object({
+  can: z.array(z.string().max(30)).max(30).optional(),
   name, email, role: z.enum(['reception', 'nurse', 'cashier', 'staff', 'support', 'admin']), queueIds: z.array(id).max(50),
   password: password.optional().or(z.literal('').transform(() => undefined)),
 })
@@ -32,7 +36,7 @@ const ACTIVE = `('waiting', 'called', 'serving', 'skipped')`
 
 export async function readSetup() {
   const { rows: departments } = await pool.query(
-    `SELECT id, name, location, color, self_join AS "selfJoin", kind, emergency FROM departments WHERE archived_at IS NULL ORDER BY id`)
+    `SELECT id, name, location, color, self_join AS "selfJoin", kind, emergency, branch_id AS "branchId" FROM departments WHERE archived_at IS NULL ORDER BY id`)
   const { rows: queues } = await pool.query(
     `SELECT q.id, q.department_id AS "departmentId", q.name, q.detail, q.prefix, q.daily_limit AS "dailyLimit", q.default_minutes AS minutes, q.rota,
        CASE WHEN q.book_from IS NOT NULL THEN json_build_object('from', to_char(q.book_from, 'HH24:MI'), 'to', to_char(q.book_to, 'HH24:MI'), 'minutes', q.slot_minutes) END AS booking,
@@ -41,19 +45,23 @@ export async function readSetup() {
         FROM queue_hours h WHERE h.queue_id = q.id) AS hours
      FROM queues q WHERE q.archived_at IS NULL ORDER BY q.department_id, q.id`)
   const { rows: people } = await pool.query(
-    `SELECT u.id, u.name, u.email, u.role, coalesce(array_agg(q.id ORDER BY q.id) FILTER (WHERE q.id IS NOT NULL), '{}') AS "queueIds"
+    `SELECT u.id, u.name, u.email, u.role, u.totp_on_at IS NOT NULL AS "twoStep", (SELECT json_object_agg(p.permission, p.allowed) FROM permissions p WHERE p.user_id = u.id) AS changes, coalesce(array_agg(q.id ORDER BY q.id) FILTER (WHERE q.id IS NOT NULL), '{}') AS "queueIds"
      FROM users u LEFT JOIN staff_queues s ON s.user_id = u.id LEFT JOIN queues q ON q.id = s.queue_id AND q.archived_at IS NULL
      WHERE u.role <> 'patient' AND u.active GROUP BY u.id ORDER BY u.name`)
-  return { departments, queues, people, days: await changedDays(), hospital: await hospitalSetup() }
+  return {
+    departments, queues, people: people.map(({ changes, ...p }) => ({ ...p, can: canOf(p.role, changes) })), days: await changedDays(), hospital: await hospitalSetup(),
+    branches: await listBranches(), permissions: ALL.map((key) => ({ key, ...PERMISSIONS[key] })),
+  }
 }
 
 const need = (rowCount: number | null, what: string) => { if (!rowCount) throw new HttpError(404, `That ${what} no longer exists.`) }
 
 export async function saveDepartment(departmentId: number | null, b: z.infer<typeof departmentBody>): Promise<number> {
-  const values = [b.name, b.location, b.color, b.selfJoin, b.kind, b.emergency]
+  const values = [b.name, b.location, b.color, b.selfJoin, b.kind, b.emergency, b.branchId ?? null]
+  if (b.branchId) need((await pool.query('SELECT 1 FROM branches WHERE id = $1 AND archived_at IS NULL', [b.branchId])).rowCount, 'branch')
   const { rows, rowCount } = departmentId === null
-    ? await pool.query('INSERT INTO departments (name, location, color, self_join, kind, emergency) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', values)
-    : await pool.query('UPDATE departments SET name = $1, location = $2, color = $3, self_join = $4, kind = $5, emergency = $6 WHERE id = $7 AND archived_at IS NULL RETURNING id', [...values, departmentId])
+    ? await pool.query('INSERT INTO departments (name, location, color, self_join, kind, emergency, branch_id) VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, first_branch())) RETURNING id', values)
+    : await pool.query('UPDATE departments SET name = $1, location = $2, color = $3, self_join = $4, kind = $5, emergency = $6, branch_id = coalesce($7, branch_id) WHERE id = $8 AND archived_at IS NULL RETURNING id', [...values, departmentId])
   need(rowCount, 'department')
   return rows[0].id
 }
@@ -136,6 +144,7 @@ export async function saveStaff(actor: User, userId: number | null, b: z.infer<t
     const saved: number = rows[0].id
     await db.query('DELETE FROM staff_queues WHERE user_id = $1', [saved])
     if (b.role === 'staff') await db.query('INSERT INTO staff_queues SELECT $1, id FROM queues WHERE id = ANY($2) AND archived_at IS NULL', [saved, b.queueIds])
+    if (b.can) await savePermissions(db as never, saved, b.role, b.can)
     await freeShifts(db, saved)
     return { id: saved, signedOut: userId !== null && !!hash }
   })

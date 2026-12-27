@@ -10,9 +10,13 @@
     "seed": "node src/seed.ts",
     "dev": "node --watch src/index.ts",
     "start": "node src/index.ts",
+    "backup": "node src/backup-cli.ts backup",
+    "check-backup": "node src/backup-cli.ts check",
+    "restore": "node src/backup-cli.ts restore",
+    "load": "node scripts/load.ts",
     "create-admin": "node src/create-admin.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 test/*.test.ts"
+    "test": "node --test --test-concurrency=2 test/*.test.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",

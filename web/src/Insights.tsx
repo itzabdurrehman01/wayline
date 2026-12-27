@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { api, useLive } from './api.ts'
+import { Forecast } from './Forecast.tsx'
 import { lineStyle, useWidth } from './ui.tsx'
 
 type Totals = { seen: number; wait: number | null; noShowRate: number | null; rating: number | null; ratings: number }
@@ -21,7 +22,7 @@ function compare(now: number | null, before: number | null, days: number, unit: 
   return `${amount} ${change > 0 ? 'higher' : 'lower'} than the ${days} days before`
 }
 
-export function Insights() {
+export function Insights({ canPlan }: { canPlan: boolean }) {
   const [days, setDays] = useState(30)
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
@@ -60,6 +61,7 @@ export function Insights() {
           <Daily title="Typical first wait each day" note="Minutes from joining a doctor’s queue to being called" data={data.daily} value={(d) => d.wait} unit="min" kind="line" />
           <Daily title="Patients seen each day" note="Each person counts once, however many departments they visit" data={data.daily} value={(d) => d.seen} unit="seen" kind="bars" />
         </div>
+        <Forecast canPlan={canPlan} />
         <Busy data={data.busy} />
         <section className="chart"><h2>Waits by queue</h2><p>The solid bar is the typical wait. The pale part reaches the longest 10% of waits.</p>
           <div className="scroll"><table><thead><tr><th>Queue</th><th className="grow">Wait</th><th>Typical</th><th>Longest 10%</th><th>Time with patient</th><th>No-shows</th><th>Seen</th></tr></thead>
@@ -120,7 +122,7 @@ function Busy({ data }: { data: Data['busy'] }) {
       <div className="scroll"><table className="heat"><thead><tr><td />{Array.from({ length: to - from + 1 }, (_, i) => <th key={i} scope="col">{hour(from + i)}</th>)}</tr></thead>
         <tbody>{WEEK.map(([w, name]) => <tr key={w}><th scope="row">{name}</th>{Array.from({ length: to - from + 1 }, (_, i) => {
           const v = find(w, from + i), share = v / most
-          return <td key={i} style={{ '--heat': `${Math.round(share * 100)}%` } as React.CSSProperties} className={share > 0.55 ? 'hot' : ''} title={`${name} ${hour(from + i)}: ${v} arrivals`}>{Math.round(v)}</td>
+          return <td key={i} style={{ '--heat': `${Math.round(share * 100)}%` } as React.CSSProperties} className={share > 0.78 ? 'hot' : ''} title={`${name} ${hour(from + i)}: ${v} arrivals`}>{Math.round(v)}</td>
         })}</tr>)}</tbody></table></div></section>
   )
 }

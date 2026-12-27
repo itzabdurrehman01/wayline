@@ -14,7 +14,7 @@ import { HttpError } from './errors.ts'
 import { act, callNext } from './queue.ts'
 import { announce, broadcast, watching } from './realtime.ts'
 
-const PLAYED = ['B', 'C', 'E', 'L', 'P'], CLINICS = ['A', 'B', 'C', 'E']
+const PLAYED = ['B', 'C', 'E', 'L', 'P', 'RA', 'RP'], CLINICS = ['A', 'B', 'C', 'E', 'RA']
 const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)]
 
 export async function autopilotUser(): Promise<User> {
@@ -22,7 +22,7 @@ export async function autopilotUser(): Promise<User> {
   await pool.query(
     `INSERT INTO users (name, email, password_hash, role, active) VALUES ('Autopilot', 'autopilot@demo.invalid', 'none', 'staff', false) ON CONFLICT (email) DO NOTHING`)
   const { rows: [user] } = await pool.query(`SELECT id, name, email, phone, role FROM users WHERE email = 'autopilot@demo.invalid'`)
-  return user
+  return { ...user, can: [], mustSetUp: false }
 }
 
 /** One round: at most two moves, so visitors can follow what happens. */
@@ -41,12 +41,13 @@ export async function step(actor: User) {
   for (const r of rooms) {
     if (r.status === 'called' && r.seconds > 5) moves.push(async () => announce(await act(actor, r.ticketId, 'start')))
     else if (r.status === 'serving' && r.seconds > (CLINICS.includes(r.prefix) ? 22 : 14) + (r.ticketId % 9)) moves.push(async () => {
-      const lab = queueId('L'), pharmacy = queueId('P')
+      // RA and RP are at the second branch, which sends its blood tests to the main hospital on other days.
+      const lab = r.prefix === 'RA' ? undefined : queueId('L'), pharmacy = queueId(r.prefix === 'RA' ? 'RP' : 'P')
       const route = !CLINICS.includes(r.prefix) ? undefined : pick([[lab, pharmacy], [lab, pharmacy], [pharmacy], [lab]]).filter((id) => id !== undefined)
       let advice: string | undefined
-      if (route) advice = await sampleConsultation(actor, r.ticketId, r.prefix, route.includes(lab!), route.includes(pharmacy!))
+      if (route) advice = await sampleConsultation(actor, r.ticketId, r.prefix === 'RA' ? 'A' : r.prefix, lab !== undefined && route.includes(lab), pharmacy !== undefined && route.includes(pharmacy))
       else if (r.prefix === 'L') await sampleResults(actor, r.ticketId)
-      else if (r.prefix === 'P') await sampleDispense(actor, r.ticketId)
+      else if (r.prefix === 'P' || r.prefix === 'RP') await sampleDispense(actor, r.ticketId)
       await announce(await act(actor, r.ticketId, 'complete', route, advice))
     })
     // Emergency bays empty slowly, so there are always people to assess.
@@ -59,7 +60,7 @@ export async function step(actor: User) {
     if (arrived) await announce(arrived)
     if (changed) await broadcast({ queueIds: [HOUSE] })
   })
-  for (const prefix of ['B', 'C', 'E']) {
+  for (const prefix of ['B', 'C', 'E', 'RA']) {
     const queue = rooms.find((r) => r.prefix === prefix)
     if (queue && queue.waiting < 5 && Math.random() < (queue.waiting < 2 ? 0.9 : 0.25)) moves.push(async () => announce(await addSample(actor, queue.queueId)))
   }

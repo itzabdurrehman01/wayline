@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { io } from 'socket.io-client'
 
-export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support' | 'admin' }
-export type QueueRef = { id: number; name: string; prefix: string; departmentId: number; department: string; color: string }
+export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support' | 'admin'; can: Permission[]; mustSetUp: boolean }
+export type Permission = 'refund' | 'discount' | 'stock' | 'rota' | 'insights' | 'money'
+export type QueueRef = { id: number; name: string; prefix: string; departmentId: number; department: string; color: string; branchId: number }
 export type Ticket = {
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped'; counterId: number | null
   priority: boolean; priorityReason: string | null; checkedIn: boolean; joinedAt: string; startedAt: string | null
@@ -20,7 +21,7 @@ export type Board = {
 }
 export type Found = { kind: 'ticket' | 'appointment'; id: number; queueId: number; name: string; phone: string | null; status: string; label: string; day: string | null; queue: string; color: string }
 export type Department = {
-  id: number; name: string; location: string; color: string; selfJoin: boolean; kind: Kind; emergency: boolean
+  id: number; name: string; location: string; color: string; selfJoin: boolean; kind: Kind; emergency: boolean; branchId: number
   queues: {
     id: number; name: string; detail: string; status: string; waiting: number; full: boolean; hours: 'open' | 'off' | 'finished'
     wait: { low: number; high: number }; arrival: Arrival | null; nextSlot: { day: string; time: string; today: boolean } | null

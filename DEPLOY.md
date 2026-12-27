@@ -58,7 +58,12 @@ Not with the free setup, and not before a privacy and security review for your c
 - Set `SMTP_URL` and `MAIL_FROM`, or password resets and appointment emails with calendar files won't arrive.
 - To offer text messages, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM`, plus `PHONE_COUNTRY` (92 for Pakistan) so local numbers work. Twilio charges for each text, and Urdu texts cost more because fewer letters fit in one. On hosts other than Railway, set `PUBLIC_URL` so links in texts work. Texts are never sent while `DEMO_MODE` is on.
 - Have a fluent speaker check the Urdu in `server/src/messages.ts`, `web/src/urdu.ts` and `mobile/src/lib/language.ts`.
-- Use paid plans with backups. Run one app instance only: live updates aren't shared between several.
+- Require two-step login: turn it on for yourself under your name, then for everyone in **Hospital setup**.
+- Set how many years records are kept in **Records and privacy**. The number comes from your country's law.
+- Set `BACKUP_DIR` and `BACKUP_KEY` (16 characters or more). Each night the server saves an encrypted copy, restores it beside the real database and compares every table. The folder must survive a redeploy and should be on different storage from the database, and the database user must be allowed to create databases. Keep the key in a password manager, not only on the server. The newest 14 are kept.
+- Practise a full restore: create an empty database, then run `npm run restore -- <file> <its address>` in `server/`, with `BACKUP_KEY` set.
+- Set `ALERT_EMAIL` to hear about new errors. `.github/workflows/uptime.yml` can also check the site every hour and make GitHub email you when it's down. Set the repository variable `SITE_URL` to turn it on.
+- Use paid plans. Run one app instance only: live updates aren't shared between several.
 
 ## Try the deployed version on your own computer
 

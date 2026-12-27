@@ -359,11 +359,14 @@ function Finish({ ticket, here, doctor, onClose, onFinish }: { ticket: Ticket; h
     if (!doctor || !ticket.fileId || ticket.route.length) return
     // Ordered tests and medicines already say where the patient goes next.
     const file = await api<PatientFile>(`/care/files/${ticket.fileId}`)
-    const stop = (kind: string) => d.find((x) => x.kind === kind)?.queues[0]?.id
+    const at = d.find((x) => x.queues.some((q) => q.id === here))?.branchId
+    const stop = (kind: string) => d.find((x) => x.kind === kind && x.branchId === at)?.queues[0]?.id
     const wanted = [file.orders?.some((o) => o.ticketId === ticket.id && o.status === 'ordered') && stop('lab'), file.prescriptions?.some((p) => p.ticketId === ticket.id && p.status === 'ordered') && stop('pharmacy')].filter((x) => typeof x === 'number')
     setRoute((r) => r.length ? r : wanted)
   }).catch((e) => setError(e.message)) }, [])
-  const all = departments.flatMap((d) => d.queues.map((q) => ({ ...q, department: d.name, color: d.color })))
+  // Patients are only sent on within the building they're in.
+  const branch = departments.find((d) => d.queues.some((q) => q.id === here))?.branchId
+  const all = departments.filter((d) => d.branchId === branch).flatMap((d) => d.queues.map((q) => ({ ...q, department: d.name, color: d.color })))
   const stops = route.map((id) => all.find((q) => q.id === id)).filter((q) => q !== undefined)
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="finish-title">

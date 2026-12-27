@@ -13,6 +13,8 @@ import { BloodBank } from './Blood.tsx'
 import { BillPage, Cashier, MoneyReport, Prices, PrintBill } from './Billing.tsx'
 import { Reach } from './Reach.tsx'
 import { NurseStation, PatientPage, PrintSummary } from './Record.tsx'
+import { Security } from './Security.tsx'
+import { DataPrivacy, System } from './System.tsx'
 import { Rota } from './Rota.tsx'
 import { StockOrder, StockRoom } from './Stock.tsx'
 import { Supplies } from './Supplies.tsx'
@@ -23,7 +25,7 @@ import { Upkeep } from './Upkeep.tsx'
 import { Visitors } from './Visitors.tsx'
 import { BedMap, DischargeLetter, StayPage, WardPage } from './Wards.tsx'
 import { WardSetup } from './WardSetup.tsx'
-import { Brand, DEMO_ROLES, enterDemo, lineStyle, ThemeButton } from './ui.tsx'
+import { Brand, DEMO_ROLES, enterDemo, lineStyle, ThemeButton, useHospital } from './ui.tsx'
 
 export function App() {
   return (
@@ -51,6 +53,7 @@ function Staff() {
   if (loading) return <p className="center">Loading…</p>
   if (!user) return <Login onLogin={setUser} initialError={getToken() ? error : ''} />
   if (user.role === 'patient') return <PatientNotice onLeave={() => { setToken(null); setUser(null) }} />
+  if (user.mustSetUp) return <main className="solo"><Brand /><Security onReady={() => api<User>('/auth/me').then(setUser).catch((e) => setError(e.message))} onLogout={() => { setToken(null); setUser(null) }} /></main>
   return <Shell user={user} onLogout={() => { setToken(null); setUser(null) }} />
 }
 
@@ -75,7 +78,8 @@ function DemoRoles({ onLogin }: { onLogin: (u: User) => void }) {
 function Login({ onLogin, initialError }: { onLogin: (u: User) => void; initialError: string }) {
   const [demo, setDemo] = useState(false)
   useEffect(() => { api<{ demo: boolean }>('/config').then((c) => setDemo(c.demo)).catch(() => {}) }, [])
-  const [mode, setMode] = useState<'login' | 'forgot' | 'reset'>('login')
+  const [mode, setMode] = useState<'login' | 'code' | 'forgot' | 'reset'>('login')
+  const [ticket, setTicket] = useState('')
   const [email, setEmail] = useState('')
   const [error, setError] = useState(initialError)
   const [notice, setNotice] = useState('')
@@ -88,7 +92,13 @@ function Login({ onLogin, initialError }: { onLogin: (u: User) => void; initialE
     setBusy(true); setError('')
     try {
       if (mode === 'login') {
-        const res = await api<{ token: string; user: User }>('/auth/login', { email, ...form })
+        const res = await api<{ token: string; user: User; needsCode?: string }>('/auth/login', { email, ...form })
+        if (res.needsCode) { setTicket(res.needsCode); setBusy(false); return go('code') }
+        setToken(res.token)
+        return onLogin(res.user)
+      }
+      if (mode === 'code') {
+        const res = await api<{ token: string; user: User }>('/auth/code', { ticket, ...form })
         setToken(res.token)
         return onLogin(res.user)
       }
@@ -111,16 +121,17 @@ function Login({ onLogin, initialError }: { onLogin: (u: User) => void; initialE
         <p>Every patient knows where to go next.</p>
       </div>
       {demo ? <DemoRoles onLogin={onLogin} /> : <form onSubmit={submit} key={mode}>
-        <h1>{mode === 'login' ? 'Wayline' : 'Set a new password'}</h1>
-        <p role="status">{notice || (mode === 'login' ? 'Log in with your hospital staff account.' : 'Enter your email and we’ll send you a code.')}</p>
-        {mode !== 'reset' && <label>Email<input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></label>}
+        <h1>{mode === 'login' ? 'Wayline' : mode === 'code' ? 'Enter your code' : 'Set a new password'}</h1>
+        <p role="status">{notice || (mode === 'login' ? 'Log in with your hospital staff account.' : mode === 'code' ? 'Open the authenticator app on your phone and type the code for Wayline. If you don’t have your phone, type a recovery code.' : 'Enter your email and we’ll send you a code.')}</p>
+        {(mode === 'login' || mode === 'forgot') && <label>Email<input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></label>}
         {mode === 'login' && <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>}
+        {mode === 'code' && <label>Code<input name="code" autoComplete="one-time-code" minLength={6} maxLength={20} required autoFocus /></label>}
         {mode === 'reset' && <>
           <label>8-digit code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="\s*[0-9]{8}\s*" required autoFocus /></label>
           <label>New password<input name="password" type="password" autoComplete="new-password" minLength={8} required /></label>
         </>}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{mode === 'login' ? 'Log in' : mode === 'forgot' ? 'Send code' : 'Set new password'}</button>
+        <button className="primary" disabled={busy}>{mode === 'login' || mode === 'code' ? 'Log in' : mode === 'forgot' ? 'Send code' : 'Set new password'}</button>
         {mode === 'login' && <button type="button" onClick={() => go('forgot')}>Forgot password</button>}
         {mode === 'reset' && <button type="button" onClick={() => go('forgot')}>Send another code</button>}
         {mode !== 'login' && <button type="button" onClick={() => go('login')}>Back to log in</button>}
@@ -180,6 +191,7 @@ function QueuePage({ user }: { user: User }) {
 
 function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [queues, setQueues] = useState<QueueRef[] | null>(null)
+  const branches = useHospital()?.branches ?? []
   const [error, setError] = useState('')
   const [kiosk, setKiosk] = useState('')
   const [jumping, setJumping] = useState(false)
@@ -203,33 +215,37 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const doctor = works('clinic')
   const desk = user.role === 'reception' || user.role === 'admin'
   const waiting = (id: number) => live?.flatMap((d) => d.queues).find((q) => q.id === id)?.waiting
-  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/money', 'Money'], ['/admin/prices', 'Prices'], ['/wards', 'Beds'], ['/admin/wards', 'Wards and theatres'], ['/admin/supplies', 'Medicines and equipment'], ['/admin/messages', 'Messages and languages'], ['/admin/setup', 'Hospital setup']] : []
+  const may = (p: User['can'][number]) => user.can.includes(p)
+  // The first branch is the usual one, so only the others are named.
+  const place = (q: QueueRef) => q.branchId !== branches[0]?.id && branches.length > 1 ? `${q.department}, ${branches.find((b) => b.id === q.branchId)?.name}` : q.department
+  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/money', 'Money'], ['/admin/prices', 'Prices'], ['/wards', 'Beds'], ['/admin/wards', 'Wards and theatres'], ['/admin/supplies', 'Medicines and equipment'], ['/admin/messages', 'Messages and languages'], ['/admin/privacy', 'Records and privacy'], ['/admin/system', 'System health'], ['/admin/setup', 'Hospital setup']]
+    : [...(may('insights') ? [['/admin/insights', 'Insights']] : []), ...(may('money') ? [['/admin/money', 'Money']] : [])]
   const wards = nurse || doctor ? [['/wards', 'Beds and patients'], ['/theatres', 'Operating theatres']] : []
   const house = [['/rota', 'Rota'], ['/jobs', 'Repairs and cleaning'], ...(user.role === 'admin' || works('pharmacy') ? [['/stock', 'Medicine stock']] : []), ...(works('lab') ? [['/blood', 'Blood bank']] : []), ...(nurse || support || user.role === 'reception' ? [['/ambulances', 'Ambulances']] : [])]
-  const places = [...house.map(([to, name]) => ({ to, name, group: 'Hospital' })), ...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...wards.map(([to, name]) => ({ to, name, group: 'Wards' })), ...(desk ? [{ to: '/visitors', name: 'Visitor passes', group: 'Entrance' }] : []), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: q.department })),
-    ...queues.map((q) => ({ to: `/queue/${q.id}/poster`, name: `${q.name} poster`, group: 'Check-in posters' })), ...departments.map((d) => ({ to: `/display/${d.departmentId}`, name: `${d.department} screen`, group: 'Waiting-room screens' }))]
+  const places = [...house.map(([to, name]) => ({ to, name, group: 'Hospital' })), ...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...wards.map(([to, name]) => ({ to, name, group: 'Wards' })), ...(desk ? [{ to: '/visitors', name: 'Visitor passes', group: 'Entrance' }] : []), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: place(q) })), { to: '/security', name: 'Login security', group: 'Your account' },
+    ...queues.map((q) => ({ to: `/queue/${q.id}/poster`, name: `${q.name} poster`, group: 'Check-in posters' })), ...departments.map((d) => ({ to: `/display/${d.departmentId}`, name: `${place(d)} screen`, group: 'Waiting-room screens' }))]
   return (
     <div className="shell">
       <header className="top">
         <Link to="/" aria-label="Wayline home"><Brand /></Link>
         {!nurse && !cashier && !support && <button className="search" onClick={() => setJumping(true)}>Find a patient…<kbd>Ctrl K</kbd></button>}
-        <span className="who">{user.name}</span>
+        <NavLink className="who" to="/security" title="Login security">{user.name}</NavLink>
         <ThemeButton />
         <button onClick={onLogout}>Log out</button>
       </header>
       <nav aria-label="Queues">
-        {pages.length > 0 && <section style={lineStyle('var(--ink)')}><h2>Administration</h2>{pages.map(([to, name]) => <NavLink key={to} to={to} end>{name}</NavLink>)}</section>}
+        {pages.length > 0 && <section style={lineStyle('var(--ink)')}><h2>{user.role === 'admin' ? 'Administration' : 'Reports'}</h2>{pages.map(([to, name]) => <NavLink key={to} to={to} end>{name}</NavLink>)}</section>}
         {nurse && <section style={lineStyle('#1a7a4c')}><h2>Arrivals</h2><NavLink to="/nurse">Nurse station</NavLink></section>}
         {wards.length > 0 && <section style={lineStyle('#6a4bb5')}><h2>Wards</h2>{wards.map(([to, name]) => <NavLink key={to} to={to}>{name}</NavLink>)}</section>}
         {cashier && <section style={lineStyle('#b3246b')}><h2>Billing</h2><NavLink to="/cashier">All bills</NavLink></section>}
         {departments.map((d) => (
           <section key={d.departmentId} style={lineStyle(d.color)}>
-            <h2>{d.department}</h2>
+            <h2>{place(d)}</h2>
             {queues.filter((q) => q.departmentId === d.departmentId).map((q) => <NavLink key={q.id} to={`/queue/${q.id}`}>{q.name}{!!waiting(q.id) && <span className="count" aria-label={`${waiting(q.id)} waiting`}>{waiting(q.id)}</span>}</NavLink>)}
             <a href={`/display/${d.departmentId}`} target="_blank" className="quiet">Waiting-room screen</a>
           </section>
         ))}
-        {desk && <section style={lineStyle('var(--soft)')}><h2>Entrance</h2><NavLink to="/visitors">Visitor passes</NavLink>{kiosk && <a href={`/kiosk/${kiosk}`} target="_blank">Open the kiosk</a>}</section>}
+        {desk && <section style={lineStyle('var(--soft)')}><h2>Entrance</h2><NavLink to="/visitors">Visitor passes</NavLink>{kiosk && (branches.length > 1 ? branches.map((b) => <a key={b.id} href={`/kiosk/${kiosk}?branch=${b.id}`} target="_blank">Kiosk, {b.name}</a>) : <a href={`/kiosk/${kiosk}`} target="_blank">Open the kiosk</a>)}</section>}
         <section style={lineStyle('#b8860b')}><h2>Hospital</h2>{house.map(([to, name]) => <NavLink key={to} to={to}>{name}</NavLink>)}</section>
       </nav>
       <main>
@@ -257,17 +273,20 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
           {(nurse || support || user.role === 'reception') && <Route path="/ambulances" element={<Ambulances />} />}
           {cashier && <>
             <Route path="/cashier" element={<Cashier watch={everywhere} />} />
-            <Route path="/cashier/:id" element={<BillPage watch={everywhere} />} />
+            <Route path="/cashier/:id" element={<BillPage watch={everywhere} can={user.can} />} />
             <Route path="/cashier/:id/print" element={<PrintBill />} />
           </>}
+          <Route path="/security" element={<Security />} />
+          {may('insights') && <Route path="/admin/insights" element={<Insights canPlan={may('rota')} />} />}
+          {may('money') && <Route path="/admin/money" element={<MoneyReport watch={everywhere} />} />}
           {user.role === 'admin' && <>
-            <Route path="/admin/money" element={<MoneyReport watch={everywhere} />} />
             <Route path="/admin/prices" element={<Prices />} />
             <Route path="/admin/wards" element={<WardSetup />} />
             <Route path="/admin/supplies" element={<Supplies />} />
             <Route path="/admin/messages" element={<Reach watch={everywhere} />} />
             <Route path="/admin" element={<Overview />} />
-            <Route path="/admin/insights" element={<Insights />} />
+            <Route path="/admin/privacy" element={<DataPrivacy />} />
+            <Route path="/admin/system" element={<System />} />
             <Route path="/admin/setup" element={<Setup onChange={load} />} />
           </>}
           <Route path="*" element={home ? <Navigate to={home} replace /> : <p>No queues are assigned to you yet. Ask an administrator to add you to one.</p>} />

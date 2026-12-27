@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api, dayName, getToken, type Department } from './api.ts'
 import { HospitalMap, MapKey, type Data } from './HospitalMap.tsx'
-import { Brand, closedReason, DEMO_ROLES, enterDemo, lineStyle, ThemeButton, useHospital, waitText } from './ui.tsx'
+import { Brand, closedReason, DEMO_ROLES, enterDemo, lineStyle, ThemeButton, useHospital, waitText, BranchPicker, useBranch } from './ui.tsx'
 
 const CODE = 'https://github.com/itzabdurrehman01/wayline'
 const BLUE = '#1D5FC4', PINK = '#B3246B', GREEN = '#1A7A4C', ORANGE = '#B8430B', VIOLET = '#6A4BB5'
@@ -43,13 +43,15 @@ function Services() {
     const timer = setInterval(load, 20_000)
     return () => clearInterval(timer)
   }, [])
+  const { branch } = useBranch()
   if (!departments) return null
   return (
     <section id="services" className="services">
       <h2>Who you can see today</h2>
       <p>Join now and wait where you like, or book a time.</p>
+      <BranchPicker />
       <ul>
-        {departments.flatMap((d) => d.queues.map((q) => {
+        {departments.filter((d) => !branch || d.branchId === branch.id).flatMap((d) => d.queues.map((q) => {
           const closed = closedReason(q, d.emergency)
           return (
             <li key={q.id} style={lineStyle(d.color)}>

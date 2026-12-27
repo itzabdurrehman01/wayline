@@ -107,17 +107,19 @@ Wayline starts from one problem: patients wait for hours without knowing when th
 
 ### Phase 7: Running it for real
 
-| Feature | Why a hospital needs it | Size |
-|---|---|---|
-| Two-step login for staff | A stolen password isn't enough | M |
-| Finer permissions | A cashier sees bills, never diagnoses | M |
-| Consent, data export and deletion rules | Patients' legal rights over their data | M |
-| Automatic backups with a practised restore | A backup nobody has restored is only a hope | M |
-| Error and uptime alerts | Know before the front desk calls | S |
-| Load test at 500 patients at once | Proof, with a number for the CV | S |
-| Several branches | One system, separate queues, joint reports | L |
-| Exchange with other systems (HL7 FHIR) | The standard way hospital software shares records | L |
-| Forecast of tomorrow's busy hours | Staff placed before the rush, using your own past visits | M |
+| Feature | Why a hospital needs it | Size | Status |
+|---|---|---|---|
+| Two-step login for staff | A stolen password isn't enough | M | Live, switched off in the demo |
+| Finer permissions | A cashier sees bills, never diagnoses | M | Live |
+| Consent, data export and deletion rules | Patients' legal rights over their data | M | Live |
+| Automatic backups with a practised restore | A backup nobody has restored is only a hope | M | Live, switched off in the demo |
+| Error and uptime alerts | Know before the front desk calls | S | Live |
+| Load test at 500 patients at once | Proof, with a number for the CV | S | Done, results in the README |
+| Several branches | One system, separate queues, joint reports | L | Live |
+| Exchange with other systems (HL7 FHIR) | The standard way hospital software shares records | L | Live |
+| Forecast of tomorrow's busy hours | Staff placed before the rush, using your own past visits | M | Live |
+
+**Not included:** wards, theatres, stock and cash for each branch. They're shared by the whole hospital. Alert emails need an email account, and backups need storage away from the database.
 
 ## 3. What I'd leave out
 

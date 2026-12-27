@@ -10,6 +10,7 @@ import { HOUSE, only, worksIn } from './duty.ts'
 import { HttpError } from './errors.ts'
 import { announce, background, broadcast, refreshPatient } from './realtime.ts'
 import { assertClinic } from './records.ts'
+import { assertCan, requirePermission } from './permissions.ts'
 import * as rota from './rota.ts'
 import * as stock from './stock.ts'
 import { tellBooking } from './tell.ts'
@@ -27,7 +28,7 @@ export function houseRoutes(app: Express) {
   const pharmacy = async (req: Request) => { if (req.user.role !== 'admin' || req.method !== 'GET') await only(req.user, 'pharmacy', 'Only the pharmacy can do this.') }
   app.get('/api/stock', requireRole('staff', 'admin'), async (req, res) => { await pharmacy(req); res.json({ ...await stock.readStock(), suggestions: await stock.suggestions() }) })
   app.get('/api/stock/orders/:id', requireRole('staff', 'admin'), async (req, res) => { await pharmacy(req); res.json(await stock.readOrder(param(req))) })
-  const onStock = (path: string, work: (req: Request) => Promise<unknown>) => app.post(`/api/stock/${path}`, staff, async (req, res) => { await pharmacy(req); const answer = await work(req); await changed(); res.json(answer ?? {}) })
+  const onStock = (path: string, work: (req: Request) => Promise<unknown>) => app.post(`/api/stock/${path}`, staff, async (req, res) => { await pharmacy(req); assertCan(req.user, 'stock'); const answer = await work(req); await changed(); res.json(answer ?? {}) })
   onStock('orders', async (req) => ({ id: await stock.placeOrder(req.user, stock.orderBody.parse(req.body)) }))
   onStock('orders/:id/receive', (req) => stock.receive(req.user, param(req), stock.receiveBody.parse(req.body)))
   onStock('orders/:id/close', (req) => stock.closeOrder(param(req)))
@@ -44,11 +45,12 @@ export function houseRoutes(app: Express) {
   me('swaps/:id/cancel', (req) => rota.cancelSwap(req.user, param(req)))
   me('shifts/:id/take', (req) => rota.takeShift(req.user, param(req)))
 
-  app.post('/api/rota/shifts', admin, async (req, res) => { const q = await rota.addShifts(req.user, rota.shiftBody.parse(req.body)); await changed(q); res.status(201).json({}) })
-  app.post('/api/rota/copy', admin, async (req, res) => { const done = await rota.copyWeek(req.user, z.object({ week: day }).parse(req.body).week); await changed(); res.json(done) })
-  app.post('/api/rota/swaps/:id/decide', admin, async (req, res) => { await rota.decideSwap(req.user, param(req), z.object({ yes: z.boolean() }).parse(req.body).yes); await changed(); res.json({}) })
+  const planner = requirePermission('rota')
+  app.post('/api/rota/shifts', planner, async (req, res) => { const q = await rota.addShifts(req.user, rota.shiftBody.parse(req.body)); await changed(q); res.status(201).json({}) })
+  app.post('/api/rota/copy', planner, async (req, res) => { const done = await rota.copyWeek(req.user, z.object({ week: day }).parse(req.body).week); await changed(); res.json(done) })
+  app.post('/api/rota/swaps/:id/decide', planner, async (req, res) => { await rota.decideSwap(req.user, param(req), z.object({ yes: z.boolean() }).parse(req.body).yes); await changed(); res.json({}) })
   /** Changes that can take a doctor away from booked patients: those are told, and the rest are listed to be phoned. */
-  const hours = (path: string, work: (req: Request) => Promise<{ inTheWay: number; cancelled: Booking[]; queueIds: number[] }>) => app.post(`/api/rota/${path}`, admin, async (req, res) => {
+  const hours = (path: string, work: (req: Request) => Promise<{ inTheWay: number; cancelled: Booking[]; queueIds: number[] }>) => app.post(`/api/rota/${path}`, planner, async (req, res) => {
     const { inTheWay, cancelled, queueIds } = await work(req)
     if (!inTheWay) await announce({ queueIds: [HOUSE, ...queueIds] })
     for (const b of cancelled) { background(tellBooking(b.id, 'cancelled')); refreshPatient(b.patient_id) }

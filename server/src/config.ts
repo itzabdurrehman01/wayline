@@ -31,5 +31,10 @@ export const config = {
   // e.g. smtps://user:password@smtp.example.com
   smtpUrl: process.env.SMTP_URL,
   mailFrom: process.env.MAIL_FROM ?? 'Wayline <no-reply@localhost>',
+  // Where nightly backups go. Keep the key somewhere else: without it they can't be opened.
+  backupDir: process.env.BACKUP_DIR ?? '',
+  backupKey: process.env.BACKUP_KEY ?? '',
+  // Who hears about new problems by email.
+  alertEmail: process.env.ALERT_EMAIL ?? '',
   timeZone: process.env.HOSPITAL_TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
 }

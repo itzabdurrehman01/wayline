@@ -8,6 +8,9 @@ services:
       DATABASE_URL: postgres://postgres:postgres@db:5432/hospital_queue
       JWT_SECRET: ${JWT_SECRET:-only-for-this-computer}
       DEMO_MODE: ${DEMO_MODE:-true}
+      BACKUP_DIR: ${BACKUP_DIR:-}
+      BACKUP_KEY: ${BACKUP_KEY:-}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
       HOSPITAL_TZ: ${HOSPITAL_TZ:-UTC}
     depends_on:
       db: { condition: service_healthy }

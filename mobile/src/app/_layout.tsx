@@ -35,6 +35,7 @@ function Screens() {
         <Stack.Screen name="health" options={{ title: t('Health record') }} />
         <Stack.Screen name="bills" options={{ title: t('Bills') }} />
         <Stack.Screen name="people" options={{ title: t('Your family') }} />
+        <Stack.Screen name="privacy" options={{ title: t('Your data') }} />
         <Stack.Screen name="settings" options={{ title: t('Settings') }} />
       </Stack.Protected>
       <Stack.Protected guard={!user}>

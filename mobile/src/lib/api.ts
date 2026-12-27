@@ -22,7 +22,7 @@ export type Step = Stop & {
 }
 export type Visit = { id: number; code: string; rating: number | null; steps: Step[]; active: Step | null; planned: Stop[] }
 export type Department = {
-  id: number; name: string; location: string; color: string; selfJoin: boolean
+  id: number; name: string; location: string; color: string; selfJoin: boolean; branchId: number
   queues: { id: number; name: string; detail: string; status: string; full: boolean; waiting: number; wait: Wait; hours: 'open' | 'off' | 'finished'; arrival: Arrival | null; nextSlot: Slot | null }[]
 }
 export type Slot = { day: string; time: string; today: boolean }
@@ -31,7 +31,7 @@ export type Appointment = Stop & { id: number; day: string; time: string; today:
 export type PastVisit = { id: number; day: string; person: string | null; steps: { department: string; queue: string; color: string; status: string; advice: string | null }[] }
 /** Someone this account looks after. The account's owner has no id. */
 export type Person = { id: number | null; name: string; token: string | null }
-export type HospitalInfo = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean }
+export type HospitalInfo = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean; branches: { id: number; name: string; address: string }[] }
 
 export type HealthNote = { id: number; kind: 'allergy' | 'condition' | 'medicine'; name: string; detail: string; mine: boolean }
 export type Health = {

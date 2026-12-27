@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 import { api, useLive, useOnline, type Department } from './api.ts'
 import { printSlip, Slip } from './Slip.tsx'
 import { Brand, closedReason, lineStyle, useHospital } from './ui.tsx'
@@ -11,6 +11,7 @@ type Done = { token: string; code: string; ahead: number; wait: { low: number; h
 /** For a touch screen at the entrance. It has no login, so nothing private can be reached from it. */
 export function Kiosk() {
   const { code } = useParams()
+  const branch = Number(useSearchParams()[0].get('branch'))
   const [ids, setIds] = useState<number[]>([])
   const { data } = useLive<Department[]>('/departments', ids)
   const hospital = useHospital()
@@ -41,7 +42,7 @@ export function Kiosk() {
     try { setDone(await api<Done>(`/kiosk/${code}`, { queueId: chosen!.id, ...form, language, texts: !!texts })) } catch (err) { setError((err as Error).message) }
     setBusy(false)
   }
-  const queues = data?.filter((d) => d.selfJoin).flatMap((d) => d.queues.map((q): Queue => ({ ...q, department: d.name, location: d.location, color: d.color }))) ?? []
+  const queues = data?.filter((d) => d.selfJoin && (!branch || d.branchId === branch)).flatMap((d) => d.queues.map((q): Queue => ({ ...q, department: d.name, location: d.location, color: d.color }))) ?? []
   return (
     <main className="kiosk" {...direction(language)} onPointerDown={() => setTouched((n) => n + 1)} onKeyDown={() => setTouched((n) => n + 1)}>
       <header><Brand /><p>{say(hospital?.name ?? '')}</p>

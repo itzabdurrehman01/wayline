@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Booking } from './appointments.ts'
 import type { User } from './auth.ts'
 import { pool, tx } from './db.ts'
+import { can } from './permissions.ts'
 import { HttpError } from './errors.ts'
 import { lockQueue } from './queue.ts'
 import { day, id, time } from './validate.ts'
@@ -28,7 +29,7 @@ const SHIFT = `s.id, s.user_id AS "userId", s.role, s.queue_id AS "queueId", s.w
 
 /** One week, Monday first. Why someone is away is shown only to them and to administrators. */
 export async function readRota(user: User, monday: string) {
-  const admin = user.role === 'admin'
+  const admin = can(user, 'rota') // plans it, whatever their role
   const { rows: people } = await pool.query(
     `SELECT u.id, u.name, u.role, coalesce(array_agg(q.id) FILTER (WHERE q.id IS NOT NULL), '{}') AS "queueIds", string_agg(DISTINCT d.name, ', ') AS department
      FROM users u LEFT JOIN staff_queues x ON x.user_id = u.id LEFT JOIN queues q ON q.id = x.queue_id AND q.archived_at IS NULL LEFT JOIN departments d ON d.id = q.department_id
@@ -167,7 +168,7 @@ export async function cancelLeave(user: User, leaveId: number) {
 export async function decideLeave(actor: User, leaveId: number, d: z.infer<typeof decideBody>): Promise<Changed> {
   const { rows: [l] } = await pool.query('SELECT user_id, from_day, to_day FROM leave_requests WHERE id = $1', [leaveId])
   if (!l) throw new HttpError(404, 'That request doesn’t exist.')
-  if (l.user_id === actor.id) throw new HttpError(403, 'Another administrator must decide about your own leave.')
+  if (l.user_id === actor.id) throw new HttpError(403, 'Someone else must decide about your own leave.')
   const { rows: queues } = await pool.query('SELECT DISTINCT queue_id FROM work_shifts WHERE user_id = $1 AND queue_id IS NOT NULL AND starts_at::date BETWEEN $2 AND $3', [l.user_id, l.from_day, l.to_day])
   return changeHours(d.yes ? queues.map((q) => q.queue_id) : [], d.cancelBooked, async (db) => {
     await db.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [l.user_id])

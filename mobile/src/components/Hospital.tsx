@@ -39,7 +39,7 @@ export function Contact() {
 export function PersonSwitcher() {
   const { people, member, selectPerson } = useSession()
   const chip = (key: string, label: string, detail: string | null, selected: boolean, press: () => void) => (
-    <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected }} onPress={press}
+    <Pressable key={key} accessibilityRole="radio" aria-checked={selected} onPress={press}
       style={{ minHeight: 48, paddingHorizontal: 16, paddingVertical: 6, justifyContent: 'center', borderRadius: 24, borderWidth: 1.5, borderColor: C.ink, backgroundColor: selected ? C.ink : 'transparent' }}>
       <Bold style={{ color: selected ? '#fff' : C.ink }}>{label}{detail ? `  ${detail}` : ''}</Bold>
     </Pressable>

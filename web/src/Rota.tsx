@@ -35,7 +35,7 @@ export function Rota({ user }: { user: User }) {
   const [sure, setSure] = useState<{ path: string; body: object; count: number } | null>(null)
   const [told, setTold] = useState('')
   const [calls, setCalls] = useState<ToCall[]>([])
-  const admin = user.role === 'admin', week7 = Array.from({ length: 7 }, (_, i) => move(week, i))
+  const admin = user.can.includes('rota'), week7 = Array.from({ length: 7 }, (_, i) => move(week, i))
 
   /** Changes that may leave booked patients without a doctor are asked about first. */
   async function change(path: string, body: object, certain = false) {

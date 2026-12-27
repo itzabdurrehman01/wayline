@@ -36,7 +36,7 @@ export async function readInsights(days: number) {
          FROM generate_series(current_date - $1::int, current_date - 1, interval '1 day') d GROUP BY 1)
        SELECT a.weekday, a.hour, round(a.total::numeric / days.total, 1) AS arrivals FROM arrivals a JOIN days ON days.weekday = a.weekday`, [days]),
     pool.query(
-      `SELECT q.id, q.name, d.name AS department, d.color, count(t.id) FILTER (WHERE t.status = 'done')::int AS seen,
+      `SELECT q.id, q.name, d.name || branch_tail(d.branch_id) AS department, d.color, count(t.id) FILTER (WHERE t.status = 'done')::int AS seen,
               round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ${WAIT}) FILTER (WHERE t.status = 'done'))::int AS wait,
               round(percentile_cont(0.9) WITHIN GROUP (ORDER BY ${WAIT}) FILTER (WHERE t.status = 'done'))::int AS "longWait",
               round(avg(extract(epoch FROM t.finished_at - t.started_at) / 60) FILTER (WHERE t.status = 'done'))::int AS visit,

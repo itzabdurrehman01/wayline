@@ -4,6 +4,7 @@ import { queuesDue, takeReminders } from './appointments.ts'
 import { userFromToken } from './auth.ts'
 import { config } from './config.ts'
 import { pool } from './db.ts'
+import { pulse, report } from './problems.ts'
 import { takeNearlyUp, type Change } from './queue.ts'
 import { tellBooking, tellTicket } from './tell.ts'
 
@@ -13,6 +14,7 @@ let io: Server | undefined
 // to see, so nothing private is broadcast and a reconnect always catches up.
 export function startRealtime(server: HttpServer) {
   io = new Server(server, { cors: { origin: config.webOrigins } })
+  pulse.open = () => io?.engine.clientsCount ?? 0
   io.on('connection', async (socket) => {
     socket.on('watch', (queueIds: unknown) => {
       if (!Array.isArray(queueIds)) return
@@ -50,17 +52,48 @@ export async function notify(userId: number, title: string, body: string) {
   if (gone.length) await pool.query('DELETE FROM push_tokens WHERE token = ANY($1)', [gone])
 }
 
+// When a hundred people join at once, their phones need one refresh, not a hundred. The first
+// change goes out at once. Any others in the next moment go out together at its end.
+const CALM = 500
+const calming = new Map<number, boolean>() // queue, to whether something changed meanwhile
 export async function broadcast({ queueIds }: Change) {
+  await refresh(queueIds)
+  for (const id of queueIds) await tellNearlyUp(id)
+}
+// Being nearly up is news, so it never waits for the calm. In a rush, changes made during one check share the next.
+const checking = new Map<number, boolean>() // queue, to whether something changed meanwhile
+async function tellNearlyUp(id: number) {
+  if (checking.has(id)) { checking.set(id, true); return }
+  try {
+    do {
+      checking.set(id, false)
+      for (const ticketId of await takeNearlyUp(id)) background(tellTicket(ticketId, 'near'))
+    } while (checking.get(id))
+  } finally { checking.delete(id) }
+}
+async function refresh(queueIds: number[]) {
+  const now = [...new Set(queueIds)].filter((id) => {
+    if (calming.has(id)) { calming.set(id, true); return false }
+    calming.set(id, false)
+    setTimeout(() => {
+      const again = calming.get(id)
+      calming.delete(id)
+      if (again) background(refresh([id]))
+    }, CALM).unref()
+    return true
+  })
+  if (now.length) await tell(now)
+}
+async function tell(queueIds: number[]) {
   for (const id of queueIds) io?.to(`queue:${id}`).emit('queue:changed', { queueId: id })
   const { rows } = await pool.query(
     `SELECT DISTINCT patient_id FROM tickets WHERE queue_id = ANY($1) AND day = current_date AND patient_id IS NOT NULL
      AND (status IN ('waiting', 'called', 'serving', 'skipped') OR finished_at > now() - interval '1 minute')`, [queueIds])
   for (const r of rows) io?.to(`user:${r.patient_id}`).emit('visit:changed')
-  for (const id of queueIds) for (const ticketId of await takeNearlyUp(id)) background(tellTicket(ticketId, 'near'))
 }
 
 // A slow phone network must not hold up the staff member's click.
-export const background = (work: Promise<unknown>) => { work.catch((err) => console.error('Background task failed:', err.message)) }
+export const background = (work: Promise<unknown>) => { work.catch((err) => report('background', err)) }
 
 /** Tells every screen about a change, and the patient if they're being called. */
 export async function announce(change: Change, action?: string) {
@@ -80,6 +113,7 @@ export function startClock() {
       const due = await queuesDue(seconds)
       if (due.length) await broadcast({ queueIds: due })
       for (const bookingId of await takeReminders()) background(tellBooking(bookingId, 'reminder'))
-    } catch (e) { console.error('Clock:', (e as Error).message) }
+      pulse.clock = new Date()
+    } catch (e) { report('background', e, 'Clock') }
   }, 30_000)
 }

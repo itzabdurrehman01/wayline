@@ -4,7 +4,7 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
 import { z } from 'zod'
 import * as setup from './admin.ts'
-import { assertQueueAccess, checkPassword, hashPassword, requireRole, signToken, type User } from './auth.ts'
+import { assertQueueAccess, checkPassword, hashPassword, requireRole, signToken, userById } from './auth.ts'
 import { config } from './config.ts'
 import { pool } from './db.ts'
 import { DEMO_ROLES, demoUser } from './demo.ts'
@@ -15,6 +15,10 @@ import { announce, background, broadcast, disconnectUser, refreshPatient } from 
 import * as booking from './appointments.ts'
 import { calendarFor, calendarPath } from './calendar.ts'
 import { wardRoutes } from './ward-routes.ts'
+import { report } from './problems.ts'
+import { requirePermission } from './permissions.ts'
+import { runningRoutes } from './running-routes.ts'
+import { halfway } from './twostep.ts'
 import { houseRoutes } from './house-routes.ts'
 import { confirmPhone, sendPhoneCode } from './phones.ts'
 import { assertKiosk, hospitalBody, hospitalInfo, kioskCode, newKioskCode, saveHospital } from './hospital.ts'
@@ -77,17 +81,17 @@ export function createApp(demo = config.demo) {
     const body = z.object({ name, email, phone, password }).parse(req.body)
     const { rows: [user] } = await pool.query(
       `INSERT INTO users (name, email, phone, password_hash, role) VALUES ($1, $2, $3, $4, 'patient')
-       ON CONFLICT (email) DO NOTHING RETURNING id, name, email, phone, role`,
+       ON CONFLICT (email) DO NOTHING RETURNING id, role`,
       [body.name, body.email, body.phone, await hashPassword(body.password)])
     if (!user) throw new HttpError(409, 'That email already has an account. Log in instead.')
-    res.status(201).json({ token: signToken(user, 0), user })
+    res.status(201).json({ token: signToken(user, 0), user: await userById(user.id) })
   })
   app.post('/api/auth/login', loginLimit, async (req, res) => {
     const body = z.object({ email, password: z.string() }).parse(req.body)
     const { rows: [row] } = await pool.query('SELECT * FROM users WHERE email = $1 AND active', [body.email])
     if (!row || !(await checkPassword(body.password, row.password_hash))) throw new HttpError(401, 'That email and password don’t match.')
-    const user: User = { id: row.id, name: row.name, email: row.email, phone: row.phone, role: row.role }
-    res.json({ token: signToken(user, row.token_version), user })
+    if (row.totp_on_at) return void res.json({ needsCode: halfway(row.id, row.token_version) })
+    res.json({ token: signToken(row, row.token_version), user: await userById(row.id) })
   })
   const forgotLimit = limitBy(10, 'Too many attempts. Try again in 15 minutes.')
   // Answers the same, and as fast, whether or not the address has an account.
@@ -238,12 +242,13 @@ export function createApp(demo = config.demo) {
   billingRoutes(app, demo)
   wardRoutes(app)
   houseRoutes(app)
+  runningRoutes(app, demo, { login: loginLimit, reports: limitBy(20, 'Too many reports.') })
 
   // ---- Staff ----
   const staff = requireRole('reception', 'staff', 'admin')
   app.get('/api/staff/queues', staff, async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT q.id, q.name, q.prefix, d.id AS "departmentId", d.name AS department, d.color FROM queues q JOIN departments d ON d.id = q.department_id
+      `SELECT q.id, q.name, q.prefix, d.id AS "departmentId", d.name AS department, d.color, d.branch_id AS "branchId" FROM queues q JOIN departments d ON d.id = q.department_id
        WHERE q.archived_at IS NULL AND ($2 OR EXISTS (SELECT 1 FROM staff_queues s WHERE s.queue_id = q.id AND s.user_id = $1)) ORDER BY d.id, q.id`,
       [req.user.id, req.user.role !== 'staff'])
     res.json(rows)
@@ -336,7 +341,7 @@ export function createApp(demo = config.demo) {
   const admin = requireRole('admin')
   app.get('/api/admin/overview', admin, async (_req, res) => {
     const { rows: queues } = await pool.query(
-      `SELECT q.id, q.name, d.name AS department, d.color, q.status,
+      `SELECT q.id, q.name, d.name || branch_tail(d.branch_id) AS department, d.color, q.status,
               count(t.id) FILTER (WHERE t.status = 'waiting') AS waiting, count(t.id) FILTER (WHERE t.status = 'done') AS served,
               count(t.id) FILTER (WHERE t.status = 'no_show') AS "noShows",
               round(avg(extract(epoch FROM t.called_at - t.joined_at) / 60) FILTER (WHERE t.status = 'done')) AS "averageWait"
@@ -344,7 +349,7 @@ export function createApp(demo = config.demo) {
        WHERE q.archived_at IS NULL GROUP BY q.id, d.id ORDER BY d.id, q.id`)
     res.json({ queues })
   })
-  app.get('/api/admin/insights', admin, async (req, res) => {
+  app.get('/api/admin/insights', requirePermission('insights'), async (req, res) => {
     const days = z.coerce.number().refine((n) => [7, 30, 90].includes(n), 'Choose 7, 30 or 90 days.').parse(req.query.days ?? 30)
     res.json(await readInsights(days))
   })
@@ -430,18 +435,19 @@ export function createApp(demo = config.demo) {
     one_note_per_name: 'That’s already in the file.',
     one_file_per_person: 'This person already has a file.',
     users_email_key: 'That email already has an account.',
-    departments_name_key: 'A department with that name already exists.',
+    departments_name_key: 'This branch already has a department with that name.',
+    one_branch_per_name: 'A branch with that name already exists.',
     queues_prefix_key: 'Another queue already uses that token prefix.',
     counters_queue_id_name_key: 'Each room needs a different name.',
   }
-  const onError: ErrorRequestHandler = (err, _req, res, _next) => {
+  const onError: ErrorRequestHandler = (err, req, res, _next) => {
     if (err instanceof HttpError) return void res.status(err.status).json({ error: err.message })
     if (err instanceof z.ZodError) return void res.status(400).json({ error: err.issues[0].message })
     if (err.code === '23505') return void res.status(409).json({ error: CONFLICTS[err.constraint] ?? 'That already exists.' })
     if (err.code === '23P01') return void res.status(409).json({ error: err.constraint === 'one_shift_at_a_time' ? 'This person already works at that time.' : err.constraint === 'one_leave_at_a_time' ? 'You’ve already asked for some of these days.' : 'Someone has just booked that time. Choose another.' })
     if (err.code === '23503') return void res.status(400).json({ error: 'That refers to something that doesn’t exist.' })
     if (err.status >= 400 && err.status < 500) return void res.status(err.status).json({ error: 'The request couldn’t be read.' })
-    console.error(err)
+    report('server', err, `${req.method} ${req.path}`)
     res.status(500).json({ error: 'Something went wrong on the server. Try again.' })
   }
   app.use(onError)

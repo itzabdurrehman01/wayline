@@ -20,7 +20,7 @@ export function Rate({ visit }: { visit: Visit }) {
         {WORDS.map((word, i) => {
           const chosen = visit.rating === i + 1
           return (
-            <Pressable key={word} accessibilityRole="button" accessibilityLabel={t(word)} accessibilityState={{ selected: chosen }} onPress={() => rate(i + 1)}
+            <Pressable key={word} accessibilityRole="radio" accessibilityLabel={t(word)} aria-checked={chosen} onPress={() => rate(i + 1)}
               style={{ flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderRadius: 4, borderColor: C.ink, backgroundColor: chosen ? C.ink : C.paper }}>
               <Bold style={{ fontFamily: F.sign, fontSize: 22, color: chosen ? '#fff' : C.ink }}>{i + 1}</Bold>
             </Pressable>

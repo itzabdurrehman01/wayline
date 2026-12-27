@@ -229,7 +229,7 @@ const TOKEN = `q.prefix || '-' || lpad(t.number::text, 3, '0')`
 /** Everyone waiting for a doctor, those without readings first. */
 export async function nurseList() {
   const { rows: patients } = await pool.query(
-    `SELECT v.file_id AS "fileId", v.patient_name AS name, ${TOKEN} AS token, t.priority, q.name AS queue, d.color, t.joined_at AS "joinedAt", (SELECT max(at) FROM vitals r WHERE r.visit_id = v.id) AS "measuredAt"
+    `SELECT v.file_id AS "fileId", v.patient_name AS name, ${TOKEN} AS token, t.priority, q.name || branch_tail(d.branch_id) AS queue, d.color, t.joined_at AS "joinedAt", (SELECT max(at) FROM vitals r WHERE r.visit_id = v.id) AS "measuredAt"
      FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id
      WHERE t.day = current_date AND t.status IN ('waiting', 'called') AND t.checked_in_at IS NOT NULL AND d.kind = 'clinic' AND NOT d.emergency AND q.archived_at IS NULL AND v.file_id IS NOT NULL
      ORDER BY 8 IS NOT NULL, t.priority DESC, t.joined_at`)

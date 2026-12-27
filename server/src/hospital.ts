@@ -13,10 +13,11 @@ export const hospitalBody = z.object({
 export async function hospitalInfo() {
   const { rows: [h] } = await pool.query(
     `SELECT name, address, phone, emergency, CASE WHEN notice_until < current_date THEN '' ELSE notice END AS notice, urdu FROM hospital`)
-  return h
+  const { rows: branches } = await pool.query('SELECT id, name, address, phone FROM branches WHERE archived_at IS NULL ORDER BY id')
+  return { ...h, branches }
 }
 export async function hospitalSetup() {
-  const { rows: [h] } = await pool.query('SELECT name, address, phone, emergency, notice, notice_until AS "noticeUntil" FROM hospital')
+  const { rows: [h] } = await pool.query('SELECT name, address, phone, emergency, notice, notice_until AS "noticeUntil", two_step AS "twoStep" FROM hospital')
   return h
 }
 export const saveHospital = (h: z.infer<typeof hospitalBody>) => pool.query(

@@ -2,7 +2,7 @@
 // password. Anything that could break it for the next visitor is switched off.
 import { randomBytes, randomInt } from 'node:crypto'
 import { book, freeSlots } from './appointments.ts'
-import { hashPassword, type User } from './auth.ts'
+import { hashPassword, userById, type User } from './auth.ts'
 import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
 import { autopilotUser } from './autopilot.ts'
@@ -13,10 +13,9 @@ export const DEMO_ROLES = ['patient', 'reception', 'nurse', 'doctor', 'emergency
 
 async function staffUser(role: string): Promise<{ user: User; version: number }> {
   const { rows: [row] } = await pool.query(
-    'SELECT id, name, email, phone, role, token_version FROM users WHERE email = $1 AND active', [`${role}@demo.test`])
+    'SELECT id, token_version FROM users WHERE email = $1 AND active', [`${role}@demo.test`])
   if (!row) throw new HttpError(503, 'The demo isn’t ready. Try again in a minute.')
-  const { token_version: version, ...user } = row
-  return { user, version }
+  return { user: (await userById(row.id))!, version: row.token_version }
 }
 
 export async function demoUser(role: (typeof DEMO_ROLES)[number]): Promise<{ user: User; version: number }> {
@@ -24,9 +23,9 @@ export async function demoUser(role: (typeof DEMO_ROLES)[number]): Promise<{ use
   if (role !== 'patient') return staffUser(role)
   // Everyone gets their own patient, so visitors don't share one ticket.
   const { rows: [user] } = await pool.query(
-    `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'patient') RETURNING id, name, email, phone, role`,
+    `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'patient') RETURNING id`,
     [`Guest ${randomInt(1000, 10_000)}`, `guest-${randomBytes(8).toString('hex')}@demo.invalid`, await hashPassword(randomBytes(24).toString('hex'))])
-  return { user, version: 0 }
+  return { user: (await userById(user.id))!, version: 0 }
 }
 
 /** Reopens queues an earlier visitor left closed, and makes sure the doctor is in and someone is waiting. */

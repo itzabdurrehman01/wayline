@@ -32,7 +32,7 @@ export default function Book() {
     }
   }
   const chip = (key: string, label: string, selected: boolean, press: () => void) => (
-    <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected }} onPress={press}
+    <Pressable key={key} accessibilityRole="radio" aria-checked={selected} onPress={press}
       style={{ minHeight: 48, paddingHorizontal: 14, justifyContent: 'center', borderWidth: 1.5, borderRadius: 4, borderColor: C.ink, backgroundColor: selected ? C.ink : C.paper }}>
       <Bold style={{ color: selected ? '#fff' : C.ink }}>{label}</Bold>
     </Pressable>

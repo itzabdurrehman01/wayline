@@ -70,7 +70,26 @@ export const overdue = (level: number | null, joinedAt: string, now = Date.now()
 export const closedReason = (q: Department['queues'][number], emergency = false) => emergency ? null : q.hours === 'off' ? 'Not working today' : q.hours === 'finished' ? 'Finished for today'
   : q.status === 'closed' ? 'Closed to new patients' : q.status === 'paused' ? 'Paused for now' : q.full ? 'Full for today' : null
 
-export type Hospital = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean }
+export type Hospital = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean; branches: Branch[] }
+export type Branch = { id: number; name: string; address: string; phone: string }
+
+const BRANCH = 'wayline.branch'
+/** The branch this browser last chose. Every picker on the page follows the same choice. */
+export function useBranch(): { branches: Branch[]; branch: Branch | null; choose: (id: number) => void } {
+  const branches = useHospital()?.branches ?? []
+  const [id, setId] = useState(() => Number(localStorage.getItem(BRANCH)))
+  useEffect(() => {
+    const changed = () => setId(Number(localStorage.getItem(BRANCH)))
+    window.addEventListener('branch', changed)
+    return () => window.removeEventListener('branch', changed)
+  }, [])
+  return { branches, branch: branches.find((b) => b.id === id) ?? branches[0] ?? null, choose: (next) => { localStorage.setItem(BRANCH, String(next)); window.dispatchEvent(new Event('branch')) } }
+}
+/** Shown only when the hospital has more than one building. */
+export function BranchPicker() {
+  const { branches, branch, choose } = useBranch()
+  return branches.length < 2 ? null : <div className="segments branches" role="group" aria-label="Branch">{branches.map((b) => <button key={b.id} aria-pressed={b.id === branch?.id} onClick={() => choose(b.id)}>{b.name}</button>)}</div>
+}
 
 /** The hospital's details and notice, checked again every minute. */
 export function useHospital() {

@@ -1,25 +1,28 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { api, dayName, useLive } from './api.ts'
+import { api, dayName, useLive, type Permission } from './api.ts'
 import { HospitalMap, MapKey } from './HospitalMap.tsx'
 import { CallList, type ToCall } from './ui.tsx'
 import { Activity, FileViews } from './Insights.tsx'
 
 type Overview = { queues: { id: number; name: string; department: string; color: string; status: string; waiting: number; served: number; noShows: number; averageWait: number | null }[] }
-type Dept = { id: number; name: string; location: string; color: string; selfJoin: boolean; kind: string; emergency: boolean }
+type Dept = { id: number; name: string; location: string; color: string; selfJoin: boolean; kind: string; emergency: boolean; branchId: number }
 type Hours = { weekday: number; opens: string; closes: string }
 type Booking = { from: string; to: string; minutes: number }
 type Day = { queueId: number; day: string; opens: string | null; closes: string | null; note: string }
 type Room = { id?: number; name: string }
 type Queue = { id: number; departmentId: number; name: string; detail: string; prefix: string; dailyLimit: number; minutes: number; rooms: Room[]; hours: Hours[]; booking: Booking | null; rota: boolean }
-type Person = { id: number; name: string; email: string; role: 'admin' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support'; queueIds: number[] }
-type Setup = { departments: Dept[]; queues: Queue[]; people: Person[]; days: Day[]; hospital: Details }
-type Details = { name: string; address: string; phone: string; emergency: string; notice: string; noticeUntil: string | null }
-type Editing = { kind: 'department'; item?: Dept } | { kind: 'queue'; item?: Queue } | { kind: 'person'; item?: Person } | { kind: 'day' } | { kind: 'hospital' }
+type Person = { id: number; name: string; email: string; role: 'admin' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support'; queueIds: number[]; can: Permission[]; twoStep: boolean }
+type Setup = { departments: Dept[]; queues: Queue[]; people: Person[]; days: Day[]; hospital: Details; branches: Branch[]; permissions: PermissionInfo[] }
+type Details = { name: string; address: string; phone: string; emergency: string; notice: string; noticeUntil: string | null; twoStep: boolean }
+type Editing = { kind: 'department'; item?: Dept } | { kind: 'queue'; item?: Queue } | { kind: 'person'; item?: Person } | { kind: 'day' } | { kind: 'hospital' } | { kind: 'branch'; item?: Branch }
 
 const ROLES = { staff: 'Queue staff', nurse: 'Nurse', cashier: 'Cashier', reception: 'Reception', support: 'Support team', admin: 'Administrator' }
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const WEEK = [1, 2, 3, 4, 5, 6, 0] // shown Monday first
+
+type Branch = { id: number; name: string; address: string; phone: string }
+type PermissionInfo = { key: Permission; name: string; note?: string; usual: string[]; possible: string[] }
 
 function describeHours(hours: Hours[]) {
   if (!hours.length) return 'No set hours'
@@ -68,11 +71,21 @@ export function Setup({ onChange }: { onChange: () => void }) {
   if (!setup) return <p>{error || 'Loading…'}</p>
   const close = () => setEditing(null)
   const saved = () => { close(); void reload(); onChange() }
-  const queueName = (id: number) => setup.queues.find((q) => q.id === id)?.name
+  const branchName = (id: number) => setup.branches.find((b) => b.id === id)?.name
+  // Two branches can have a queue with the same name, so only the first branch's go without one.
+  const queueName = (id: number) => {
+    const queue = setup.queues.find((q) => q.id === id), branch = setup.departments.find((d) => d.id === queue?.departmentId)?.branchId
+    return queue && (branch && branch !== setup.branches[0]?.id ? `${queue.name}, ${branchName(branch)}` : queue.name)
+  }
+  const named = setup.queues.map((q) => ({ ...q, name: queueName(q.id)! }))
   async function undo(d: Day) {
     setUndoing(true); setProblem('')
     try { await api(`/admin/days/${d.queueId}/${d.day}`, {}, 'DELETE'); await reload() } catch (e) { setProblem((e as Error).message) }
     setUndoing(false)
+  }
+  async function requireTwoStep() {
+    setProblem('')
+    try { await api('/admin/two-step', { on: !setup!.hospital.twoStep }, 'PUT'); await reload() } catch (e) { setProblem((e as Error).message) }
   }
   return (
     <div className="admin">
@@ -83,12 +96,16 @@ export function Setup({ onChange }: { onChange: () => void }) {
         <div><dt>Address</dt><dd>{setup.hospital.address || 'Not set'}</dd></div><div><dt>Phone</dt><dd>{setup.hospital.phone || 'Not set'}</dd></div><div><dt>Emergency</dt><dd>{setup.hospital.emergency || 'Not set'}</dd></div>
         <div><dt>Notice</dt><dd>{setup.hospital.notice ? `${setup.hospital.notice}${setup.hospital.noticeUntil ? ` (until ${dayName(setup.hospital.noticeUntil)})` : ''}` : 'None'}</dd></div>
       </dl>
+      <div className="heading"><h2>Branches</h2><button onClick={() => setEditing({ kind: 'branch' })}>Add branch</button></div>
+      <p>Departments belong to a branch, and patients are sent on only inside it. Patient files, staff, wards, stock, bills and ambulances are shared by the whole hospital.</p>
+      <div className="scroll next"><table><thead><tr><th>Name</th><th>Address</th><th>Phone</th><th /></tr></thead>
+        <tbody>{setup.branches.map((b) => <tr key={b.id}><th scope="row">{b.name}</th><td className="wrap">{b.address || 'Not set'}</td><td>{b.phone || 'Not set'}</td><td><button aria-label={`Edit ${b.name}`} onClick={() => setEditing({ kind: 'branch', item: b })}>Edit</button></td></tr>)}</tbody></table></div>
       <div className="heading"><h2>Departments</h2><button onClick={() => setEditing({ kind: 'department' })}>Add department</button></div>
       <div className="scroll"><table>
         <thead><tr><th>Name</th><th>Location</th><th>Joining</th><th /></tr></thead>
         <tbody>{setup.departments.map((d) => (
           <tr key={d.id} style={{ '--line': d.color } as React.CSSProperties}>
-            <th scope="row">{d.name}</th><td>{d.location}</td><td>{d.emergency ? 'Emergency' : d.selfJoin ? 'Patients can join' : 'By referral'}</td>
+            <th scope="row">{d.name}{setup.branches.length > 1 && <small>{branchName(d.branchId)}</small>}</th><td>{d.location}</td><td>{d.emergency ? 'Emergency' : d.selfJoin ? 'Patients can join' : 'By referral'}</td>
             <td><button aria-label={`Edit ${d.name}`} onClick={() => setEditing({ kind: 'department', item: d })}>Edit</button></td>
           </tr>
         ))}</tbody>
@@ -99,7 +116,7 @@ export function Setup({ onChange }: { onChange: () => void }) {
         <thead><tr><th>Doctor or service</th><th>Hours</th><th>Appointments</th><th>Rooms</th><th /></tr></thead>
         <tbody>{setup.queues.map((q) => (
           <tr key={q.id} style={{ '--line': setup.departments.find((d) => d.id === q.departmentId)?.color } as React.CSSProperties}>
-            <th scope="row">{q.name}<small>Tokens {q.prefix}, up to {q.dailyLimit} a day</small></th>
+            <th scope="row">{queueName(q.id)}<small>Tokens {q.prefix}, up to {q.dailyLimit} a day</small></th>
             <td className="wrap">{describeHours(q.hours)}</td><td className="wrap">{q.booking ? `${q.booking.from} to ${q.booking.to}, every ${q.booking.minutes} min` : 'Walk-in only'}</td><td className="wrap">{q.rooms.map((r) => r.name).join(', ')}</td>
             <td><button aria-label={`Edit ${q.name}`} onClick={() => setEditing({ kind: 'queue', item: q })}>Edit</button></td>
           </tr>
@@ -116,20 +133,24 @@ export function Setup({ onChange }: { onChange: () => void }) {
       </table></div>}
 
       <div className="heading"><h2>Staff</h2><button onClick={() => setEditing({ kind: 'person' })}>Add staff member</button></div>
+      <p className="row">{setup.hospital.twoStep ? 'All staff must use two-step login.' : `Two-step login is optional. ${setup.people.filter((p) => p.twoStep).length} of ${setup.people.length} use it.`}
+        <button onClick={requireTwoStep}>{setup.hospital.twoStep ? 'Make it optional' : 'Require it for everyone'}</button></p>
       <div className="scroll"><table>
         <thead><tr><th>Name</th><th>Role</th><th>Queues</th><th /></tr></thead>
         <tbody>{setup.people.map((p) => (
-          <tr key={p.id}><th scope="row">{p.name}<small>{p.email}</small></th><td>{ROLES[p.role]}</td>
+          <tr key={p.id}><th scope="row">{p.name}<small>{p.email}</small></th><td>{ROLES[p.role]}{p.twoStep && <small>Two-step login on</small>}</td>
             <td className="wrap">{p.role === 'staff' ? p.queueIds.map(queueName).join(', ') || 'None' : p.role === 'nurse' ? 'Everyone waiting for a doctor' : p.role === 'cashier' ? 'Bills' : 'All'}</td>
             <td><button aria-label={`Edit ${p.name}`} onClick={() => setEditing({ kind: 'person', item: p })}>Edit</button></td></tr>
         ))}</tbody>
       </table></div>
 
-      {editing?.kind === 'department' && <DepartmentForm item={editing.item} onClose={close} onSaved={saved} />}
+      {editing?.kind === 'department' && <DepartmentForm item={editing.item} branches={setup.branches} onClose={close} onSaved={saved} />}
       {editing?.kind === 'queue' && <QueueForm item={editing.item} departments={setup.departments} onClose={close} onSaved={saved} />}
       {editing?.kind === 'hospital' && <HospitalForm item={setup.hospital} onClose={close} onSaved={saved} />}
-      {editing?.kind === 'day' && <DayForm queues={setup.queues} onClose={close} onSaved={saved} />}
-      {editing?.kind === 'person' && <PersonForm item={editing.item} queues={setup.queues} onClose={close} onSaved={saved} />}
+      {editing?.kind === 'day' && <DayForm queues={named} onClose={close} onSaved={saved} />}
+      {editing?.kind === 'person' && <PersonForm item={editing.item} queues={named} permissions={setup.permissions} onClose={close} onSaved={saved} />}
+      {editing?.kind === 'branch' && <Editor noun="branch" name={editing.item?.name} path="branches" id={editing.item?.id} warning="Move its departments first." onClose={close} onSaved={saved} read={(f) => ({ name: f.get('name'), address: f.get('address'), phone: f.get('phone') })}>
+        <label>Name<input name="name" required minLength={2} defaultValue={editing.item?.name} /></label><label>Address<input name="address" maxLength={160} defaultValue={editing.item?.address} /></label><label>Phone<input name="phone" type="tel" maxLength={30} defaultValue={editing.item?.phone} /></label></Editor>}
     </div>
   )
 }
@@ -175,9 +196,10 @@ export function Editor({ noun, name, path, id, read, warning, children, onClose,
   )
 }
 
-const DepartmentForm = ({ item, ...p }: FormProps & { item?: Dept }) => (
+const DepartmentForm = ({ item, branches, ...p }: FormProps & { item?: Dept; branches: Branch[] }) => (
   <Editor {...p} noun="department" name={item?.name} path="departments" id={item?.id} warning="Past visits keep its name."
-    read={(f) => ({ name: f.get('name'), location: f.get('location'), color: f.get('color'), selfJoin: f.get('selfJoin') === 'on' && f.get('kind') !== 'emergency', kind: f.get('kind') === 'emergency' ? 'clinic' : f.get('kind'), emergency: f.get('kind') === 'emergency' })}>
+    read={(f) => ({ name: f.get('name'), location: f.get('location'), color: f.get('color'), selfJoin: f.get('selfJoin') === 'on' && f.get('kind') !== 'emergency', kind: f.get('kind') === 'emergency' ? 'clinic' : f.get('kind'), emergency: f.get('kind') === 'emergency', branchId: Number(f.get('branch')) || undefined })}>
+    {branches.length > 1 && <label>Branch<select name="branch" defaultValue={item?.branchId}>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
     <label>Name<input name="name" required defaultValue={item?.name} /></label>
     <label>Location<input name="location" required placeholder="Second floor" defaultValue={item?.location} /></label>
     <label>Line colour<input name="color" type="color" defaultValue={item?.color ?? '#7a4fbf'} /></label>
@@ -322,11 +344,12 @@ function DayForm({ queues, onClose, onSaved }: FormProps & { queues: Queue[] }) 
   )
 }
 
-function PersonForm({ item, queues, ...p }: FormProps & { item?: Person; queues: Queue[] }) {
+function PersonForm({ item, queues, permissions, ...p }: FormProps & { item?: Person; queues: Queue[]; permissions: PermissionInfo[] }) {
+  const [resetting, setResetting] = useState('')
   const [role, setRole] = useState<string>(item?.role ?? 'staff')
   return (
     <Editor {...p} noun="staff member" name={item?.name} path="staff" id={item?.id} warning="They’re logged out and can’t log in again. The record of their work is kept."
-      read={(f) => ({ name: f.get('name'), email: f.get('email'), password: f.get('password'), role, queueIds: f.getAll('queueIds').map(Number) })}>
+      read={(f) => ({ name: f.get('name'), email: f.get('email'), password: f.get('password'), role, queueIds: f.getAll('queueIds').map(Number), can: f.getAll('can') })}>
       <label>Name<input name="name" required minLength={2} defaultValue={item?.name} /></label>
       <label>Email<input name="email" type="email" required autoComplete="off" defaultValue={item?.email} /></label>
       <label>{item ? 'New password (leave empty to keep the current one)' : 'First password'}
@@ -334,6 +357,9 @@ function PersonForm({ item, queues, ...p }: FormProps & { item?: Person; queues:
       <label>Role<select value={role} onChange={(e) => setRole(e.target.value)}>{Object.entries(ROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       {role === 'staff' && <fieldset><legend>Queues they run</legend>
         {queues.map((q) => <label key={q.id} className="check"><input type="checkbox" name="queueIds" value={q.id} defaultChecked={item?.queueIds.includes(q.id)} />{q.name}</label>)}</fieldset>}
+      {role !== 'admin' && <fieldset key={role}><legend>What else they may do</legend>
+        {permissions.filter((x) => x.usual.includes(role) || x.possible.includes(role)).map((x) => <label key={x.key} className="check"><input type="checkbox" name="can" value={x.key} defaultChecked={item?.role === role ? item.can.includes(x.key) : x.usual.includes(role)} /><span>{x.name}{x.note && <small>{x.note}</small>}</span></label>)}</fieldset>}
+      {item?.twoStep && <p>{resetting || <>Two-step login is on. <button type="button" className="plain" onClick={async () => { try { await api(`/admin/staff/${item.id}/two-step-reset`, {}); setResetting('Turned off. They’re logged out, and can set it up again.') } catch (e) { setResetting((e as Error).message) } }}>They’ve lost their phone</button></>}</p>}
     </Editor>
   )
 }

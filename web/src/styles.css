@@ -102,7 +102,7 @@ fieldset { border: 1px solid var(--rule); padding: .75rem; display: grid; gap: .
 @media (max-width: 68rem) { .columns { grid-template-columns: 1fr; } }
 @media (max-width: 48rem) {
   .shell { grid-template: auto auto 1fr / 1fr; } .shell nav { display: flex; overflow-x: auto; padding: 1rem; } .shell nav > * { flex: none; } .shell > main { padding: 1rem; }
-  .login { grid-template: 12rem 1fr / 1fr; } .login-sign p { padding: 1.5rem; font-size: 1.75rem; }
+  .login { grid-template: 12rem 1fr / 1fr; } .login-sign svg { left: 52%; width: 48%; } .login-sign p { padding: 1.5rem; font-size: 1.75rem; }
   .sign { grid-template-columns: 1fr; } .line li { grid-template-columns: 4.5rem 1fr auto; } .line li button { grid-column: 2 / -1; justify-self: start; margin-bottom: .5rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -325,3 +325,13 @@ dialog .groups { grid-template-columns: repeat(4, 1fr); gap: .4rem; } dialog .gr
 .notice-line { background: var(--amber); color: var(--night); border-radius: 8px; padding: .6rem .9rem; } .give { justify-content: flex-end; margin-top: .6rem; } .give label { flex: 0 0 6rem; } .give > span { align-self: center; margin-right: auto; } .plan-grid li b { display: block; background: var(--amber); color: var(--night); border-radius: 4px; padding: 0 .4rem; }
 @media (max-width: 68rem) { .calls { grid-template-columns: minmax(0, 1fr); } } @media (max-width: 640px) { .rota .title .row { flex-wrap: wrap; } .call ol { font-size: .85rem; } .call ol li { font-size: .82rem; } .week th:first-child { width: 8.5rem; } .week { min-width: 54rem; } .incoming li { grid-template-columns: 1fr !important; gap: 0; } }
 .call-list li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .55rem 0; border-top: 1px solid var(--rule); } .call-list strong { display: block; } .call-list a { font-weight: 700; min-height: 2.75rem; display: inline-flex; align-items: center; } .to-phone { background: var(--paper); border-radius: 14px; padding: 1.1rem 1.25rem; box-shadow: inset 8px 0 var(--amber); } .to-phone .heading { margin: 0 !important; } .incoming { margin-top: .5rem; }
+
+/* Security, system health and branches */
+.solo { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem; display: grid; gap: 1.5rem; } .security > p { max-width: 42rem; } .security section { margin: 1.5rem 0; } .security form { display: grid; gap: .85rem; max-width: 24rem; margin-top: 1rem; }
+.pairing { display: flex; flex-wrap: wrap; gap: 1.5rem 2rem; align-items: start; margin-top: 1rem; } .pairing > div { flex: 1 1 18rem; } .pairing img { border-radius: 10px; background: #fff; } .secret { font: 700 1.15rem/1.5 Overpass, sans-serif; letter-spacing: .04em; margin-top: .5rem; overflow-wrap: anywhere; }
+.recovery { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: .4rem 1.5rem; margin: 1.25rem 0; font: 700 1.25rem/1.6 Overpass, sans-serif; }
+.new-key { background: var(--amber); color: var(--night); border-radius: 14px; padding: 1rem 1.25rem; margin-top: 1rem; } .new-key code { display: block; font: 700 1rem/1.5 inherit; overflow-wrap: anywhere; margin: .5rem 0 .9rem; } .new-key button, .notice-line button { background: #fff; color: var(--night); border-color: var(--night); } .notice-line .primary { background: var(--night); color: #fff; } .notice-line .actions { margin-top: .75rem; }
+.bad { color: var(--red); } .admin > p, .forecast > p { max-width: 48rem; } .admin > p.row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; margin-bottom: 1rem; }
+.heat .total { background: none !important; color: inherit; } .heat .total strong { display: block; } .heat .total small { white-space: nowrap; } .forecast h3 { margin: 1.75rem 0 .5rem; }
+.branches { flex-wrap: wrap; margin-bottom: 1.25rem; } p + .branches { margin-top: 1rem; } a.who { color: inherit; }
+.admin > p + .scroll, .admin > p + form, .admin > p + .facts, .admin > p + .notice-line { margin-top: 1rem; }

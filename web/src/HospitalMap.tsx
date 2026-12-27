@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLive } from './api.ts'
-import { lineStyle, useWidth, waitText } from './ui.tsx'
+import { BranchPicker, lineStyle, useBranch, useWidth, waitText } from './ui.tsx'
 
 type Line = {
   id: number; name: string; detail: string; status: string; department: string; departmentId: number; location: string; color: string
-  entry: boolean; emergency: boolean; waiting: number; served: number; wait: { low: number; high: number }; rooms: { id: number; name: string }[]
+  branchId: number; entry: boolean; emergency: boolean; waiting: number; served: number; wait: { low: number; high: number }; rooms: { id: number; name: string }[]
 }
 type Person = { visit: number; queueId: number; token: string; status: 'waiting' | 'called' | 'serving'; roomId: number | null; checkedIn: boolean }
 export type Data = { lines: Line[]; people: Person[] }
@@ -92,7 +92,11 @@ export function HospitalMap({ highlight, onData }: { highlight?: number; onData?
   const box = useRef<HTMLDivElement>(null)
   const width = useWidth(box)
   useEffect(() => { if (data) { setIds(data.lines.map((l) => l.id)); onData?.(data) } }, [data, onData])
-  const layout = useMemo(() => data && width ? plan(data.lines, width) : null, [data, width])
+  const { branches, branch } = useBranch()
+  // Someone following their own visit always sees the building they're in.
+  const own = data?.lines.find((l) => l.id === data.people.find((p) => p.visit === highlight)?.queueId)?.branchId
+  const shown = own ?? branch?.id
+  const layout = useMemo(() => data && width && shown ? plan(data.lines.filter((l) => l.branchId === shown), width) : null, [data, width, shown])
 
   const placed = layout && data ? data.people.flatMap((p) => {
     const s = layout.stations.find((s) => s.line.id === p.queueId)
@@ -110,6 +114,7 @@ export function HospitalMap({ highlight, onData }: { highlight?: number; onData?
 
   return (
     <div className="map" ref={box}>
+      {!own && branches.length > 1 && <BranchPicker />}
       {error && !data && <p className="error" role="alert">{error}</p>}
       {!layout && !error && <p className="map-wait">Loading the live map…</p>}
       {layout && data && <>

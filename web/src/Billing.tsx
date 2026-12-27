@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
-import { api, dayName, useLive } from './api.ts'
+import { api, dayName, useLive, type Permission } from './api.ts'
 import { useHospital } from './ui.tsx'
 
 let currency: Promise<string> | undefined
@@ -114,7 +114,8 @@ function Ask({ title, action, onClose, onSend, children }: { title: string; acti
 const need = (text: string) => { const c = cents(text); if (c === null) throw new Error('Enter an amount like 12.50.'); return c }
 
 type Asking = { what: 'item' | 'discount' | 'payer' | 'refund' | 'insurer' } | { what: 'price' | 'cancel'; id: number; name: string }
-export function BillPage({ watch }: { watch: number[] }) {
+export function BillPage({ watch, can }: { watch: number[]; can: Permission[] }) {
+  const mayChange = can.includes('discount')
   const id = Number(useParams().id)
   const { data: bill, setData, error } = useLive<Bill>(`/billing/bills/${id}`, watch)
   const [choices, setChoices] = useState<Choices | null>(null)
@@ -137,14 +138,14 @@ export function BillPage({ watch }: { watch: number[] }) {
       <div className="columns">
         <section>
           <table className="lines"><thead><tr><th>Item</th><th>Amount</th><th><span className="sr">Change</span></th></tr></thead><tbody>
-            {live.map((c) => <tr key={c.id}><th scope="row">{c.name}{c.quantity > 1 && ` × ${c.quantity}`}</th><td>{c.unitPrice === null ? <button onClick={() => setAsking({ what: 'price', id: c.id, name: c.name })}>Set price</button> : money(c.unitPrice * c.quantity)}</td><td><button className="plain" aria-label={`Take off ${c.name}`} onClick={() => setAsking({ what: 'cancel', id: c.id, name: c.name })}>Take off</button></td></tr>)}
-            {bill.discounts.filter((d) => !d.cancelled).map((d) => <tr key={`d${d.id}`}><th scope="row">Discount<small>{d.reason}, by {d.by}</small></th><td>−{money(d.amount)}</td><td><button className="plain" aria-label={`Remove the discount for ${d.reason}`} onClick={() => send(`/discounts/${d.id}`, undefined, 'DELETE').catch((e) => setProblem(e.message))}>Take off</button></td></tr>)}
+            {live.map((c) => <tr key={c.id}><th scope="row">{c.name}{c.quantity > 1 && ` × ${c.quantity}`}</th><td>{c.unitPrice === null ? !mayChange ? 'No price yet' : <button onClick={() => setAsking({ what: 'price', id: c.id, name: c.name })}>Set price</button> : money(c.unitPrice * c.quantity)}</td><td><button className="plain" aria-label={`Take off ${c.name}`} onClick={() => setAsking({ what: 'cancel', id: c.id, name: c.name })}>Take off</button></td></tr>)}
+            {bill.discounts.filter((d) => !d.cancelled).map((d) => <tr key={`d${d.id}`}><th scope="row">Discount<small>{d.reason}, by {d.by}</small></th><td>−{money(d.amount)}</td><td>{mayChange && <button className="plain" aria-label={`Remove the discount for ${d.reason}`} onClick={() => send(`/discounts/${d.id}`, undefined, 'DELETE').catch((e) => setProblem(e.message))}>Take off</button>}</td></tr>)}
           </tbody></table>
-          <div className="actions"><button onClick={() => setAsking({ what: 'item' })}>Add an item</button><button onClick={() => setAsking({ what: 'discount' })}>Give a discount</button><button onClick={() => setAsking({ what: 'insurer' })} disabled={bill.payerPaid > 0}>{bill.payer ? 'Change insurer' : 'Add an insurer'}</button></div>
+          <div className="actions"><button onClick={() => setAsking({ what: 'item' })}>Add an item</button>{mayChange && <button onClick={() => setAsking({ what: 'discount' })}>Give a discount</button>}<button onClick={() => setAsking({ what: 'insurer' })} disabled={bill.payerPaid > 0}>{bill.payer ? 'Change insurer' : 'Add an insurer'}</button></div>
           {gone.length > 0 && <details><summary>Taken off ({gone.length})</summary><ul className="mini-list">{gone.map((c) => <li key={c.id}><strong>{c.name}</strong><span className="muted"> {c.cancelReason}, by {c.cancelledBy}</span></li>)}</ul></details>}
           <h2>Payments</h2>
           {!bill.payments.length ? <p>Nothing has been paid yet.</p> : <ul className="mini-list">{bill.payments.map((p) => <li key={p.id}><strong>{p.kind === 'refund' ? `Refund, −${money(p.amount)}` : money(p.amount)}</strong><span className="muted"> {METHODS[p.method]}{p.payer && ` from ${bill.payer}`}, {clock(p.at)}{p.by && `, ${p.by}`}{p.reason && `. ${p.reason}`}</span></li>)}</ul>}
-          {ways.length > 0 && <button onClick={() => setAsking({ what: 'refund' })}>Give a refund</button>}
+          {ways.length > 0 && can.includes('refund') && <button onClick={() => setAsking({ what: 'refund' })}>Give a refund</button>}
         </section>
         <aside>
           <dl>

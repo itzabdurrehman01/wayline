@@ -28,7 +28,7 @@ export function StockRoom({ user }: { user: User }) {
   const [counting, setCounting] = useState<{ m: Medicine; b: Batch } | null>(null)
   const go = useNavigate()
   if (!data) return <p>{error || 'Loading…'}</p>
-  const mine = user.role === 'staff'
+  const mine = user.role === 'staff' && user.can.includes('stock')
   const all = data.medicines.flatMap((m) => m.batches.map((b) => ({ m, b })))
   const attention = all.filter(({ b }) => b.expired || b.soon).sort((a, b) => a.b.expires.localeCompare(b.b.expires))
   const low = data.medicines.filter((m) => m.packs <= m.reorderAt)
@@ -88,7 +88,7 @@ export function StockOrder({ user }: { user: User }) {
   const [closing, setClosing] = useState(false)
   const hospital = useHospital()
   if (!o) return <p>{error || 'Loading…'}</p>
-  const open = o.status === 'ordered', mine = user.role === 'staff'
+  const open = o.status === 'ordered', mine = user.role === 'staff' && user.can.includes('stock')
   return (
     <article className="summary">
       <div className="no-print actions"><Link className="button" to="/stock">Back to stock</Link><button onClick={() => print()}>Print order</button>{open && mine && <button onClick={() => setClosing(true)}>The rest isn’t coming</button>}</div>

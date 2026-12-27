@@ -9,7 +9,7 @@ import { Body, Bold, C } from './ui'
 export function Options<T extends string>({ options, value, onChange }: { options: Record<T, string>; value: T | null; onChange: (v: T) => void }) {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{(Object.keys(options) as T[]).map((k) => (
-      <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: value === k }} onPress={() => onChange(k)}
+      <Pressable key={k} accessibilityRole="radio" aria-checked={value === k} onPress={() => onChange(k)}
         style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderWidth: 1.5, borderRadius: 10, borderColor: C.ink, backgroundColor: value === k ? C.ink : C.paper }}>
         <Bold style={{ color: value === k ? '#fff' : C.ink }}>{options[k]}</Bold></Pressable>))}</View>
   )

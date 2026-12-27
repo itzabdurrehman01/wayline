@@ -36,6 +36,9 @@ Patients join a doctor's queue from their phone, see their place change live, an
 - **Calendar files** come with appointment emails, and from a button in the app.
 - **Waiting rooms** get a full-screen board with a chime and spoken announcements, in both languages if the device has an Urdu voice.
 - **Administrators** watch a live map of the hospital, study waits, busy hours, no-shows and ratings over 7, 30 or 90 days, download them as CSV, see an activity log, and manage departments, rooms, hours, days off, staff, and a notice shown on every screen.
+- **Several branches** run in one system. Each has its own departments, map and kiosk, while patient files and reports are shared.
+- **A forecast** shows arrivals by hour for the next seven days, how wrong it has been, and where the rota is too thin.
+- **Patients own their data.** They choose whether other clinics can read their record and see who did, take a copy of everything, and close their account.
 - Light and dark colours, keyboard and screen-reader support, and layouts from phone to TV.
 
 ## The parts
@@ -95,10 +98,30 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **Tracking links** hold a random code, show tokens but no name or advice, and stop at midnight.
 - **Living demo.** With `DEMO_MODE=true`, an autopilot plays the staff of every queue except one, only while someone is watching, and steps aside where a visitor is working. Past visits are simulated queue by queue and are invented.
 - **Audit log.** Every queue change is stored with who made it and when.
+- **Two-step login** for staff uses standard authenticator apps. A code works once, wrong tries are limited, and an administrator can require it for everyone. Until someone sets it up, the server refuses them everything else.
+- **Permissions** such as refunds, discounts, stock and reports are given person by person, and checked by the server. No permission lets a cashier open a health record.
+- **Backups count only when they restore.** Each night's encrypted copy is restored into a temporary database, and every table is compared with the original.
+- **Error reports** from the server and from people's screens are grouped by kind, with names, numbers and typed text removed.
+- **Record exchange** is read-only HL7 FHIR R4. Another system needs its own key and sees only patients who allowed sharing. Every read is recorded for the patient.
+- **Rules for old records.** Closing an account removes the login and contact details at once. The health record is erased after the number of years the hospital sets, leaving only counts.
+- **The forecast** averages the same weekday and hour over eight weeks, with recent weeks counting more. It's tested against the last 28 days and shown next to the simplest guess, the same as last week.
+- **Rushes.** Changes to one queue within half a second refresh each phone once, but being called is never held back.
 
 ## Tests
 
 With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks. Others follow one patient from nurse to pharmacy, check what each role can open, take the same payment from two desks at once, give one bed to two patients, hand out the last pack twice, book two surgeons into one theatre, match a day's cash to the cent, and check that names never reach public pages.
+
+## Load test
+
+`npm run load` in `server/` makes its own database, connects 500 phones, lets all 500 people join in the same instant, and has 10 doctors call patients. On one laptop running the server, the database and all 500 phones:
+
+| | Half within | 95% within |
+|---|---|---|
+| 500 people joining at once | 2.2 s | 2.3 s |
+| From "Call next" to the patient's phone | 0.02 s | 0.31 s |
+| A doctor's click | 0.23 s | 0.63 s |
+
+No request failed, and all 500 tokens were different. The first run showed that every join refreshed every phone in that queue and took 5.1 seconds. Combining those refreshes nearly halved it. Results vary by a few tenths of a second between runs.
 
 ## Managing the hospital
 
@@ -125,12 +148,14 @@ The whole system builds into one container with a password-free public demo. [DE
 - A public page for calling an ambulance. Staff enter the calls
 - Video visits, which need an account with a video service
 - Short-lived login tokens with refresh
+- Separate wards, theatres, stock and cash for each branch. They're shared by the whole hospital
+- Backups on the public demo, which holds only invented people
 - Push alerts while the app is closed. The code is in place, but needs `npx eas-cli@latest init`, Firebase and Apple credentials, and a development build (remote push doesn't work in Expo Go on Android)
 - Real online payment, which needs an account with a payment provider
 - A lab's own reference ranges. The ones included are typical adult values, shown for the demo
 
 ## Hospital roadmap
 
-[PLAN.md](PLAN.md) lists seven phases. Six are built. Running it for real is next.
+[PLAN.md](PLAN.md) lists seven phases, and all seven are built. What still needs an outside account is listed above.
 
 Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands.

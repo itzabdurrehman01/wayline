@@ -8,10 +8,11 @@ import { Contact, Notice, PersonSwitcher } from '../components/Hospital'
 import { TodayMedical } from '../components/Medical'
 import { BillDue } from '../components/Bills'
 import { StayCard } from '../components/StayCard'
+import { Options } from '../components/Options'
 import { Journey } from '../components/Journey'
 import { Body, Bold, Button, C, ErrorText, F, Title } from '../components/ui'
 import { dayName, isUrdu, place, t } from '../lib/language'
-import { arrivalText, waitText, type Department, type Step } from '../lib/api'
+import { arrivalText, waitText, type Department, type HospitalInfo, type Step } from '../lib/api'
 import { useSession } from '../lib/session'
 
 const clock = (at: number) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
@@ -127,6 +128,10 @@ function Join() {
   const [departments, setDepartments] = useState<Department[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [branches, setBranches] = useState<HospitalInfo['branches']>([])
+  const [branch, setBranch] = useState<number | null>(null)
+  useEffect(() => { call<HospitalInfo>('/hospital').then((h) => setBranches(h.branches)).catch(() => {}) }, [call])
+  const here = branches.find((b) => b.id === branch) ?? branches[0]
   const load = useCallback(() => call<Department[]>('/departments').then((d) => { setDepartments(d); setError('') }).catch((e) => setError(e.message)), [call])
   useEffect(() => {
     void load()
@@ -142,8 +147,10 @@ function Join() {
     <View style={{ gap: 14 }}>
       <Title>{t('Who would you like to see?')}</Title>
       <ErrorText>{error}</ErrorText>
+      {branches.length > 1 && <View style={{ gap: 8 }}><Options options={Object.fromEntries(branches.map((b) => [b.id, t(b.name)]))} value={String(here.id)} onChange={(v) => setBranch(Number(v))} />
+        {!!here.address && <Body style={{ color: C.soft }}>{here.address}</Body>}</View>}
       {!departments && !error && <ActivityIndicator color={C.ink} />}
-      {departments?.filter((d) => d.selfJoin).map((d) => (
+      {departments?.filter((d) => d.selfJoin && (!here || d.branchId === here.id)).map((d) => (
         <View key={d.id} style={{ borderStartWidth: 8, borderStartColor: d.color, paddingStart: 14 }}>
           <Bold>{place(d.name, d.location)}</Bold>
           {d.queues.map((q) => {
