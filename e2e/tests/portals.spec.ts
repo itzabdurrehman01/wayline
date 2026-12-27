@@ -31,7 +31,7 @@ test('a person can’t open another portal’s pages', async ({ browser, baseURL
   await nurse.close()
 })
 
-const PATIENT = ['', '/doctors', '/appointments', '/record/overview', '/record/results', '/record/medicines', '/record/readings', '/record/vaccines', '/record/pregnancy', '/record/visits', '/record/scans', '/record/letters', '/record/about', '/bills', '/prices', '/family', '/ask', '/card', '/settings']
+const PATIENT = ['', '/doctors', '/appointments', '/record/overview', '/record/results', '/record/medicines', '/record/readings', '/record/vaccines', '/record/pregnancy', '/record/visits', '/record/scans', '/record/letters', '/record/about', '/bills', '/prices', '/family', '/ask', '/card', '/settings', '/which', '/share']
 for (const [language, width] of [['en', 1280], ['ur', 390]] as const) test(`patient: every page opens in ${language} at ${width} px`, async ({ browser, baseURL }) => {
   test.setTimeout(150_000)
   const { page, broken, close } = await as(browser, 'patient', baseURL!, { language, width })
@@ -56,7 +56,7 @@ for (const theme of ['light', 'dark'] as const) test(`accessibility rules hold i
     })
     await close()
   }
-  await check('patient', ['/my', '/my/doctors', '/my/record/overview', '/my/record/results', '/my/record/vaccines', '/my/record/scans', '/my/ask', '/my/card'])
+  await check('patient', ['/my', '/my/doctors', '/my/record/overview', '/my/record/results', '/my/record/vaccines', '/my/record/scans', '/my/ask', '/my/card', '/my/record/readings', '/my/which', '/my/share'])
   await check('nurse', ['/round', '/board', '/vaccines', '/maternity'])
   await check('doctor', ['/repeats', '/results'])
   await check('imaging', ['/worklist'])

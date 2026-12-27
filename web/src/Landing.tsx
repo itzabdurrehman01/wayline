@@ -4,7 +4,7 @@ import { api, dayName, type Department } from './api.ts'
 import { HospitalMap, MapKey, type Data } from './HospitalMap.tsx'
 import example from './monitor-example.json'
 import { Tape, SiteBar, SiteFoot } from './Site.tsx'
-import { BranchPicker, calm, closedReason, enterDemo, Icon, lineStyle, PORTALS, useBranch, useConfig, useHospital, useNames, waitText } from './ui.tsx'
+import { BranchPicker, calm, closedReason, Icon, lineStyle, PORTALS, useBranch, useConfig, useHospital, useNames, waitText } from './ui.tsx'
 
 const Building = lazy(() => import('./Building.tsx'))
 const CODE = 'https://github.com/itzabdurrehman01/wayline'
@@ -197,13 +197,7 @@ function Quiet() {
 export function Landing() {
   const hospital = useHospital(), config = useConfig(), names = useNames(), departments = useDepartments()
   const [live, setLive] = useState<Data | null>(null)
-  const navigate = useNavigate()
-  const [error, setError] = useState('')
   const demo = !!config?.demo, kiosk = config?.kiosk
-  async function open(role: string) {
-    setError('')
-    try { await enterDemo(role); navigate('/home') } catch (e) { setError((e as Error).message) }
-  }
   return (
     <div className="site">
       <Tape notices={hospital?.notices ?? []} names={names} />
@@ -213,7 +207,7 @@ export function Landing() {
           <p className="hero-name">{hospital?.name ?? 'Your district hospital'} {hospital && names[hospital.name] && <span lang="ur" dir="rtl">{names[hospital.name]}</span>}</p>
           <h1>Wait at home. Walk in on time.</h1>
           <p className="hero-lead">Take your OPD token from your phone, see the real wait, and come when it’s nearly your turn. From the doctor to the lab to the pharmacy, your place is kept.</p>
-          <div className="actions"><Link to="/portal/patient" className="button primary big">Take a token</Link>{demo && <Link to="/tour" className="button glass big">See a visit, step by step</Link>}</div>
+          <div className="actions"><Link to="/portal/patient" className="button primary big">Take a token</Link><a href="#visit" className="button glass big">See a visit, step by step</a></div>
         </div>
         <NowCalling data={live} />
       </Slides>
@@ -243,9 +237,8 @@ export function Landing() {
         </section>
 
         {demo && <section className="try">
-          <div><h2>See it from the other side</h2><p>This hospital is invented and open to everyone. Open two of these in different tabs and watch each other’s changes arrive.</p>{error && <p className="error" role="alert">{error}</p>}</div>
+          <div><h2>See it in the building</h2><p>This is a sample hospital with invented people. These are the screens patients meet when they walk in. Open one next to this page and watch the numbers change.</p></div>
           <ul>
-            <li><button onClick={() => void open('doctor')}><Icon name="stethoscope" />Be a doctor</button></li><li><button onClick={() => void open('nurse')}><Icon name="pulse" />Be a nurse</button></li><li><button onClick={() => void open('admin')}><Icon name="building" />Run the hospital</button></li>
             {kiosk && <li><a className="button" href={`/kiosk/${kiosk}`} target="_blank"><Icon name="badge" />Entrance kiosk</a></li>}<li><a className="button" href="/display/1" target="_blank"><Icon name="screen" />Waiting-room screen</a></li>
           </ul>
         </section>}

@@ -20,7 +20,7 @@ const hash = (code: string) => createHash('sha256').update(code).digest('hex')
 const link = (code: string) => `${config.publicUrl}/referral/${code}`
 
 /** What the other hospital needs, taken from the file as it is now. */
-async function summarise(fileId: number) {
+export async function summarise(fileId: number) {
   const all = async (sql: string) => (await pool.query(sql, [fileId])).rows
   const [[patient], notes, medicines, tests, scans, visits, [vitals]] = await Promise.all([
     all(`SELECT f.name, ${NUMBER} AS number, f.born, f.sex, f.blood_group AS "bloodGroup", f.phone FROM patient_files f WHERE f.id = $1`),

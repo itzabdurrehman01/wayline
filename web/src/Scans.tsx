@@ -169,7 +169,7 @@ export function PublicLetter() {
   useEffect(() => { document.title = 'Letter from a hospital'; void load() }, [code])
   if (!l) return <main className="center letter-page">{error ? <div className="calm-state"><Icon name="shield" size={28} /><p><strong>This letter can’t be opened.</strong>{error}</p></div> : <p>Opening the letter…</p>}</main>
   return <main className="letter-page"><div className="no-print letter-top"><p>This letter is private. Only the hospital it was sent to should read it. The link works until {long(l.openUntil)}.</p><button className="primary" onClick={() => print()}>Print letter</button></div>
-    {demo && <p className="demo-note no-print">This is a public demo. The patient and hospital are invented.</p>}<LetterPaper l={l} />
+    {demo && <p className="demo-note no-print">This is a sample hospital, so what you read here may be invented.</p>}<LetterPaper l={l} />
     {!l.reply && <form className="no-print scan-form reply" onSubmit={(e) => { const f = formOf(e); setWrong(''); api(`/referral/${code}/reply`, f).then(load).catch((x) => setWrong(x.message)) }}><h2>Reply to {l.doctor}</h2><p>One reply can be sent. The patient can read it too.</p>
       <label>Your name and job<input name="name" required minLength={2} maxLength={100} autoComplete="name" /></label><label>Reply<textarea name="reply" rows={4} required minLength={3} maxLength={1500} placeholder="Seen today. Operation planned for next week." /></label>{wrong && <p className="error" role="alert">{wrong}</p>}<button className="primary">Send reply</button></form>}</main>
 }

@@ -82,8 +82,6 @@ function Entrance({ portal, onIn }: { portal: PortalInfo; onIn: (e: Entry) => vo
 export function PortalPage() {
   const portal = portalOf(useParams().key)
   const config = useConfig(), hospital = useHospital(), names = useNames(), navigate = useNavigate(), location_ = useLocation()
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
   const [register, setRegister] = useState(false)
   const [usePassword, setUsePassword] = useState(false)
   const [ticket, setTicket] = useState('')
@@ -96,10 +94,6 @@ export function PortalPage() {
     if (user.role === 'patient') { localStorage.setItem(PATIENT, token); return void navigate('/my', { replace: true }) }
     setToken(token)
     navigate(from ?? '/home', { replace: true })
-  }
-  const demo = async () => {
-    setBusy(true); setError('')
-    try { onIn(await api<Entry>('/auth/demo', { role: portal.key })) } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   const clerk = async (token: string) => {
     const res = await api<Entry>('/auth/clerk', { token, portal: portal.key })
@@ -125,19 +119,12 @@ export function PortalPage() {
           {!config ? <p>Loading…</p>
             : ticket ? <SecondStep ticket={ticket} onIn={onIn} />
             : <>
-              {config.demo && <section className="demo-entry">
-                <h2>{patient ? 'Try it as a patient' : `Step in as ${portal.key === 'admin' ? 'the administrator' : 'a member of this team'}`}</h2>
-                <p>This hospital is a public demo with invented people, so there’s no password.{patient && ' You get your own sample patient.'}</p>
-                <button className="primary big" disabled={busy} onClick={() => void demo()}>{busy ? 'Opening…' : 'Enter the demo'}</button>
-                {error && <p className="error" role="alert">{error}</p>}
-              </section>}
               {config.clerk && !usePassword ? <section className="clerk-entry">
-                {config.demo && <h2>Or use an account</h2>}
                 {patient && <div className="segments" role="group" aria-label="Account"><button aria-pressed={!register} onClick={() => setRegister(false)}>I have an account</button><button aria-pressed={register} onClick={() => setRegister(true)}>I’m new here</button></div>}
                 <Suspense fallback={<p>Loading the login…</p>}><ClerkEntry key={String(register)} publishableKey={config.clerk} register={register && patient} color={portal.color} onToken={clerk} /></Suspense>
                 {!patient && <p className="muted">An administrator has to make your staff account first, with the same email.</p>}
-                {!config.demo && <button className="plain" onClick={() => setUsePassword(true)}>Use a Wayline password instead</button>}
-              </section> : !config.demo && <Entrance portal={portal} onIn={onIn} />}
+                <button className="plain" onClick={() => setUsePassword(true)}>Use a Wayline password instead</button>
+              </section> : <Entrance portal={portal} onIn={onIn} />}
             </>}
         </div>
       </main>

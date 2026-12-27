@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { LanguagePicker } from '../components/Options'
-import { Body, Button, C, ErrorText, F, Field, Title } from '../components/ui'
+import { Body, Button, C, ErrorText, Field, Title } from '../components/ui'
 import { t } from '../lib/language'
 import { request } from '../lib/api'
 import { useSession } from '../lib/session'
@@ -17,10 +17,9 @@ export default function Login() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [demo, setDemo] = useState(false)
   // On the website, the patient portal offers every way to log in.
   const [portal, setPortal] = useState(false)
-  useEffect(() => { request<{ demo: boolean; clerk: string | null }>(null, '/config').then((c) => { setDemo(c.demo); setPortal(!!c.clerk && Platform.OS === 'web') }).catch(() => {}) }, [])
+  useEffect(() => { request<{ clerk: string | null }>(null, '/config').then((c) => setPortal(!!c.clerk && Platform.OS === 'web')).catch(() => {}) }, [])
   const set = (key: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [key]: value }))
   function go(next: Mode, message = '') {
     setMode(next); setError(''); setNotice(message); setForm((f) => ({ ...f, password: '', code: '' }))
@@ -41,22 +40,6 @@ export default function Login() {
       }
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
-  async function tryDemo() {
-    setBusy(true); setError('')
-    try { await signIn('/auth/demo', { role: 'patient' }) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
-  }
-  if (demo) return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: C.paper }}>
-      <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 16, width: '100%', maxWidth: 480, alignSelf: 'center' }}>
-        <Title style={{ fontSize: 40, lineHeight: 46, fontFamily: F.sign }}>Wayline</Title>
-        <LanguagePicker />
-        <Body>{t('Join the queue from anywhere. We’ll tell you when to go in, and where to go next.')}</Body>
-        <Body>{t('This is a public demo. You’ll be an invented patient, and no details are needed.')}</Body>
-        <ErrorText>{error}</ErrorText>
-        <Button onPress={tryDemo} disabled={busy}>{t('Start as a patient')}</Button>
-      </View>
-    </SafeAreaView>
-  )
   const resetting = mode === 'forgot' || mode === 'reset'
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.paper }}>

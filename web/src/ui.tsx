@@ -34,12 +34,6 @@ export function useWidth(ref: RefObject<HTMLElement | null>) {
   return width
 }
 
-export async function enterDemo(role: string): Promise<User> {
-  const res = await api<{ token: string; user: User }>('/auth/demo', { role })
-  setToken(res.token)
-  return res.user
-}
-
 export type PortalKey = 'patient' | 'reception' | 'nurse' | 'doctor' | 'emergency' | 'lab' | 'imaging' | 'pharmacy' | 'cashier' | 'support' | 'admin'
 export type PortalInfo = { key: PortalKey; name: string; urdu: string; does: string; hello: string; can: string[]; color: string; icon: IconName }
 /** Each portal's name, colour and introduction. The server decides who may open which. */

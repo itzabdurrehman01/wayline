@@ -5,7 +5,7 @@ import { io } from 'socket.io-client'
 import { alertsOn, turnOff } from './alerts.ts'
 import { speech, t, type Language } from '../../../mobile/src/lib/language.ts'
 
-export type Me = { id: number; name: string; email: string; role: string; phone: string | null }
+export type Me = { id: number; name: string; email: string; role: string; phone: string | null; clerk?: boolean }
 export type Wait = { low: number; high: number }
 export type Stop = { queueId: number; queue: string; department: string; location: string; color: string }
 export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
@@ -16,7 +16,7 @@ export type Step = Stop & {
 export type Visit = { id: number; code: string; rating: number | null; steps: Step[]; active: Step | null; planned: Stop[] }
 /** Someone this account looks after. The account's owner has no id. */
 export type Person = { id: number | null; name: string; token: string | null }
-export type Appointment = Stop & { id: number; day: string; time: string; today: boolean; lateMinutes: number; lapsed: boolean; calendar: string; byVideo: boolean }
+export type Appointment = Stop & { id: number; day: string; time: string; today: boolean; lateMinutes: number; lapsed: boolean; calendar: string; byVideo: boolean; wantsEarlier: boolean; earlier: { day: string; time: string } | null }
 export type HealthNote = { id: number; kind: 'allergy' | 'condition' | 'medicine'; name: string; detail: string; mine: boolean }
 export type TestLine = { name: string; value: string; unit: string; usual: string; outside: boolean }
 export type Health = {
@@ -38,7 +38,7 @@ export type Bill = {
 export type Repeat = { id: number; prescriptionId: number; medicine: string; dose: string; howOften: string; note: string; at: string; status: 'asked' | 'approved' | 'refused' | 'collected' | 'expired'; decidedAt: string | null; decidedBy: string | null; reply: string; queue: string }
 
 export type Payments = 'pretend' | 'sandbox' | 'live' | null
-const KEY = 'wayline.patient-token' // the phone app at /app/ and the tour use the same login
+const KEY = 'wayline.patient-token' // the phone app at /app/ uses the same login
 /** Shared with the phone app at /app/, so a choice made in one holds in the other. */
 const choice = (name: string) => localStorage.getItem(`wayline.app.${name}`)
 const choose = (name: string, value: string) => localStorage.setItem(`wayline.app.${name}`, value)
@@ -141,7 +141,7 @@ export function SessionProvider({ onOut, children }: { onOut: () => void; childr
   }, [me, refresh])
 
   const value = useMemo<Session | null>(() => me && ({
-    me, demo, payments, guest: me.email.endsWith('@demo.invalid'), online, error, visit, people, member, person: people.find((p) => p.id === member)?.name ?? me.name, select, call, refresh, tick, alert, dismiss: () => setAlert(null),
+    me, demo, payments, guest: !!me.clerk, online, error, visit, people, member, person: people.find((p) => p.id === member)?.name ?? me.name, select, call, refresh, tick, alert, dismiss: () => setAlert(null),
     setVisit: (v) => { setVisit(v); void refresh() },
     language, setLanguage: (l) => { choose('language', l); void applyLanguage(l) }, large, setLarge: (on) => { choose('large', String(on)); showLarge(on) }, leave,
   }), [me, demo, payments, online, error, visit, people, member, select, call, refresh, tick, alert, language, applyLanguage, large, leave])

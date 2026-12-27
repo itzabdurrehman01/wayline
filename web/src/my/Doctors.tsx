@@ -4,7 +4,7 @@ import { dayName, place, t } from '../../../mobile/src/lib/language.ts'
 import type { Department } from '../api.ts'
 import { Icon, lineStyle, useBranch, useHospital } from '../ui.tsx'
 import { arrivalWords, Ask, Choice, Empty, For, Loading, Page, Panel, waitWords, Wrong } from './parts.tsx'
-import { useMine, useSession, useWork, type Appointment, type Visit } from './session.tsx'
+import { ltr, useMine, useSession, useWork, type Appointment, type Visit } from './session.tsx'
 
 type Queue = Department['queues'][number]
 /** Every clinic with its live line, asked again every 15 seconds. */
@@ -55,6 +55,7 @@ export function Doctors() {
     <Page title={t('Find a doctor')} about={<><For />{t('Waits are live. Join from home and come when your turn is near, or book a time.')}</>}
       facts={open?.length ? [[t('Open now'), open.length], [t('People waiting'), open.reduce((n, x) => n + x.q.waiting, 0)], [t('Shortest wait'), waitWords(open.reduce((a, b) => a.q.wait.high <= b.q.wait.high ? a : b).q.wait)]] : []}>
       {hospital?.emergency && <p className="my-urgent"><Icon name="siren" /><span>{t('Chest pain, heavy bleeding or trouble breathing? Don’t take a token. Come straight to Emergency.')}</span><a href={`tel:${hospital.emergency}`} dir="ltr">{hospital.emergency}</a></p>}
+      <p><Link to="/my/which">{t('Not sure? Find out which doctor you need')}</Link></p>
       <div className="my-filters">
         <label className="my-search"><span className="sr">{t('Search doctors and clinics')}</span><Icon name="search" size={20} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search doctors and clinics')} /></label>
         {branches.length > 1 && <div className="segments" role="group" aria-label={t('Branch')}>{branches.map((b) => <button key={b.id} aria-pressed={b.id === branch?.id} onClick={() => choose(b.id)}>{t(b.name)}</button>)}</div>}
@@ -140,7 +141,9 @@ export function Appointments({ saved }: { saved?: string }) {
       <ul className="my-appointments">{list?.map((a) => <li key={a.id} style={lineStyle(a.color)}>
         <p className="my-date"><b>{Number(a.day.slice(8))}</b><span>{dayName(a.day, false).split(' ').slice(1).join(' ')}</span><span>{a.today ? t('Today') : dayName(a.day).split(' ')[0]}</span></p>
         <div><h2 dir="ltr">{a.time}</h2><strong>{t(a.queue)}</strong><span>{a.byVideo ? t('By video') : place(a.department, a.location)}</span>
-          {a.lapsed ? <p className="my-warn">{t('Your time has passed. Check in when you arrive and you’ll join the end of the line.')}</p> : a.lateMinutes > 0 && <p>{t('We’ve told them you’re about {n} min late. Your turn is kept.', { n: a.lateMinutes })}</p>}</div>
+          {a.lapsed ? <p className="my-warn">{t('Your time has passed. Check in when you arrive and you’ll join the end of the line.')}</p> : a.lateMinutes > 0 && <p>{t('We’ve told them you’re about {n} min late. Your turn is kept.', { n: a.lateMinutes })}</p>}
+          {!a.today && <label className="check"><input type="checkbox" checked={a.wantsEarlier} disabled={join.busy} onChange={(e) => { const on = e.target.checked; void join.run(async () => setData(await call<Appointment[]>(`/my/appointments/${a.id}/earlier`, { on }))) }} />{t('Tell me if an earlier time frees up')}</label>}
+          {a.earlier && <p className="my-earlier"><span>{t('Free now: {day} at {time}', { day: dayName(a.earlier.day), time: ltr(a.earlier.time) })}</span><button className="primary" disabled={join.busy} onClick={() => void join.run(async () => { try { setData(await call<Appointment[]>(`/my/appointments/${a.id}/move`, a.earlier)) } catch (e) { void load(); throw e } })}>{t('Take this time')}</button></p>}</div>
         <div className="acts">
           {a.byVideo && <button className="primary" disabled={join.busy} onClick={() => void join.run(async () => { await call(`/my/appointments/${a.id}/join`, {}); await refresh(); go('/my/video') })}>{t('Join by video')}</button>}
           {a.today && !a.byVideo && <a className="button primary" href="/app/scan">{t('Scan to check in')}</a>}

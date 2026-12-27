@@ -1,7 +1,7 @@
 /** @jsxImportSource ./say/care */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
-import { api, dayName, HOUSE, useLive, WARDS, type Consultation, type Department, type Order, type PatientFile, type Prescription, type TestInfo, type User, type Vitals } from './api.ts'
+import { api, dayName, HOUSE, useLive, WARDS, type Consultation, type Department, type Order, type PatientFile, type Prescription, type TestInfo, type User, type Vitals, type HomeReading } from './api.ts'
 import { OnTheWay } from './Ambulances.tsx'
 import { PatientBlood } from './Blood.tsx'
 import { FamilyPart } from './Family.tsx'
@@ -47,7 +47,7 @@ export function Record({ fileId, watch: queues, onStay }: { fileId: number; watc
         : 'No allergies are recorded. Ask before giving anything new.'}</p>
       {file.triage && <p className="triaged"><Level level={file.triage.level} /> {file.triage.reason} <span className="muted">Assessed by {file.triage.by}.</span></p>}
       {file.stayId && !onStay && <p><Link className="button" to={`/stay/${file.stayId}`}>Open their hospital stay</Link></p>}
-      {demo && !onStay && <p className="demo-note">This is a public demo and other visitors can open this file, so write only invented details.</p>}
+      {demo && !onStay && <p className="demo-note">This is a sample hospital, so write only invented details.</p>}
       {(problem || error) && <p className="error" role="alert">{problem || error}</p>}
       <div className="record-parts">
         <div>
@@ -62,6 +62,7 @@ export function Record({ fileId, watch: queues, onStay }: { fileId: number; watc
         </div>
         <aside>
           {file.vitals && <Readings list={file.vitals} age={p.age}>{clinic && <details><summary>Add readings</summary><VitalsForm fileId={p.id} send={send} /></details>}</Readings>}
+          {!!file.home?.length && <FromHome list={file.home} />}
           {!(can.length === 1 && (can[0] === 'lab' || can[0] === 'imaging')) && <Notes file={file} send={send} />}
         </aside>
       </div>
@@ -253,6 +254,13 @@ export function VitalsForm({ fileId, send }: { fileId: number; send: Send }) {
       {saved && <p className="ok" role="status">Saved. The doctor can see them now.</p>}
     </form>
   )
+}
+
+/** What the patient measured. Kept apart, because nobody here saw how it was taken. */
+function FromHome({ list }: { list: HomeReading[] }) {
+  const line = (r: HomeReading) => [r.systolic && `${r.systolic}/${r.diastolic} mmHg`, r.pulse && `pulse ${r.pulse}`, r.sugar && `sugar ${r.sugar} mg/dL ${r.fasting ? 'before eating' : 'after eating'}`, r.weight && `${r.weight} kg`].filter(Boolean).join(', ')
+  const row = (r: HomeReading) => <li key={r.id}>{dayName(r.day)}: {line(r)}</li>
+  return <section><h3>Readings from home</h3><ul className="earlier">{list.slice(0, 5).map(row)}</ul>{list.length > 5 && <details><summary>Earlier readings</summary><ul className="earlier">{list.slice(5).map(row)}</ul></details>}<p className="muted">Taken by the patient, not checked by staff.</p></section>
 }
 
 function Readings({ list, age, children }: { list: Vitals[]; age: number | null; children?: ReactNode }) {

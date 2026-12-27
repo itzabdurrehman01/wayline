@@ -43,9 +43,8 @@ export async function clerkLogin(token: string, portal: Portal): Promise<{ user:
       return { ...match, ...now }
     }
     if (match || portal !== 'patient') return null
-    // Staff see this name in the queue. In the public demo any visitor can be staff, so a real name stays out,
-    // and an address is never used as a name.
-    const name = (!config.demo && person.name.slice(0, 80)) || `Guest ${randomInt(1000, 10_000)}`
+    // Staff see this name in the queue. An address is never used as a name.
+    const name = person.name.slice(0, 80) || `Guest ${randomInt(1000, 10_000)}`
     const { rows: [made] } = await db.query(
       `INSERT INTO users (name, email, password_hash, role, clerk_id) VALUES ($1, $2, $3, 'patient', $4) RETURNING id, role, token_version, totp_on_at, active`, [name, person.email, unused, person.id])
     return made

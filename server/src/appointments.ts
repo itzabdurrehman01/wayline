@@ -15,7 +15,7 @@ const DUE = `(a.day + a.at + make_interval(mins => a.late_minutes))`
 const LAPSED = `${DUE} + interval '${GRACE} minutes' < localtimestamp`
 const VIEW = `
   SELECT a.id, a.queue_id AS "queueId", a.by_video AS "byVideo", a.day, to_char(a.at, 'HH24:MI') AS time, a.late_minutes AS "lateMinutes", ${LAPSED} AS lapsed,
-         a.day = current_date AS today, q.name AS queue, q.detail, d.name AS department, d.location, d.color
+         a.day = current_date AS today, q.name AS queue, q.detail, d.name AS department, d.location, d.color, a.wants_earlier AS "wantsEarlier"
   FROM appointments a JOIN queues q ON q.id = a.queue_id JOIN departments d ON d.id = q.department_id`
 
 // Every free time in the next two weeks. Expects a queue as q.
@@ -89,7 +89,7 @@ export const cancel = (actor: User, b: Booking) => change(b, async (db) => {
 export const move = (actor: User, b: Booking, w: When) => change(b, async (db) => {
   await assertFree(db, b.queue_id, w)
   await log(db, actor.id, b.queue_id, null, 'booking_moved', `${b.day} ${b.time} to ${w.day} ${w.time}`)
-  return db.query(`UPDATE appointments SET day = $2, at = $3, late_minutes = 0, reminded = false WHERE id = $1 AND status = 'booked'`, [b.id, w.day, w.time])
+  return db.query(`UPDATE appointments SET day = $2, at = $3, late_minutes = 0, reminded = false, wants_earlier = false WHERE id = $1 AND status = 'booked'`, [b.id, w.day, w.time])
 })
 
 export const runLate = (actor: User, b: Booking, minutes: number) => change(b, async (db) => {

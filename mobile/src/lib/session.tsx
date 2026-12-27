@@ -18,7 +18,7 @@ export const today = () => { const d = new Date(); return `${d.getFullYear()}-${
 type Session = {
   ready: boolean; user: User | null; visit: Visit | null | undefined; online: boolean; alert: Alert | null; error: string
   dismissAlert: () => void
-  signIn: (path: '/auth/login' | '/auth/register' | '/auth/demo', body: object) => Promise<void>
+  signIn: (path: '/auth/login' | '/auth/register', body: object) => Promise<void>
   signOut: () => Promise<void>
   refresh: () => Promise<void>
   call: <T>(path: string, body?: unknown, method?: string) => Promise<T>

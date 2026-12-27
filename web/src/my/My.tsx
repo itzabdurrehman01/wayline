@@ -9,12 +9,14 @@ import { HomePage } from './HomePage.tsx'
 import { BillPage, Bills, Prices } from './Money.tsx'
 import { RecordPage, VisitPage } from './Record.tsx'
 import { MyLetter } from './Scans.tsx'
+import { Share } from './Share.tsx'
+import { Which } from './Which.tsx'
 import { patientToken, SessionProvider, useSession } from './session.tsx'
 import { VideoVisit } from './Video.tsx'
 import './my.css'
 
 const MAIN: [string, IconName, string][] = [['/my', 'home', 'Home'], ['/my/doctors', 'stethoscope', 'Find a doctor'], ['/my/appointments', 'calendar', 'Appointments'], ['/my/record', 'pulse', 'Health record'], ['/my/bills', 'receipt', 'Bills'], ['/my/ask', 'chat', 'Ask us']]
-const MORE: [string, IconName, string][] = [['/my/family', 'heart', 'Family'], ['/my/card', 'badge', 'Your hospital card'], ['/my/prices', 'money', 'What things cost'], ['/my/settings', 'gear', 'Settings']]
+const MORE: [string, IconName, string][] = [['/my/family', 'heart', 'Family'], ['/my/card', 'badge', 'Your hospital card'], ['/my/share', 'globe', 'Show your record to a doctor'], ['/my/prices', 'money', 'What things cost'], ['/my/settings', 'gear', 'Settings']]
 
 export function My() {
   const go = useNavigate()
@@ -26,7 +28,7 @@ function Frame() {
   const { language, member, visit, online, alert, dismiss, demo } = useSession()
   const saved = (useLocation().state as { saved?: string } | null)?.saved
   // Where each kind of news is read.
-  const ABOUT: Record<string, string> = { answered: '/my/ask', repeatReady: '/my/record/medicines', repeatRefused: '/my/record/medicines', result: '/my/record/results', corrected: '/my/record/results', reminder: '/my/appointments', vaccine: '/my/record/vaccines', letters: '/my/record/letters' }
+  const ABOUT: Record<string, string> = { answered: '/my/ask', repeatReady: '/my/record/medicines', repeatRefused: '/my/record/medicines', result: '/my/record/results', corrected: '/my/record/results', reminder: '/my/appointments', vaccine: '/my/record/vaccines', letters: '/my/record/letters', doses: '/my', earlier: '/my/appointments', recordOpened: '/my/share' }
   return (
     <div className="my" lang={language} dir={language === 'ur' ? 'rtl' : 'ltr'}>
       <a className="my-skip" href="#page">{t('Skip to the page')}</a>
@@ -49,6 +51,8 @@ function Frame() {
         <Route path="prices" element={<Prices />} />
         <Route path="family" element={<Family />} />
         <Route path="ask" element={<AskPage />} />
+        <Route path="which" element={<Which />} />
+        <Route path="share" element={<Share />} />
         <Route path="card" element={<Card />} />
         <Route path="video" element={<VideoVisit />} />
         <Route path="settings" element={<Settings />} />

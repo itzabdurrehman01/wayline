@@ -32,8 +32,7 @@ export function runningRoutes(app: Express, demo: boolean, limits: { login: Requ
     const user = (await userById(await twostep.finishLogin(body.ticket, body.code)))!
     res.json({ ...await begin(req, res, user, await version(user.id)), user })
   })
-  app.get('/api/my/security', worker, async (req, res) => { res.json({ ...await twostep.readSecurity(req.user), demo }) })
-  if (demo) app.post('/api/my/security/:step', () => { throw new HttpError(403, 'This is switched off in the public demo.') })
+  app.get('/api/my/security', worker, async (req, res) => { res.json(await twostep.readSecurity(req.user)) })
   app.post('/api/my/security/start', worker, limits.login, async (req, res) => { res.json(await twostep.startSetup(req.user, z.object({ password: secret }).parse(req.body).password)) })
   app.post('/api/my/security/confirm', worker, limits.login, async (req, res) => {
     const { codes, version } = await twostep.confirmSetup(req.user, z.object({ code }).parse(req.body).code)
@@ -66,9 +65,8 @@ export function runningRoutes(app: Express, demo: boolean, limits: { login: Requ
     res.type('html').send(privacy.copyPage(copy, token))
   })
   app.post('/api/my/privacy/close', patient, limits.login, async (req, res) => {
-    // Demo guests never had a password to type.
-    const typed = demo && req.user.email.endsWith('@demo.invalid') ? null : z.object({ password: secret }).parse(req.body).password
-    if (demo && typed !== null) throw new HttpError(403, 'This is switched off in the public demo.')
+    // Someone who logs in through Clerk never had a password here to type.
+    const typed = req.user.clerk ? null : z.object({ password: secret }).parse(req.body).password
     const { queueIds } = await privacy.closeAccount(req.user, typed)
     disconnectUser(req.user.id)
     await broadcast({ queueIds })

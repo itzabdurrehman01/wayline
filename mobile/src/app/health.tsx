@@ -49,7 +49,7 @@ export default function HealthRecord() {
     <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1 }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 26, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
         <PersonSwitcher />
-        {demo && <Body style={{ backgroundColor: C.amber, padding: 14, borderRadius: 10 }}>{t('This is a public demo, where any visitor can play the doctor. Please add only invented details.')}</Body>}
+        {demo && <Body style={{ backgroundColor: C.amber, padding: 14, borderRadius: 10 }}>{t('This is a sample hospital. Please add only invented details.')}</Body>}
         <ErrorText>{error}</ErrorText>
         {!health && !error && <ActivityIndicator color={C.ink} />}
         {health && p && <>

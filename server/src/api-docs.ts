@@ -3,6 +3,7 @@ import type { Express } from 'express'
 import { z } from 'zod'
 import * as admin from './admin.ts'
 import { ROLES_OF } from './auth.ts'
+import * as between from './between.ts'
 import * as family from './family.ts'
 import { noticeBody } from './notices.ts'
 import * as records from './records.ts'
@@ -24,6 +25,7 @@ export const GROUPS: [prefix: string, name: string, about: string][] = [
 ]
 export const BODIES: Record<string, z.ZodType> = {
   'post /api/care/files/:id/vitals': records.vitalsBody, 'post /api/care/files/:id/notes': records.noteBody, 'put /api/care/files/:id/details': records.detailsBody, 'put /api/my/health/details': records.detailsBody, 'post /api/my/health/notes': records.noteBody,
+  'post /api/my/doses': between.tickBody, 'post /api/my/readings': between.homeBody, 'post /api/my/shares': between.shareBody,
   'put /api/care/tickets/:id/consultation': records.consultationBody, 'post /api/care/tickets/:id/prescriptions': records.prescriptionBody,
   'post /api/care/tickets/:id/scans': scans.scanBody, 'post /api/care/stays/:id/scans': scans.scanBody, 'post /api/care/scans/:id/report': scans.reportBody, 'post /api/care/files/:id/referrals': referrals.referralBody, 'post /api/referral/:code/reply': referrals.replyBody,
   'post /api/care/stays/:id/medicines': wards.medicineBody, 'post /api/care/stays/:id/tasks': wards.taskBody, 'post /api/care/stays/:id/notes': wards.stayNoteBody, 'post /api/care/stays/:id/leave': wards.leaveBody, 'post /api/care/ward-supplies/:id': wards.supplyBody,

@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from 'node:http'
 import { Server } from 'socket.io'
 import { queuesDue, takeReminders } from './appointments.ts'
+import { takeDoseReminders } from './between.ts'
 import { userFromToken } from './auth.ts'
 import { alertBrowsers } from './browser-alerts.ts'
 import { settleOpen } from './checkout.ts'
@@ -121,6 +122,7 @@ export function startClock() {
       const due = await queuesDue(seconds)
       if (due.length) await broadcast({ queueIds: due })
       for (const bookingId of await takeReminders()) background(tellBooking(bookingId, 'reminder'))
+      for (const { owner, ...facts } of await takeDoseReminders()) background(tellUser(owner, 'doses', facts))
       // Families hear about vaccinations in the daytime, not at two in the morning.
       if (!config.demo && Date.now() - looked > 60 * 60_000 && await daytime()) {
         looked = Date.now()

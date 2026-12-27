@@ -3,7 +3,7 @@
 export type Language = 'en' | 'ur'
 export type Facts = {
   person?: string | null; token?: string; queue?: string; room?: string | null; minutes?: number
-  day?: string; time?: string; link?: string; app?: boolean; code?: string; video?: boolean
+  day?: string; time?: string; link?: string; app?: boolean; code?: string; video?: boolean; slot?: 'morning' | 'afternoon' | 'evening' | 'night'; shownTo?: string
 }
 type Words = (f: Facts) => [title: string, body: string]
 
@@ -17,7 +17,21 @@ export function dayText(day: string, language: Language) {
   return `${DAYS[language][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[language][m - 1]}`
 }
 
+const SLOT = { morning: 'صبح', afternoon: 'دوپہر', evening: 'شام', night: 'رات' }
 const MESSAGES = {
+  // A locked screen shows these to anyone nearby, so they never name the medicine.
+  doses: {
+    en: (f) => [f.person ? `Time for ${f.person}’s medicines` : 'Time for your medicines', `Open your ${f.slot} list and tick what was taken.`],
+    ur: (f) => [f.person ? `${f.person} کی دوا کا وقت` : 'آپ کی دوا کا وقت', `${SLOT[f.slot!]} کی فہرست کھولیں اور جو دوا لی ہے اس پر نشان لگائیں۔`],
+  },
+  earlier: {
+    en: (f) => [f.person ? `An earlier time for ${f.person}` : 'An earlier time is free', `${f.queue}, ${dayText(f.day!, 'en')} at ${f.time}. The first person to take it gets it.`],
+    ur: (f) => [f.person ? `${f.person} کے لیے پہلے کا وقت` : 'پہلے کا وقت خالی ہوا ہے', `${f.queue}، ${dayText(f.day!, 'ur')}، وقت ${f.time}۔ جو پہلے لے گا، وقت اسی کا ہوگا۔`],
+  },
+  recordOpened: {
+    en: (f) => ['Your shared record was opened', `The link you made for ${f.shownTo} was used. If that’s a surprise, stop the link.`],
+    ur: (f) => ['آپ کا شیئر کیا ہوا ریکارڈ کھولا گیا', `${f.shownTo} کے لیے بنایا گیا لنک استعمال ہوا ہے۔ اگر آپ کو اس کی توقع نہ تھی تو لنک بند کر دیں۔`],
+  },
   joined: {
     en: (f) => ['You’re in line', `Token ${f.token}, ${f.queue}. Follow your place: ${f.link}`],
     ur: (f) => ['آپ قطار میں ہیں', `ٹوکن ${f.token}، ${f.queue}۔ اپنی باری یہاں دیکھیں: ${f.link}`],

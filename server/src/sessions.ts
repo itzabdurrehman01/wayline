@@ -67,12 +67,10 @@ export async function end(req: Request, res: Response) {
   if (req.session) await pool.query('UPDATE sessions SET ended_at = now() WHERE id = $1 AND ended_at IS NULL', [req.session])
   res.clearCookie(cookieName(kind(req.user.role)), { path: '/api/auth' })
 }
-/** Everyone shares the demo's staff accounts, so there each visitor sees only their own device. */
 export const mySessions = async (req: Request) => (await pool.query(
-  `SELECT id, device, started_at AS "startedAt", used_at AS "usedAt", id = $2 AS here FROM sessions WHERE user_id = $1 AND ended_at IS NULL AND expires_at > now() AND version = (SELECT token_version FROM users WHERE id = $1) AND ($3 OR id = $2) ORDER BY id = $2 DESC, used_at DESC LIMIT 30`,
-  [req.user.id, req.session ?? null, !config.demo])).rows
+  `SELECT id, device, started_at AS "startedAt", used_at AS "usedAt", id = $2 AS here FROM sessions WHERE user_id = $1 AND ended_at IS NULL AND expires_at > now() AND version = (SELECT token_version FROM users WHERE id = $1) ORDER BY id = $2 DESC, used_at DESC LIMIT 30`,
+  [req.user.id, req.session ?? null])).rows
 export async function endOther(req: Request, sessionId: number) {
-  if (config.demo) throw new HttpError(403, 'This is switched off in the public demo.')
   const { rowCount } = await pool.query('UPDATE sessions SET ended_at = now() WHERE id = $1 AND user_id = $2 AND ended_at IS NULL', [sessionId, req.user.id])
   if (!rowCount) throw new HttpError(404, 'That device is already logged out.')
 }

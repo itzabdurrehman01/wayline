@@ -9,6 +9,11 @@
 - **Patients** join from anywhere, see their place and expected wait, check in by QR code, are told when to go in, follow each next stop, share their progress with family, and rate the visit.
 - **The patient website** does the same on a wide screen, and adds charts of results and readings, a printable visit summary, a hospital card with a QR code, and a price list. Its home page starts with who the patient needs to see beside the waits right now, then what needs doing next, the family, and the latest health numbers against the usual range. An overview puts findings, tests and medicines on one line through time.
 - **Between visits,** patients ask for a medicine again, and their doctor approves it or says why not. They can also write to the hospital, and reception answers.
+- **Medicines today** lists each dose to tick off, shows the last week, and can remind the patient. Prescriptions with unclear times are shown as written, never guessed.
+- **Readings from home:** blood pressure, sugar and weight, with charts. Doctors and nurses see them in the file, marked as unchecked, and a dangerous number brings advice at once.
+- **An earlier appointment:** patients who ask are told when a time frees up, and the first to take it gets it.
+- **Showing the record elsewhere:** a private link or QR code that lasts an hour, a day or a week. The patient can stop it and see when it was opened.
+- **"Which doctor do I need?"** asks about danger signs first, then points to the right clinic. It's a guide, not a diagnosis.
 - **A page of work for every job:** today's bookings and patient questions (reception), one round across all wards (nurses), results to read and medicines asked for (doctors), a live emergency board, tests to do, medicines to prepare, a cashier's own books and insurer claims, and the history of each machine (support).
 - **Everyone who works there** can see who is on duty now and who comes next.
 - **Appointments** share the line with walk-ins. Patients book, move or cancel a time, say they're running late, and get a reminder an hour before.

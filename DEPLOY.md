@@ -1,6 +1,6 @@
 # Put Wayline online
 
-You get one link for your CV. `https://<your-name>.up.railway.app` opens the staff website, and `/app` on the same address opens the patient app. Both run as a public demo: visitors pick a role and need no password.
+You get one link for your CV. `https://<your-name>.up.railway.app` opens the staff website, and `/app` on the same address opens the patient app. Both show a sample hospital with invented, simulated staff. Nobody can log in as them. Patients make their own accounts, and you are the administrator.
 
 This uses two free services: **Neon** for the database and **Railway** for the app.
 
@@ -27,11 +27,12 @@ Treat that string like a password. Never put it in Git.
 3. Open the service's **Variables** and add:
    - `DATABASE_URL`: the string from Neon
    - `HOSPITAL_TZ`: your time zone, such as `Asia/Karachi` or `Europe/London`. Tokens restart at midnight there.
+   - `ADMIN_EMAIL` = your own email address. If the hospital has no administrator, this address becomes it. Log in at `/portal/admin` through Clerk with the same address
    - If they aren't listed already: `DEMO_MODE` = `true`, and `JWT_SECRET` = a long random string
 4. In **Settings**, choose the region closest to your database, and turn on **Wait for CI** so only tested code goes live.
 5. Press **Deploy**. If the service has no public address, create one under **Settings > Networking**.
 
-The first start creates the tables and the demo hospital.
+The first start creates the tables and the sample hospital.
 
 **Render** also works: choose **New > Blueprint** and pick your repository. It may ask for a card, even for the free plan.
 
@@ -53,8 +54,8 @@ From now on, every push to `main` goes live. With **Wait for CI** on, that happe
 
 Not with the free setup, and not before a privacy and security review for your country. At a minimum:
 
-- Start with a new, empty database, and set `DEMO_MODE` to `false`. Demo accounts have a published password.
-- Create the first administrator with `npm run create-admin -- "Full Name" name@example.com` in `server/`, with `DATABASE_URL` and `JWT_SECRET` set.
+- Start with a new, empty database, and set `DEMO_MODE` to `false`. With `true`, the staff are simulated and nothing is really sent.
+- Set `ADMIN_EMAIL`, or create the first administrator with `npm run create-admin -- "Full Name" name@example.com` in `server/`, with `DATABASE_URL` and `JWT_SECRET` set.
 - Set `SMTP_URL` and `MAIL_FROM`, or password resets and appointment emails with calendar files won't arrive.
 - To offer text messages, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM`, plus `PHONE_COUNTRY` (92 for Pakistan) so local numbers work. Twilio charges for each text, and Urdu texts cost more because fewer letters fit in one. On hosts other than Railway, set `PUBLIC_URL` so links in texts work. Texts are never sent while `DEMO_MODE` is on.
 - For online payment, video relays, phone alerts and Clerk's production keys, follow [docs/SERVICES.md](docs/SERVICES.md).

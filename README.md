@@ -6,9 +6,9 @@ In a crowded public hospital, patients can wait for hours without knowing when t
 
 It's a full-stack project: a **React Native** patient app, a **React** website with its own portal for patients and ten for staff, and a **Node.js, Express and PostgreSQL** server that keeps every screen up to date with **Socket.IO**.
 
-### [Open the live demo](https://wayline-production-562670aa.up.railway.app)
+### [Open the live site](https://wayline-production-562670aa.up.railway.app)
 
-No password is needed, and everyone in it is invented.
+It shows a sample hospital. Its staff and patients are invented and simulated, and nobody can log in as them.
 
 One visit in 30 seconds. The patient's phone is on the left and the staff desk is on the right:
 
@@ -16,9 +16,9 @@ One visit in 30 seconds. The patient's phone is on the left and the staff desk i
 
 ## Try it in two minutes
 
-1. Open the [tour](https://wayline-production-562670aa.up.railway.app/tour). It puts the patient's phone beside the staff desk and walks you through one visit, updating live.
-2. Choose any of the [eleven portals](https://wayline-production-562670aa.up.railway.app/portals) and press **Enter the demo**. Patients can join a queue and see it move, Emergency has a live board, and Administration has the reports and forecast.
-3. Or press **Continue with Google** in the patient portal to try a real login.
+1. Open the [home page](https://wayline-production-562670aa.up.railway.app) to watch the hospital live: tokens being called, and people moving between departments.
+2. Make a [patient account](https://wayline-production-562670aa.up.railway.app/portal/patient) with Google or an email address. Join a queue, book a doctor, write down a reading, or share your record. Please use invented health details.
+3. Staff portals need an account that an administrator has made. The pictures below show them.
 
 ## What it looks like
 
@@ -38,7 +38,7 @@ One visit in 30 seconds. The patient's phone is on the left and the staff desk i
 
 ## What it does
 
-- **For patients:** tokens, appointments, video visits, live waits, family members, results with charts, bills, asking for a medicine again and questions to the hospital. It works on the website and in the phone app, in English and Urdu.
+- **For patients:** tokens, appointments, video visits, live waits, family members, results with charts, bills, asking for a medicine again and questions to the hospital, on the website and in the phone app, in English and Urdu. On the website they also get today’s doses to tick off, readings from home that the doctor sees, a word when an earlier appointment frees up, a private link to show their record elsewhere, and help choosing a doctor.
 - **For people without the app:** a kiosk, printed tokens, private tracking links and waiting-room screens with spoken calls, and a page for asking for an ambulance.
 - **For clinicians:** patient files, prescriptions with an allergy check, lab orders, X-rays and scans, letters to other hospitals, vaccinations, pregnancy care, emergency triage, wards, theatres, a blood bank and bedside monitors.
 - **For every job:** a page of what to do next, such as a nurse's round across all wards, a doctor's unread results, or today's bookings at reception.
@@ -55,7 +55,7 @@ flowchart LR
   api["Server<br/>Node.js, Express, Socket.IO"]
   db[("PostgreSQL")]
   clerk["Clerk<br/>Google and email login"]
-  mon["Bedside monitors<br/>simulated in the demo"]
+  mon["Bedside monitors<br/>simulated on the live site"]
 
   app -->|"REST"| api
   web -->|"REST"| api
@@ -96,9 +96,9 @@ Live messages carry no patient details. They only say that something changed, an
 
 ## Tests
 
-There are 156 server tests, run against a real PostgreSQL database. They include races, such as 30 people joining at once, two desks taking the same payment, and two patients wanting the last bed. Others check what each role can open, and that names never reach public pages.
+There are 165 server tests, run against a real PostgreSQL database. They include races, such as 30 people joining at once, two desks taking the same payment, and two patients wanting the last bed. Others check what each role can open, and that names never reach public pages.
 
-Another 44 tests drive the finished site in Chrome. They open every page of every portal on a computer and a phone, check the accessibility rules in light and dark, and play out visits between two people, including a video call between two browsers, a supplier answering an order and an ambulance being sent.
+Another 45 tests drive the finished site in Chrome. They open every page of every portal on a computer and a phone, check the accessibility rules in light and dark, and play out visits between two people, including a video call between two browsers, a supplier answering an order and an ambulance being sent.
 
 On every push, GitHub runs the tests, checks the types, bundles the Android app, then builds and starts the whole system in a container.
 
@@ -118,31 +118,31 @@ You need Node.js 24 or later. PostgreSQL is included for development and runs on
 
     npm run setup     # once
     npm run db        # terminal 1, keep open
-    npm run seed      # once, adds a demo hospital
+    npm run seed      # once, adds a sample hospital
     npm run api       # terminal 2
     npm run web       # terminal 3, then open http://localhost:5173
     npm run mobile    # terminal 4, then press w for a browser or scan the code with Expo Go
 
 With the database running, `npm test` runs the tests. A phone must be on the same Wi-Fi as the computer, and Windows Firewall must allow Node.js.
 
-Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT_SECRET`, and don't use the demo data outside your own computer.
+The sample hospital has no logins. To make yourself its administrator, run `npm run create-admin -- "Full Name" name@example.com` in `server/`, which prints a first password.
 
 To put it online, follow [DEPLOY.md](DEPLOY.md). The whole system builds into one container. [PLAN.md](PLAN.md) shows the seven phases it was built in.
 
 ## Not built yet
 
-Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands. The Urdu is a draft. A fluent speaker still has to check it, and a medical translator must check the clinical pages. Outside the demo those stay in English until the hospital turns them on.
+Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands. The Urdu is a draft. A fluent speaker still has to check it, and a medical translator must check the clinical pages. Outside the sample hospital those stay in English until the hospital turns them on.
 
 <details>
 <summary>What's missing</summary>
 
 - Real online payment, text messages, email to suppliers and alerts in the phone app. The code is ready, but each needs an account. [How to turn them on](docs/SERVICES.md)
 - Payment has been tested against a stand-in, not with a real Safepay account
-- A running video relay for networks that block direct calls. It's in `compose.yaml` and works, but the demo's host can't run one
+- A running video relay for networks that block direct calls. It's in `compose.yaml` and works, but the live site's host can't run one
 - A check of the app on real phones
-- Backups on the public demo, which holds only invented people
+- Backups on the live site
 - The vaccination schedule was compared with public pages about Pakistan's programme. A health worker must check it before real use
-- A lab's own reference ranges. The ones included are typical adult values, shown for the demo
+- A lab's own reference ranges. The ones included are typical adult values, shown for the sample hospital
 
 </details>
 

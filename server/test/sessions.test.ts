@@ -84,17 +84,6 @@ test('a new password ends every session, and logins from before sessions still w
   assert.equal(await me(setup.signToken(u, u.token_version)), 200)
 })
 
-test('demo visitors see only their own device on a shared account', async () => {
-  await login('doctor')
-  const mine = await login('doctor')
-  config.demo = true
-  try {
-    const { body: list } = await send('/api/auth/sessions', { token: mine.body.token, method: 'GET' })
-    assert.deepEqual(list.map((s: any) => s.here), [true])
-    assert.equal((await send(`/api/auth/sessions/${list[0].id}`, { token: mine.body.token, method: 'DELETE' })).status, 403)
-  } finally { config.demo = false }
-})
-
 test('the API describes every route, who may use it and what it takes', async () => {
   const { status, body: spec } = await call(null, 'GET', '/api/openapi.json')
   assert.equal(status, 200); assert.equal(spec.openapi, '3.1.0')

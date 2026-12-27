@@ -6,6 +6,8 @@ import { AsWritten, Ask, Choice, clock, dayOf, directions, Empty, For, Loading, 
 import { ltr, useMine, useSession, useWork, type Health, type HealthNote, type Repeat, type Visit } from './session.tsx'
 import { PregnancyPage, Vaccinations } from './Family.tsx'
 import { MyLetters, MyScans } from './Scans.tsx'
+import { DosesToday } from './Doses.tsx'
+import { HomeReadings } from './HomeReadings.tsx'
 import { Overview } from './Overview.tsx'
 import { Trend, type Point } from './Trend.tsx'
 
@@ -15,7 +17,7 @@ export function RecordPage() {
   const { data: health, setData, error, load } = useMine<Health>('/my/health')
   const p = health?.patient
   return (
-    <Page title={t('Health record')} about={<><For />{p && t('Hospital number {n}. Reception can find your file with it.', { n: p.number })}</>} actions={<Link className="button" to="/my/card">{t('Your hospital card')}</Link>}
+    <Page title={t('Health record')} about={<><For />{p && t('Hospital number {n}. Reception can find your file with it.', { n: p.number })}</>} actions={<><Link className="button" to="/my/share">{t('Show it to a doctor')}</Link><Link className="button" to="/my/card">{t('Your hospital card')}</Link></>}
       band={<nav className="my-tabs" aria-label={t('Health record')}>{TABS.filter(([to]) => to === part || (to === 'vaccines' ? !p || p.age === null || p.age < 6 : to === 'pregnancy' ? p?.sex === 'female' && (p.age ?? 20) > 12 : true)).map(([to, name]) => <NavLink key={to} to={`/my/record/${to}`}>{t(name)}</NavLink>)}</nav>}>
       <Wrong>{error}</Wrong>{!health && !error && <Loading />}
       {health && (part === 'overview' ? <Overview health={health} /> : part === 'medicines' ? <Medicines health={health} /> : part === 'readings' ? <Readings health={health} /> : part === 'scans' ? <MyScans /> : part === 'letters' ? <MyLetters /> : part === 'vaccines' ? <Vaccinations born={health.patient.born} isChild={(health.patient.age ?? 0) < 6} /> : part === 'pregnancy' ? <PregnancyPage /> : part === 'visits' ? <Visits health={health} /> : part === 'about' ? <About health={health} show={(h) => { setData(h); void load() }} /> : <Results health={health} />)}
@@ -54,6 +56,7 @@ function Medicines({ health }: { health: Health }) {
   const old = new Date(); old.setFullYear(old.getFullYear() - 1)
   return <>
     <Wrong>{error || work.error}</Wrong>
+    <DosesToday />
     {!!repeats?.length && <Panel title={t('Medicines you’ve asked for')}><ul className="my-list">{repeats.map((r) => <li key={r.id} className={r.status}>
       <div><strong dir="ltr">{r.medicine}</strong><span>{t(SAYS[r.status])}{r.decidedBy && `${comma()}${r.decidedBy}`}{r.decidedAt && `${comma()}${dayName(dayOf(r.decidedAt))}`}</span>{r.status === 'asked' && <span className="muted">{t('Asked {day}. {name} decides.', { day: dayName(dayOf(r.at)), name: r.queue })}</span>}{r.reply && <q dir="auto">{r.reply}</q>}
         {r.status === 'approved' && visit?.active && <span className="muted">{t('Finish today’s visit first, then take a pharmacy token.')}</span>}</div>
@@ -78,9 +81,9 @@ function Readings({ health }: { health: Health }) {
   const one = (key: 'weight' | 'pulse' | 'oxygen' | 'temperature'): Point[] => v.flatMap((r) => r[key] === null ? [] : [{ day: r.day, value: r[key]! }])
   const charts = [{ name: 'Blood pressure', unit: 'mmHg', points: v.flatMap((r): Point[] => r.systolic && r.diastolic ? [{ day: r.day, value: r.systolic, low: r.diastolic }] : []) },
     { name: 'Weight', unit: 'kg', points: one('weight') }, { name: 'Pulse', unit: 'per min', points: one('pulse') }, { name: 'Oxygen', unit: '%', points: one('oxygen'), scale: [90, 100] as [number, number] }, { name: 'Temperature', unit: '°C', points: one('temperature'), scale: [35, 40] as [number, number] }].filter((c) => c.points.length)
-  if (!charts.length) return <Empty title={t('No readings yet.')}><p>{t('When a nurse measures your blood pressure or weight, it appears here.')}</p></Empty>
-  return <div className="my-cards">{charts.map((c) => { const last = c.points.at(-1)!
-    return <Panel key={c.name} title={t(c.name)} more={<span className="muted">{year(last.day)}</span>}><p className="my-big" dir="ltr">{last.value}{last.low !== undefined && `/${last.low}`} <small>{c.unit}</small></p><Trend name={c.name} unit={c.unit} points={c.points} scale={c.scale} /></Panel> })}</div>
+  return <><HomeReadings /><section className="my-part"><h2>{t('Measured at the hospital')}</h2>{!charts.length && <Empty title={t('No readings yet.')}><p>{t('When a nurse measures your blood pressure or weight, it appears here.')}</p></Empty>}
+  <div className="my-cards">{charts.map((c) => { const last = c.points.at(-1)!
+    return <Panel key={c.name} title={t(c.name)} more={<span className="muted">{year(last.day)}</span>}><p className="my-big" dir="ltr">{last.value}{last.low !== undefined && `/${last.low}`} <small>{c.unit}</small></p><Trend name={c.name} unit={c.unit} points={c.points} scale={c.scale} /></Panel> })}</div></section></>
 }
 
 type Past = { id: number; day: string; person: string | null; steps: { department: string; queue: string; color: string; status: string; advice: string | null }[] }
@@ -128,7 +131,7 @@ function About({ health, show }: { health: Health; show: (h: Health) => void }) 
   const { busy, error, run, setError } = useWork()
   const change = (path: string, body?: object, method?: string) => run(async () => show(await call<Health>(`/my/health${path}`, body && { ...body, memberId: member }, method)))
   return <>
-    {demo && <p className="my-note">{t('This is a public demo, where any visitor can play the doctor. Please add only invented details.')}</p>}
+    {demo && <p className="my-note">{t('This is a sample hospital. Please add only invented details.')}</p>}
     <div className="my-cards">
       <Panel title={t('Your details')} more={<button onClick={() => setEditing(true)}>{t('Change')}</button>}><dl className="my-facts"><div><dt>{t('Name')}</dt><dd>{p.name}</dd></div><div><dt>{t('Date of birth')}</dt><dd>{p.born ? year(p.born) : t('Not added yet')}</dd></div><div><dt>{t('Sex')}</dt><dd>{p.sex ? t(p.sex[0].toUpperCase() + p.sex.slice(1)) : t('Not added yet')}</dd></div><div><dt>{t('Blood group')}</dt><dd dir="ltr">{p.bloodGroup ?? t('Not known')}</dd></div></dl></Panel>
       {(Object.keys(KINDS) as HealthNote['kind'][]).map((k) => { const list = health.notes.filter((n) => n.kind === k)

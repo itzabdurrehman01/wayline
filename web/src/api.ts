@@ -36,6 +36,7 @@ export type Display = {
 
 export type Note = { id: number; kind: 'allergy' | 'condition' | 'medicine'; name: string; detail: string; by: string | null }
 export type Vitals = { id: number; at: string; day: string; temperature: number | null; systolic: number | null; diastolic: number | null; pulse: number | null; oxygen: number | null; weight: number | null; by: string | null }
+export type HomeReading = { id: number; at: string; day: string; systolic: number | null; diastolic: number | null; pulse: number | null; sugar: number | null; fasting: boolean | null; weight: number | null }
 export type Consultation = { id: number; visitId: number; day: string; complaint: string; notes: string; diagnosis: string; advice: string | null; queue: string; department: string }
 export type Prescription = {
   id: number; visitId: number; ticketId: number; day: string; today: boolean; medicine: string; dose: string; howOften: string; days: number | null; note: string
@@ -49,7 +50,7 @@ export type PatientFile = {
   patient: { id: number; number: string; name: string; born: string | null; age: number | null; sex: string | null; bloodGroup: string | null }
   stayId: number | null; triage: { level: number; reason: string; at: string; by: string } | null
   can: (Kind | 'nurse')[]; ticketId: number | null; notes: Note[]
-  vitals: Vitals[] | null; consultations: Consultation[] | null; prescriptions: Prescription[] | null; orders: Order[] | null
+  vitals: Vitals[] | null; home: HomeReading[] | null; consultations: Consultation[] | null; prescriptions: Prescription[] | null; orders: Order[] | null
 }
 export type TestInfo = { key: string; name: string; lines: { name: string; unit?: string; low?: number; high?: number; options?: string[] }[] }
 export type Identity = { id: number; number: string; name: string; phone: string | null; born: string | null; sex: string | null; hasApp: boolean; lastVisit?: string | null }

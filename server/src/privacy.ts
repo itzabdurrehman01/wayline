@@ -51,6 +51,9 @@ export async function everything(user: User) {
     pregnancies: await rows(`SELECT f.name, p.due_on AS "dueOn", p.status, (SELECT count(*) FROM pregnancy_visits c WHERE c.pregnancy_id = p.id) AS visits FROM pregnancies p JOIN patient_files f ON f.id = p.file_id WHERE f.owner_id = $1 ORDER BY p.id DESC`),
     scans: await rows(`SELECT v.patient_name AS name, o.scan, o.done_at AS at, o.findings, o.conclusion FROM scan_orders o JOIN visits v ON v.id = o.visit_id JOIN patient_files f ON f.id = v.file_id WHERE f.owner_id = $1 AND o.status = 'done' ORDER BY o.id DESC`),
     letters: await rows(`SELECT f.name, r.at, r.hospital, r.department, r.reason, r.reply FROM referrals r JOIN patient_files f ON f.id = r.file_id WHERE f.owner_id = $1 ORDER BY r.id DESC`),
+    homeReadings: await rows(`SELECT f.name, h.at, h.systolic, h.diastolic, h.pulse, h.sugar, h.fasting, h.weight::float AS weight FROM home_readings h JOIN patient_files f ON f.id = h.file_id WHERE f.owner_id = $1 AND h.removed_at IS NULL ORDER BY h.at DESC`),
+    dosesTaken: await rows(`SELECT f.name, p.medicine, t.day, t.slot FROM dose_ticks t JOIN prescriptions p ON p.id = t.prescription_id JOIN visits v ON v.id = p.visit_id JOIN patient_files f ON f.id = v.file_id WHERE f.owner_id = $1 ORDER BY t.day DESC, t.at DESC`),
+    sharedLinks: await rows(`SELECT f.name, s.shown_to AS "shownTo", s.at, s.open_until AS "openUntil", s.opens FROM shared_records s JOIN patient_files f ON f.id = s.file_id WHERE f.owner_id = $1 ORDER BY s.id DESC`),
     openedBy: await rows(`SELECT f.name AS file, u.name AS by, w.at FROM file_views w JOIN users u ON u.id = w.user_id JOIN patient_files f ON f.id = w.file_id WHERE f.owner_id = $1
       UNION ALL SELECT f.name, c.name, r.at FROM connection_reads r JOIN connections c ON c.id = r.connection_id JOIN patient_files f ON f.id = r.file_id WHERE f.owner_id = $1 ORDER BY at DESC`),
     records: await Promise.all(files.map(async (f) => ({ name: f.name, number: f.number, fhir: bundle(await recordOf(f.id), 'collection') }))),
@@ -78,6 +81,8 @@ export function copyPage(d: Awaited<ReturnType<typeof everything>>, token: strin
   table('Your questions', d.questions.map((q) => [day(q.at), q.text, q.answer ?? 'Not answered yet']))}${table('Medicines asked for again', d.repeatMedicines.map((r) => [day(r.at), r.medicine, r.status, r.reply]))}${
   table('Scans', d.scans.map((o) => [day(o.at), o.name, SCANS[o.scan]?.name ?? o.scan, o.conclusion]))}${table('Letters to other hospitals', d.letters.map((l) => [day(l.at), l.name, l.hospital, l.reason]))}${
   table('Vaccinations', d.vaccinations.map((v) => [day(v.day), v.name, DOSES[v.dose]?.name ?? v.dose, v.place]))}${table('Pregnancies', d.pregnancies.map((p) => [p.name, `Due ${day(p.dueOn)}`, `${p.visits} visits`]))}${
+  table('Readings from home', d.homeReadings.map((r) => [day(r.at), r.name, [r.systolic && `${r.systolic}/${r.diastolic} mmHg`, r.pulse && `pulse ${r.pulse}`, r.sugar && `sugar ${r.sugar} mg/dL`, r.weight && `${r.weight} kg`].filter(Boolean).join(', ')]))}${
+  table('Doses you ticked', d.dosesTaken.map((t) => [day(t.day), t.name, t.medicine, t.slot]))}${table('Links to your record', d.sharedLinks.map((s) => [day(s.at), s.name, s.shownTo, `Opened ${s.opens} times`]))}${
   table('Who opened your files', d.openedBy.map((o) => [day(o.at), o.by, o.file]))}</section>${d.records.map(person).join('')}</html>`
 }
 
@@ -99,7 +104,8 @@ export async function closeAccount(user: User, typed: string | null): Promise<{ 
     if (here) throw new HttpError(409, 'Someone on this account is in a queue or on a ward. Close it after the visit.')
     const { rows: freed } = await db.query(`UPDATE appointments SET status = 'cancelled' WHERE patient_id = $1 AND status = 'booked' AND day >= current_date RETURNING queue_id`, [user.id])
     await db.query('DELETE FROM sessions WHERE user_id = $1', [user.id])
-    await db.query('UPDATE patient_files SET owner_id = NULL, member_id = NULL, sharing = false WHERE owner_id = $1', [user.id])
+    await db.query('UPDATE patient_files SET owner_id = NULL, member_id = NULL, sharing = false, dose_alerts = false WHERE owner_id = $1', [user.id])
+    await db.query('UPDATE shared_records SET stopped_at = coalesce(stopped_at, now()) WHERE by_id = $1', [user.id])
     await db.query(`UPDATE members SET name = 'Removed', archived_at = coalesce(archived_at, now()) WHERE owner_id = $1`, [user.id])
     await db.query(`UPDATE repeat_requests SET status = 'cancelled' WHERE user_id = $1 AND status IN ('asked', 'approved')`, [user.id])
     for (const table of ['questions', 'push_tokens', 'browser_alerts', 'password_resets', 'phone_checks', 'consents', 'recovery_codes', 'code_tries']) await db.query(`DELETE FROM ${table} WHERE user_id = $1`, [user.id])
@@ -138,6 +144,7 @@ export const eraseOld = () => tx(async (db) => {
     `UPDATE ward_doses SET note = CASE WHEN given THEN '' ELSE 'Erased' END WHERE medicine_id IN (SELECT id FROM ward_medicines WHERE stay_id IN (${stays}))`,
     `UPDATE repeat_requests SET note = '', reply = CASE WHEN status = 'refused' THEN 'Erased' ELSE '' END WHERE prescription_id IN (SELECT id FROM prescriptions WHERE visit_id IN (${visits}))`,
     `DELETE FROM scan_images WHERE order_id IN (SELECT id FROM scan_orders WHERE visit_id IN (${visits}))`, `UPDATE scan_orders SET question = '', risk_reason = NULL, findings = '', conclusion = '', before = '[]' WHERE visit_id IN (${visits})`,
+    'DELETE FROM home_readings WHERE file_id = ANY($1)', 'DELETE FROM shared_records WHERE file_id = ANY($1)', 'DELETE FROM dose_reminders WHERE file_id = ANY($1)', `DELETE FROM dose_ticks WHERE prescription_id IN (SELECT id FROM prescriptions WHERE visit_id IN (${visits}))`,
     'DELETE FROM referrals WHERE file_id = ANY($1)', `UPDATE ward_supplies SET note = '' WHERE medicine_id IN (SELECT id FROM ward_medicines WHERE stay_id IN (${stays}))`,
     'DELETE FROM vaccinations WHERE file_id = ANY($1)', 'DELETE FROM vaccine_reminders WHERE file_id = ANY($1)', 'UPDATE births SET note = \'\', baby_file_id = NULL WHERE baby_file_id = ANY($1)',
     `DELETE FROM pregnancy_visits WHERE pregnancy_id IN (SELECT id FROM pregnancies WHERE file_id = ANY($1))`, `UPDATE pregnancies SET watch = '', end_note = '' WHERE file_id = ANY($1)`,

@@ -9,7 +9,7 @@ import { canOf, type Permission } from './permissions.ts'
 import { PORTAL, type Portal } from './portals.ts'
 
 export type Role = 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support' | 'admin'
-export type User = { id: number; name: string; email: string; phone: string | null; role: Role; portal: Portal; can: Permission[]; mustSetUp: boolean }
+export type User = { id: number; name: string; email: string; phone: string | null; role: Role; portal: Portal; can: Permission[]; mustSetUp: boolean; clerk?: boolean }
 
 declare global {
   namespace Express { interface Request { user: User; session?: number } }
@@ -24,6 +24,7 @@ export async function hashPassword(password: string) {
 
 export async function checkPassword(password: string, stored: string) {
   const [salt, hash] = stored.split(':')
+  if (!hash) return false // an account nobody can log in to
   return timingSafeEqual(await derive(password, Buffer.from(salt, 'hex'), 64), Buffer.from(hash, 'hex'))
 }
 
@@ -34,13 +35,13 @@ export const signToken = (user: Pick<User, 'id' | 'role'>, version: number, sess
 /** `version` is left out only right after someone has proved who they are. */
 export async function userById(userId: number, version?: number, session?: number): Promise<User | null> {
   const { rows: [u] } = await pool.query(
-    `SELECT u.id, u.name, u.email, u.phone, u.role, ${PORTAL} AS portal, h.two_step AND u.role <> 'patient' AND u.totp_on_at IS NULL AS "mustSetUp",
+    `SELECT u.id, u.name, u.email, u.phone, u.role, ${PORTAL} AS portal, h.two_step AND u.role <> 'patient' AND u.totp_on_at IS NULL AS "mustSetUp", u.clerk_id IS NOT NULL AS clerk,
             (SELECT json_object_agg(p.permission, p.allowed) FROM permissions p WHERE p.user_id = u.id) AS changes
      FROM users u, hospital h WHERE u.id = $1 AND u.active AND ($2::int IS NULL OR u.token_version = $2)
        AND ($3::int IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = $3 AND s.user_id = u.id AND s.ended_at IS NULL))`, [userId, version ?? null, session ?? null])
   if (!u) return null
   const { changes, ...user } = u
-  return { ...user, mustSetUp: user.mustSetUp && !config.demo, can: canOf(user.role, changes) }
+  return { ...user, can: canOf(user.role, changes) }
 }
 
 // The user is re-read on every request, so role changes, removals and

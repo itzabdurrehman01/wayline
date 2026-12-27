@@ -1,7 +1,7 @@
 // What happens outside the staff pages: asking for an ambulance, a supplier's answer, and the phone app's newer pages.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { as, opened, sideways } from './people.ts'
+import { as, credentials, opened, sideways } from './people.ts'
 
 const rules = async (page: Parameters<typeof opened>[0]) => (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations.map((v) => `${v.id}: ${v.nodes[0].target.join(' ')}`)
 
@@ -22,7 +22,7 @@ test('anyone can ask for an ambulance, follow it, and see it sent', async ({ bro
   const desk = await as(browser, 'reception', baseURL!)
   await desk.page.goto('/ambulances')
   await expect(desk.page.getByText(what).first()).toBeVisible()
-  // In the demo a helper sends the van.
+  // In the sample hospital a helper sends the van.
   await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('We have your request', { timeout: 90_000 })
   expect(desk.broken).toEqual([]); await desk.close(); await context.close()
 })
@@ -51,7 +51,10 @@ test('the phone app shows scans and letters, and books a video visit', async ({ 
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } }), page = await context.newPage(), broken: string[] = []
   page.on('pageerror', (e) => broken.push(e.message))
   await page.goto('/app/')
-  await page.getByRole('button', { name: /demo|without|patient/i }).first().click()
+  const { email, password } = await credentials('patient')
+  await page.getByRole('textbox', { name: 'Email' }).fill(email)
+  await page.locator('input[type=password]').fill(password)
+  await page.getByRole('button', { name: 'Log in', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Book', exact: true }).first()).toBeVisible()
   for (const [path, title] of [['scans', /scans/i], ['letters', /letters/i]] as const) {
     await page.goto(`/app/${path}`)

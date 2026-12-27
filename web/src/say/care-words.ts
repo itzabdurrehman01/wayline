@@ -679,6 +679,9 @@ export const CARE: Record<string, string> = {
   'Breaths a minute {n} for five minutes. The limit is {n2}.': 'پانچ منٹ سے سانس کی رفتار {n}۔ حد {n2} ہے۔',
   'Temperature {n} °C for a minute. The limit is {n2}.': 'ایک منٹ سے درجہ حرارت {n} °C۔ حد {n2} ہے۔',
   'Temperature {n} °C for five minutes. The limit is {n2}.': 'پانچ منٹ سے درجہ حرارت {n} °C۔ حد {n2} ہے۔',
+  // Between visits
+  'Readings from home': 'گھر کی پیمائشیں',
+  'Taken by the patient, not checked by staff.': 'مریض نے خود کی ہیں، عملے نے جانچ نہیں کی۔',
 }
 export const OFFICE: Record<string, string> = {
   // Hospital setup

@@ -62,7 +62,7 @@ export function SiteFoot({ hospital, names, departments, demo }: { hospital: Hos
       <div className="foot-parts">
         <address><Brand />{hospital && <><strong>{hospital.name}</strong>{names[hospital.name] && <strong lang="ur" dir="rtl">{names[hospital.name]}</strong>}
           {hospital.branches.length > 1 ? hospital.branches.map((b) => <span key={b.id}>{b.name}: {b.address}{b.phone && <><br /><a href={`tel:${b.phone.replace(/\s/g, '')}`}>{b.phone}</a></>}</span>) : <span>{hospital.address}<br /><a href={`tel:${hospital.phone.replace(/\s/g, '')}`}>{hospital.phone}</a></span>}</>}</address>
-        <nav aria-label="For patients"><h2>For patients</h2><Link to="/portal/patient">Take a token</Link><Link to="/portal/patient">Book a doctor</Link><Link to="/portal/patient">See your results</Link><a href="/#services">Who you can see today</a>{demo && <Link to="/tour">A visit, step by step</Link>}</nav>
+        <nav aria-label="For patients"><h2>For patients</h2><Link to="/portal/patient">Take a token</Link><Link to="/portal/patient">Book a doctor</Link><Link to="/portal/patient">See your results</Link><a href="/#services">Who you can see today</a>{demo && <a href="/#visit">A visit, step by step</a>}</nav>
         {!!departments?.length && <div><h2>Departments</h2>{departments.filter((d) => d.branchId === here).map((d) => <p key={d.id}>{d.name}<small>{d.location}</small></p>)}</div>}
         <nav aria-label="For staff" className="foot-staff"><h2>For staff</h2>{PORTALS.slice(1).map((p) => <Link key={p.key} to={`/portal/${p.key}`}>{p.name}</Link>)}</nav>
       </div>

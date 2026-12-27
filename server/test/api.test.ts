@@ -483,39 +483,57 @@ test('administrators write the Urdu names, and only in-use names are public', as
   assert.equal((await call('doctor', 'PUT', '/api/admin/names', { show: false })).status, 403)
 })
 
-// ---- Public demo ----
+// ---- The sample hospital ----
 
-test('demo login does not exist outside demo mode', async () => {
-  assert.equal(config.demo, false)
+test('there is no demo login, with or without the sample hospital', async () => {
   assert.deepEqual((await call(null, 'GET', '/api/config')).body, { demo: false, payments: null, texts: false, clerk: null })
-  assert.equal((await call(null, 'POST', '/api/auth/demo', { role: 'admin' })).status, 404)
+  const sample = createServer(createApp(true))
+  await new Promise<void>((r) => sample.listen(0, r))
+  const send = async (path: string, body: object) => (await fetch(`http://localhost:${(sample.address() as AddressInfo).port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status
+  try {
+    for (const role of ['patient', 'admin', 'doctor']) {
+      assert.equal(await send('/api/auth/demo', { role }), 404)
+      assert.equal((await call(null, 'POST', '/api/auth/demo', { role })).status, 404)
+    }
+    assert.equal(await send('/api/auth/login', { email: 'admin@demo.test', password: 'demo-pass-123' }), 401) // the password it once had
+    assert.equal(await send('/api/auth/register', { name: 'New Patient', email: 'new-patient@example.test', phone: '', password: 'long-enough-1' }), 201)
+  } finally { sample.close() }
 })
 
-test('demo visitors get their own patient, waiting patients, and cannot change the hospital', async () => {
-  const demo = createServer(createApp(true))
-  await new Promise<void>((r) => demo.listen(0, r))
-  const send = async (method: string, path: string, body?: object, token = '') => {
-    const res = await fetch(`http://localhost:${(demo.address() as AddressInfo).port}${path}`, {
-      method, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: body && JSON.stringify(body),
-    })
-    return { status: res.status, body: await res.json() as any }
-  }
+test('starting the server closes the invented accounts, and the first administrator is made once', async () => {
+  const { closeSampleAccounts, firstAdmin } = await import('../src/first-admin.ts')
+  const { rows: before } = await pool.query('SELECT id, active, password_hash, token_version, role FROM users')
+  const login = (email: string, password: string) => call(null, 'POST', '/api/auth/login', { email, password })
+  const owner = 'owner@example.test'
   try {
-    const [a, b] = await Promise.all([1, 2].map(() => send('POST', '/api/auth/demo', { role: 'patient' })))
-    assert.notEqual(a.body.user.id, b.body.user.id)
-    for (const g of [a, b]) assert.equal((await send('POST', '/api/my/join', { queueId: queues.A }, g.body.token)).status, 201)
+    assert.equal((await call('admin', 'GET', '/api/auth/me')).status, 200)
+    assert.equal(await firstAdmin(owner), false) // there already is one
+    await call(null, 'POST', '/api/auth/register', { name: 'Not The Owner', email: owner, phone: '', password: 'long-enough-1' })
+    assert.ok(await closeSampleAccounts() >= 13)
+    for (const who of ['admin', 'doctor', 'patient']) {
+      assert.equal((await call(who, 'GET', '/api/auth/me')).status, 401, who) // logins already open end too
+      assert.equal((await login(`${who}@demo.test`, DEMO_PASSWORD)).status, 401, who)
+    }
+    assert.equal(await closeSampleAccounts(), 0)
+    assert.equal(await firstAdmin(owner), true)
+    assert.equal((await login(owner, 'long-enough-1')).status, 401) // whoever typed the address first gets nothing
+    assert.deepEqual((await pool.query(`SELECT email FROM users WHERE role = 'admin' AND active`)).rows, [{ email: owner }])
+    assert.equal(await firstAdmin('second@example.test'), false)
+  } finally {
+    await pool.query('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = $1)', [owner])
+    await pool.query('DELETE FROM users WHERE email = $1', [owner])
+    for (const u of before) await pool.query('UPDATE users SET active = $2, password_hash = $3, token_version = $4 WHERE id = $1', [u.id, u.active, u.password_hash, u.token_version])
+    for (const who of ['admin', 'reception', 'nurse', 'cashier', 'doctor', 'emergency', 'lab', 'imaging', 'pharmacy', 'support', 'nurse2', 'doctor3', 'patient']) tokens[who] = (await login(`${who}@demo.test`, DEMO_PASSWORD)).body.token
+  }
+})
 
-    await pool.query(`UPDATE queues SET status = 'closed'`) // left behind by an earlier visitor
-    const admin = (await send('POST', '/api/auth/demo', { role: 'admin' })).body.token
-    const board = (await send('GET', `/api/staff/queues/${queues.A}`, undefined, admin)).body
-    assert.equal(board.status, 'open')
-    assert.ok(new Set(board.tickets.filter((t: any) => t.checkedIn).map((t: any) => t.patientName)).size >= 3)
-
-    assert.equal((await send('GET', '/api/admin/setup', undefined, admin)).status, 200)
-    assert.equal((await send('DELETE', '/API/Admin/queues/3', undefined, admin)).status, 403)
-    assert.equal((await send('PUT', '/api/admin/staff/1/', {}, admin)).status, 403)
-    for (const path of ['register', 'forgot', 'reset', 'Reset/']) assert.equal((await send('POST', `/api/auth/${path}`, {})).status, 403)
-  } finally { demo.close() }
+test('the sample hospital reopens its queues and keeps people waiting', async () => {
+  const { tidy } = await import('../src/demo.ts')
+  await pool.query(`UPDATE queues SET status = 'closed'`)
+  await tidy(await autopilotUser())
+  const board = (await call('admin', 'GET', `/api/staff/queues/${queues.A}`)).body
+  assert.equal(board.status, 'open')
+  assert.ok(new Set(board.tickets.filter((t: any) => t.checkedIn).map((t: any) => t.patientName)).size >= 3)
 })
 
 test('login limits count each visitor separately when the host names them in a header', async () => {
@@ -589,21 +607,21 @@ test('activity lists what staff did, newest first', async () => {
   assert.equal((await call('doctor', 'GET', '/api/admin/activity')).status, 403)
 })
 
-test('the demo autopilot moves patients along, but not where a visitor is working', async () => {
+test('the simulated staff move patients along, but not where real staff are working', async () => {
   const pilot = await autopilotUser()
   for (const p of ['A', 'B', 'L']) await walkIn(p, 'Someone')
-  await callNext('lab', 'L') // a visitor is running the lab
+  await callNext('lab', 'L') // someone real is running the lab
   const { rows: [guest] } = await pool.query(`INSERT INTO users (name, email, password_hash, role) VALUES ('Guest', 'guest-x@demo.invalid', 'x', 'patient') RETURNING *`)
   await fetch(`${base}/api/my/join`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${signToken(guest, 0)}` }, body: JSON.stringify({ queueId: queues.A }) })
-  await pool.query(`UPDATE tickets SET joined_at = joined_at - interval '20 minutes' WHERE patient_id = $1`, [guest.id])
-  const abandoned = async () => (await pool.query('SELECT status FROM tickets WHERE patient_id = $1', [guest.id])).rows[0].status
+  await pool.query(`UPDATE tickets SET joined_at = joined_at - interval '1 minute' WHERE patient_id = $1`, [guest.id])
+  const theirs = async () => (await pool.query('SELECT status FROM tickets WHERE patient_id = $1', [guest.id])).rows[0].status
   for (let i = 0; i < 60; i++) { // it picks its moves at random, so give it plenty of rounds
     await step(pilot)
     await pool.query(`UPDATE tickets SET called_at = called_at - interval '1 minute', started_at = started_at - interval '1 minute'`)
   }
   const state = async (prefix: string) => (await pool.query('SELECT status FROM tickets WHERE queue_id = $1 AND number = 1', [queues[prefix]])).rows[0]?.status
-  assert.equal(await state('A'), 'waiting')
-  assert.equal(await abandoned(), 'cancelled')
+  assert.equal(await state('A'), 'done')
+  assert.equal(await theirs(), 'done') // checked in and seen, though they joined from home
   assert.equal(await state('B'), 'done')
   assert.equal(await state('L'), 'called')
   assert.equal((await call(null, 'POST', '/api/auth/login', { email: pilot.email, password: 'none' })).status, 401)

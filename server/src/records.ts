@@ -3,6 +3,7 @@
 import { z } from 'zod'
 import type { User } from './auth.ts'
 import { book } from './appointments.ts'
+import { HOME } from './between.ts'
 import { chargeVisit } from './billing.ts'
 import { pool, tx, type Db } from './db.ts'
 import { HttpError } from './errors.ts'
@@ -88,8 +89,8 @@ export async function readFile(user: User, fileId: number) {
     `SELECT t.id FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id JOIN staff_queues s ON s.queue_id = q.id AND s.user_id = $2
      WHERE v.file_id = $1 AND t.day = current_date AND t.status = 'serving' AND d.kind = 'clinic'`, [fileId, user.id])
   const notes = await read(NOTES, 'clinic', 'nurse', 'lab', 'pharmacy', 'imaging')
-  const [vitals, consultations, prescriptions, orders] = await Promise.all([
-    read(VITALS, 'clinic', 'nurse'), read(CONSULTATIONS, 'clinic'), read(PRESCRIPTIONS, 'clinic', 'pharmacy'), read(ORDERS, 'clinic', 'lab')])
+  const [vitals, home, consultations, prescriptions, orders] = await Promise.all([
+    read(VITALS, 'clinic', 'nurse'), read(HOME, 'clinic', 'nurse'), read(CONSULTATIONS, 'clinic'), read(PRESCRIPTIONS, 'clinic', 'pharmacy'), read(ORDERS, 'clinic', 'lab')])
   const { rows: [stay] } = await pool.query(`SELECT id FROM stays WHERE file_id = $1 AND (status IN ('waiting', 'in') OR left_at::date = current_date) ORDER BY id DESC LIMIT 1`, [fileId])
   const { rows: [seen] } = await pool.query(
     `SELECT x.level, x.reason, x.at, u.name AS by FROM triages x JOIN users u ON u.id = x.by_id JOIN tickets t ON t.id = x.ticket_id JOIN visits v ON v.id = t.visit_id WHERE v.file_id = $1 AND t.day = current_date ORDER BY x.id DESC LIMIT 1`, [fileId])
@@ -98,7 +99,7 @@ export async function readFile(user: User, fileId: number) {
     stayId: scope.has('clinic') || scope.has('nurse') ? stay?.id ?? null : null,
     patient, can: [...scope], ticketId: serving?.id ?? null, // the consultation that can be written in now
     notes: (scope.has('lab') || scope.has('imaging')) && scope.size === 1 ? notes!.filter((n) => n.kind === 'allergy') : notes,
-    vitals, consultations, prescriptions, orders: orders && named(orders as { test: string }[]),
+    vitals, home, consultations, prescriptions, orders: orders && named(orders as { test: string }[]),
   }
 }
 

@@ -1,40 +1,17 @@
-// The public demo (DEMO_MODE=true) lets visitors try each role without a
-// password. Anything that could break it for the next visitor is switched off.
-import { randomBytes, randomInt } from 'node:crypto'
+// Keeps the sample hospital (DEMO_MODE=true) lively. Its people are invented, and nobody can log in as them.
+import { randomInt } from 'node:crypto'
 import { book, freeSlots } from './appointments.ts'
-import { hashPassword, userById, type User } from './auth.ts'
+import type { User } from './auth.ts'
 import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
-import { autopilotUser } from './autopilot.ts'
 import { addSample, SAMPLE_NAMES } from './demo-care.ts'
-import { guestScan } from './demo-scans.ts'
-import { fillFamilies, guestFamily } from './demo-family.ts'
-import { fillRequests, guestPast } from './demo-guest.ts'
+import { fillFamilies } from './demo-family.ts'
+import { fillRequests } from './demo-guest.ts'
 import { tidyHouse } from './demo-house.ts'
 
-export const DEMO_ROLES = ['patient', 'reception', 'nurse', 'doctor', 'emergency', 'lab', 'imaging', 'pharmacy', 'cashier', 'support', 'admin'] as const
-
-async function staffUser(role: string): Promise<{ user: User; version: number }> {
-  const { rows: [row] } = await pool.query(
-    'SELECT id, token_version FROM users WHERE email = $1 AND active', [`${role}@demo.test`])
-  if (!row) throw new HttpError(503, 'The demo isn’t ready. Try again in a minute.')
-  return { user: (await userById(row.id))!, version: row.token_version }
-}
-
-export async function demoUser(role: (typeof DEMO_ROLES)[number]): Promise<{ user: User; version: number }> {
-  await tidy((await staffUser('reception')).user)
-  if (role !== 'patient') return staffUser(role)
-  // Everyone gets their own patient, so visitors don't share one ticket.
-  const { rows: [user] } = await pool.query(
-    `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'patient') RETURNING id, name`,
-    [`Guest ${randomInt(1000, 10_000)}`, `guest-${randomBytes(8).toString('hex')}@demo.invalid`, await hashPassword(randomBytes(24).toString('hex'))])
-  await guestPast(user).then(() => guestFamily(user)).then(() => guestScan(user)).catch((e) => console.error('Sample past not added:', e.message)) // the demo works without it
-  return { user: (await userById(user.id))!, version: 0 }
-}
-
-/** Reopens queues an earlier visitor left closed, and makes sure the doctor is in and someone is waiting. */
-async function tidy(actor: User) {
-  await tidyHouse(await autopilotUser())
+/** Reopens queues left closed, and makes sure the doctor is in and someone is waiting. */
+export async function tidy(actor: User) {
+  await tidyHouse(actor)
   await fillRequests()
   await fillFamilies(actor)
   await pool.query(
@@ -49,9 +26,7 @@ async function tidy(actor: User) {
       .catch((e) => { if (!(e instanceof HttpError)) throw e }) // full for today
   }
 
-  // Times that visitors held and left are freed, and every doctor has a few bookings.
-  await pool.query(
-    `UPDATE appointments a SET status = 'cancelled' FROM users u WHERE u.id = a.patient_id AND u.email LIKE '%@demo.invalid' AND a.status = 'booked' AND a.created_at < now() - interval '3 hours'`)
+  // Every doctor has a few bookings.
   const { rows: doctors } = await pool.query(
     `SELECT q.id, (SELECT count(*) FROM appointments a WHERE a.queue_id = q.id AND a.status = 'booked' AND a.day BETWEEN current_date AND current_date + 1) AS booked
      FROM queues q WHERE q.prefix IN ('A', 'B', 'C') AND q.archived_at IS NULL AND q.book_from IS NOT NULL`)
@@ -65,7 +40,7 @@ async function tidy(actor: User) {
       const name = names.splice(randomInt(names.length), 1)[0]
       const { rows: [file] } = await pool.query('SELECT id FROM patient_files WHERE owner_id IS NULL AND name = $1 ORDER BY id LIMIT 1', [name])
       await book(actor, d.id, { patientId: null, name, fileId: file?.id }, slot)
-        .catch((e) => { if (!(e instanceof HttpError) && e.code !== '23505') throw e }) // another visitor took it
+        .catch((e) => { if (!(e instanceof HttpError) && e.code !== '23505') throw e }) // someone took it
     }
   }
 }

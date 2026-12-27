@@ -1,5 +1,5 @@
-// Fills an empty database with a demo hospital. Demo accounts only: every
-// name is invented, and all of them share the password below.
+// Fills an empty database with a sample hospital. Every name is invented,
+// and nobody can log in as them: see first-admin.ts.
 import { randomBytes } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { hashPassword } from './auth.ts'
@@ -7,10 +7,9 @@ import { migrate, pool, tx, type Db } from './db.ts'
 import { seedScans } from './demo-scans.ts'
 import { seedHouse } from './demo-house.ts'
 import { seedWards } from './demo-wards.ts'
+import { closeSampleAccounts } from './first-admin.ts'
 import { seedHistory } from './history.ts'
 import { SCANS, TESTS } from './tests.ts'
-
-export const DEMO_PASSWORD = 'demo-pass-123'
 
 const DEPARTMENTS = [
   { name: 'Outpatients', location: 'Ground floor', color: '#1D5FC4', selfJoin: true, kind: 'clinic', queues: [
@@ -67,12 +66,13 @@ async function seedUrdu(db: Db) {
   await db.query('UPDATE hospital SET urdu = true')
 }
 
-export async function seed() {
+/** `password` is only for tests, which log in as the invented staff. */
+export async function seed(password?: string) {
   await migrate()
   await pool.query(
     `UPDATE hospital SET name = 'DHQ Hospital Mehrabad', address = 'Hospital Road, Civil Lines, Mehrabad', phone = '+92 61 000 0100', emergency = '1122', currency = 'PKR',
        notice = 'Flu vaccines are given every morning at Outpatients. No appointment needed.' WHERE name = ''`)
-  const hash = await hashPassword(DEMO_PASSWORD)
+  const hash = password ? await hashPassword(password) : 'none'
   return tx(async (db) => {
     if ((await db.query('SELECT 1 FROM departments LIMIT 1')).rowCount) {
       // Demo hospitals made before these roles existed get them too.
@@ -93,7 +93,7 @@ export async function seed() {
           [dep.id, q.name, q.detail, q.prefix, q.limit, q.minutes, randomBytes(16).toString('hex')])
         if (d.selfJoin) await db.query(`UPDATE queues SET book_from = '09:00', book_to = '17:00', video = true WHERE id = $1`, [queue.id])
         await db.query('INSERT INTO counters (queue_id, name) SELECT $1, unnest($2::text[])', [queue.id, q.rooms])
-        // Doctors see patients every day in the demo, so it works whenever you try it.
+        // Doctors see patients every day in the demo, so it works at any hour.
         if (d.selfJoin) await db.query(`INSERT INTO queue_hours SELECT $1, day, '00:00', '23:59' FROM generate_series(0, 6) day`, [queue.id])
       }
     }
@@ -113,5 +113,6 @@ export async function seed() {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(await seed() ? 'Demo hospital added.' : 'The database already has data, so nothing was changed.')
   if (await seedHistory()) console.log('Invented past visits added for insights.')
+  await closeSampleAccounts()
   await pool.end()
 }

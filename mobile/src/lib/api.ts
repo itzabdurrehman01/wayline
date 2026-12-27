@@ -10,7 +10,7 @@ const host = Constants.expoConfig?.hostUri?.split(':')[0] ?? 'localhost'
 const fallback = Platform.OS === 'web' && !__DEV__ ? globalThis.location?.origin : `http://${host}:4000`
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? fallback
 
-export type User = { id: number; name: string; email: string; role: string }
+export type User = { id: number; name: string; email: string; role: string; clerk?: boolean }
 export type Wait = { low: number; high: number }
 export type Stop = { queueId: number; queue: string; department: string; location: string; color: string }
 export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }

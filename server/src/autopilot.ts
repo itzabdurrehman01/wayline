@@ -1,11 +1,12 @@
-// Demo only. Plays the staff of every queue except the visitor's doctor, so the
-// hospital is alive on arrival and a referred guest really is called by the lab.
+// Sample hospital only. Plays the staff of every queue, so the hospital is alive
+// on arrival and a patient who is sent on really is called by the lab.
 // It works only while someone has the site open, and leaves a queue alone for
-// three minutes after a visitor touches it.
+// three minutes after real staff touch it.
 import { arrive } from './appointments.ts'
 import type { User } from './auth.ts'
 import { pool } from './db.ts'
 import { addSample, sampleConsultation, sampleDispense, sampleResults } from './demo-care.ts'
+import { tidy } from './demo.ts'
 import { answerGuests } from './demo-guest.ts'
 import { fillHouse, houseStep } from './demo-house.ts'
 import { fillWards, triageStep, wardStep } from './demo-wards.ts'
@@ -16,7 +17,7 @@ import { HttpError } from './errors.ts'
 import { act, callNext } from './queue.ts'
 import { announce, broadcast, refreshPatient, watching } from './realtime.ts'
 
-const PLAYED = ['B', 'C', 'E', 'L', 'P', 'X', 'RA', 'RP'], CLINICS = ['A', 'B', 'C', 'E', 'RA']
+const PLAYED = ['A', 'B', 'C', 'E', 'L', 'P', 'X', 'RA', 'RP'], CLINICS = ['A', 'B', 'C', 'E', 'RA']
 const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)]
 
 export async function autopilotUser(): Promise<User> {
@@ -77,24 +78,24 @@ export async function step(actor: User) {
     const queue = rooms.find((r) => r.prefix === prefix)
     if (queue && queue.waiting < 5 && Math.random() < (queue.waiting < 2 ? 0.9 : 0.25)) moves.push(async () => announce(await addSample(actor, queue.queueId)))
   }
-  // The visitor's own doctor always has a few people waiting.
+  // The first doctor always has a few people waiting.
   const { rows: [mine] } = await pool.query(
     `SELECT q.id FROM queues q WHERE q.prefix = 'A' AND q.archived_at IS NULL AND q.status = 'open'
      AND (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'waiting') < 3`)
   if (mine) moves.push(async () => announce(await addSample(actor, mine.id)))
-  // Most invented patients pay by card soon after their visit. The rest wait for a visitor playing the cashier.
+  // Most invented patients pay by card soon after their visit. The rest wait for a real cashier.
   const { rows: [bill] } = await pool.query(
     `SELECT b.id, m.due FROM bills b JOIN bill_totals m ON m.bill_id = b.id JOIN visits v ON v.id = b.visit_id
      WHERE v.patient_id IS NULL AND m.due > 0 AND m.unpriced = 0 AND b.payer_id IS NULL AND (v.day < current_date OR b.id % 4 <> 0)
        AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.visit_id = v.id AND t.day = current_date AND (t.status IN ('waiting', 'called', 'serving', 'skipped') OR t.finished_at > now() - interval '3 minutes')) LIMIT 1`)
   if (bill) moves.push(async () => { await pay(actor, bill.id, { amount: bill.due, method: 'card', key: `autopilot-${bill.id}-${bill.due}` }) })
-  // Guests who joined, never checked in and closed the page shouldn't hold a place all day.
-  const { rows: gone } = await pool.query(
-    `SELECT t.id FROM tickets t JOIN users u ON u.id = t.patient_id WHERE t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NULL
-     AND t.joined_at < now() - interval '15 minutes' AND u.email LIKE '%@demo.invalid' LIMIT 2`)
-  for (const t of gone) moves.push(async () => announce(await act(actor, t.id, 'leave')))
-  // Sample patients who booked turn up around their time, except in the tour's queue,
-  // where one would push in front of the visitor.
+  // Nobody can walk in to a sample hospital, so whoever joins from home is checked in as if they had.
+  const { rows: joined } = await pool.query(
+    `SELECT t.id FROM tickets t WHERE t.queue_id = ANY($1) AND t.patient_id IS NOT NULL AND t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NULL
+     AND t.joined_at < now() - interval '45 seconds' LIMIT 2`, [rooms.map((r) => r.queueId)])
+  for (const t of joined) moves.push(async () => announce(await act(actor, t.id, 'check-in')))
+  // Sample patients who booked turn up around their time, except at the first
+  // doctor, where one would push in front of a real patient.
   const { rows: here } = await pool.query(
     `SELECT a.id FROM appointments a JOIN queues q ON q.id = a.queue_id WHERE q.prefix <> 'A' AND a.status = 'booked' AND a.patient_id IS NULL AND NOT a.by_video AND a.day = current_date AND a.at BETWEEN localtime - interval '14 minutes' AND localtime LIMIT 2`)
   for (const a of here) moves.push(async () => announce(await arrive(actor, a.id)))
@@ -110,10 +111,13 @@ export async function startAutopilot() {
   await pool.query(`UPDATE queues SET daily_limit = 9000 WHERE archived_at IS NULL`)
   await fillWards(actor).catch((e) => console.error('Sample wards not filled:', e.message))
   await fillHouse(actor).catch((e) => console.error('Sample stock and rota not filled:', e.message))
-  let busy = false
+  let busy = false, tidied = 0
   return setInterval(async () => {
     if (busy || !watching()) return
     busy = true
-    try { await step(actor) } catch (e) { console.error('Autopilot:', (e as Error).message) } finally { busy = false }
+    try {
+      if (Date.now() - tidied > 10 * 60_000) { tidied = Date.now(); await tidy(actor) }
+      await step(actor)
+    } catch (e) { console.error('Autopilot:', (e as Error).message) } finally { busy = false }
   }, 3000)
 }

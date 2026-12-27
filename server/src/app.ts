@@ -9,11 +9,12 @@ import { publicKey, subscribe, subscription, unsubscribe } from './browser-alert
 import { paying } from './checkout.ts'
 import { config } from './config.ts'
 import { pool } from './db.ts'
-import { DEMO_ROLES, demoUser } from './demo.ts'
 import { HttpError } from './errors.ts'
 import * as queue from './queue.ts'
 import { readInsights, recentActivity } from './insights.ts'
 import { announce, background, broadcast, disconnectUser, refreshPatient } from './realtime.ts'
+import { earlierTimes, wantEarlier, whoWantsEarlier } from './between.ts'
+import { betweenRoutes } from './between-routes.ts'
 import * as booking from './appointments.ts'
 import { deskRoutes } from './desk-routes.ts'
 import { familyRoutes } from './family-routes.ts'
@@ -37,7 +38,7 @@ import { recordRoutes } from './records-routes.ts'
 import { scanRoutes } from './scan-routes.ts'
 import { resetPassword, sendResetCode } from './reset.ts'
 import { serveSites } from './static.ts'
-import { tellBooking, tellTicket, tellWaiting } from './tell.ts'
+import { tellBooking, tellTicket, tellWaiting, tellUser } from './tell.ts'
 import { fullNumber, recentTexts, textsOn } from './texts.ts'
 import { saveWording, showCareUrdu, showUrdu, urduNames, wordingSetup } from './wording.ts'
 import { email, id, name, password, phone, day, time } from './validate.ts'
@@ -79,17 +80,6 @@ export function createApp(demo = config.demo) {
   app.get('/api/config', async (_req, res) => { res.json({ demo, payments: paying(), texts: textsOn(), clerk: config.clerk?.publishableKey ?? null, ...(demo && { kiosk: await kioskCode() }) }) })
   app.get('/api/hospital', async (_req, res) => { res.json(await hospitalInfo()) })
   app.get('/api/names', async (_req, res) => { res.json(await urduNames()) })
-
-  if (demo) {
-    const off = () => { throw new HttpError(403, 'This is switched off in the public demo.') }
-    app.post(['/api/auth/register', '/api/auth/forgot', '/api/auth/reset'], off)
-    app.use('/api/admin', (req, _res, next) => req.method === 'GET' ? next() : off())
-    const demoLimit = limitBy(60, 'The demo is busy. Try again in 15 minutes.')
-    app.post('/api/auth/demo', demoLimit, async (req, res) => {
-      const { user, version } = await demoUser(z.object({ role: z.enum(DEMO_ROLES) }).parse(req.body).role)
-      res.json({ ...await begin(req, res, user, version), user })
-    })
-  }
 
   // ---- Accounts ----
   app.post('/api/auth/register', loginLimit, async (req, res) => {
@@ -240,7 +230,13 @@ export function createApp(demo = config.demo) {
     if (found.patient_id !== req.user.id) throw new HttpError(404, 'That appointment isn’t yours.')
     return found
   }
-  const appointmentsOf = async (userId: number, member: number | null) => (await booking.myAppointments(userId, member)).map((a) => ({ ...a, calendar: calendarPath(a.id) }))
+  const appointmentsOf = async (userId: number, member: number | null) => {
+    const list = await booking.myAppointments(userId, member), wanting = list.filter((a) => a.wantsEarlier).map((a) => a.id)
+    const sooner = wanting.length ? await earlierTimes(wanting) : new Map()
+    return list.map((a) => ({ ...a, calendar: calendarPath(a.id), earlier: sooner.get(a.id) ?? null }))
+  }
+  /** A booked time was given up, so tell whoever is waiting for one. */
+  const freed = async (b: { queue_id: number; day: string; time: string }) => { for (const { owner, ...facts } of await whoWantsEarlier(b.queue_id, b.day, b.time)) { refreshPatient(owner); await tellUser(owner, 'earlier', facts) } }
   app.get('/api/calendar/:id/:key.ics', async (req, res) => {
     const file = await calendarFor(id.parse(req.params.id), String(req.params.key))
     res.type('text/calendar; charset=utf-8').set({ 'content-disposition': 'attachment; filename="appointment.ics"', 'cache-control': 'no-store' }).send(file)
@@ -264,21 +260,26 @@ export function createApp(demo = config.demo) {
     res.json(await queue.currentVisit(req.user.id, b.member_id))
   })
   app.post('/api/my/appointments/:id/:action', patient, async (req, res) => {
-    const action = z.enum(['move', 'late', 'cancel']).parse(req.params.action)
+    const action = z.enum(['move', 'late', 'cancel', 'earlier']).parse(req.params.action)
     if (action === 'cancel') { // the same request again, after its first answer was lost
       const { rows: [done] } = await pool.query(`SELECT member_id FROM appointments WHERE id = $1 AND patient_id = $2 AND status = 'cancelled'`, [id.parse(req.params.id), req.user.id])
       if (done) return void res.json(await appointmentsOf(req.user.id, done.member_id))
     }
     const b = await mine(req)
+    if (action === 'earlier') {
+      await wantEarlier(b.id, z.object({ on: z.boolean() }).parse(req.body).on)
+      return void res.json(await appointmentsOf(req.user.id, b.member_id))
+    }
     await announce(action === 'move' ? await booking.move(req.user, b, when.parse(req.body))
       : action === 'late' ? await booking.runLate(req.user, b, z.object({ minutes: z.number().int().min(5).max(30) }).parse(req.body).minutes)
       : await booking.cancel(req.user, b))
-    if (action !== 'late') background(tellBooking(b.id, action === 'move' ? 'rebooked' : 'cancelled', true))
+    if (action !== 'late') { background(tellBooking(b.id, action === 'move' ? 'rebooked' : 'cancelled', true)); background(freed(b)) }
     res.json(await appointmentsOf(req.user.id, b.member_id))
   })
 
   familyRoutes(app) // before the general /api/care/files and /api/care/:what/:id routes
   scanRoutes(app, limitBy(60, 'Too many letters opened. Try again in 15 minutes.'))
+  betweenRoutes(app, limitBy(60, 'Too many records opened. Try again in 15 minutes.'))
   recordRoutes(app)
   billingRoutes(app, demo)
   wardRoutes(app)
@@ -364,6 +365,7 @@ export function createApp(demo = config.demo) {
     const b = await booking.getBooking(id.parse(req.params.id))
     await assertQueueAccess(req.user, b.queue_id)
     await announce(action === 'arrive' ? await booking.arrive(req.user, b.id) : await booking.cancel(req.user, b))
+    if (action !== 'arrive') background(freed(b))
     if (action === 'cancel') background(tellBooking(b.id, 'cancelled'))
     refreshPatient(b.patient_id)
     res.json(await queue.queueBoard(b.queue_id))

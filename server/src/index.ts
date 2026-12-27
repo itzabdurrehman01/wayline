@@ -4,6 +4,7 @@ import { config } from './config.ts'
 import { autopilotUser, startAutopilot } from './autopilot.ts'
 import { addDemoBranch, stockDemoBranch } from './demo-branch.ts'
 import { migrate, pool } from './db.ts'
+import { closeSampleAccounts, firstAdmin } from './first-admin.ts'
 import { seedHistory } from './history.ts'
 import { startMonitors } from './monitor/demo.ts'
 import { seedNotices } from './notices.ts'
@@ -24,13 +25,15 @@ if (config.demo) {
   await seedHistory().catch((e) => console.error('Sample history not added:', e.message))
 }
 else await migrate()
+await closeSampleAccounts()
+if (config.adminEmail && await firstAdmin(config.adminEmail)) console.log('The address in ADMIN_EMAIL is now the administrator.')
 
 const server = createServer(createApp())
 const io = startRealtime(server)
 const autopilot = config.demo ? await startAutopilot() : undefined
 const monitors = config.demo ? startMonitors(await autopilotUser()) : undefined
 const clock = startClock(), night = startNight()
-server.listen(config.port, () => console.log(`API is running on http://localhost:${config.port}${config.demo ? ' in public demo mode' : ''}`))
+server.listen(config.port, () => console.log(`API is running on http://localhost:${config.port}${config.demo ? ' with the sample hospital' : ''}`))
 
 // Hosts send SIGTERM before replacing a container. Finish open requests first.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, async () => {

@@ -23,7 +23,7 @@ export default function YourData() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const guest = !!user?.email.endsWith('@demo.invalid')
+  const guest = !!user?.clerk
   const load = useCallback(() => call<Privacy>(`/my/privacy${member ? `?member=${member}` : ''}`).then(setData).catch((e) => setError(e.message)), [call, member])
   useEffect(() => { void load() }, [load])
   async function run(work: () => Promise<void>) {

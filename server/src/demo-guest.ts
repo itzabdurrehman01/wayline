@@ -59,6 +59,15 @@ async function addPast(db: Db, user: { id: number; name: string }, story: Past[]
 
 export const guestPast = (user: { id: number; name: string }) => tx(async (db) => {
   await addPast(db, user, STORY)
+  // Three weeks of readings from home, settling slowly, as the last visit asked for.
+  await db.query(
+    `INSERT INTO home_readings (file_id, by_id, at, systolic, diastolic, pulse, sugar, fasting)
+     SELECT f.id, $1, current_date - n + time '07:30', CASE WHEN n % 4 <> 0 THEN 122 + n / 2 + n % 3 * 2 END, CASE WHEN n % 4 <> 0 THEN 78 + n / 3 END, CASE WHEN n % 4 <> 0 THEN 70 + n % 5 END, CASE WHEN n % 4 = 0 THEN 108 + n + n % 3 END, CASE WHEN n % 4 = 0 THEN true END
+     FROM patient_files f, generate_series(1, 21, 1) n WHERE f.owner_id = $1 AND f.member_id IS NULL AND n % 3 <> 1`, [user.id])
+  // Most doses of the last week, so the list looks like a real one.
+  await db.query(
+    `INSERT INTO dose_ticks (prescription_id, day, slot) SELECT p.id, current_date - n, s FROM prescriptions p JOIN visits v ON v.id = p.visit_id, generate_series(1, 6) n, unnest(ARRAY['morning', 'evening']) s
+     WHERE v.patient_id = $1 AND v.day > current_date - 28 AND (s = 'morning' OR p.how_often = 'Twice a day') AND NOT (n = 3 AND s = 'evening') ON CONFLICT DO NOTHING`, [user.id])
   await db.query(
     `INSERT INTO questions (user_id, topic, text, at, answer, answered_by, answered_at) SELECT $1, 'visit', 'Do I need to come fasting for my next blood test?', now() - interval '20 days', 'Yes, please. Have nothing but water for eight hours before it.', id, now() - interval '20 days' + interval '35 minutes' FROM users WHERE email = 'reception@demo.test'`, [user.id])
 })

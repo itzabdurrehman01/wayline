@@ -109,7 +109,7 @@ Wayline starts from one problem: patients wait for hours without knowing when th
 
 | Feature | Why a hospital needs it | Size | Status |
 |---|---|---|---|
-| Two-step login for staff | A stolen password isn't enough | M | Live, switched off in the demo |
+| Two-step login for staff | A stolen password isn't enough | M | Live |
 | Finer permissions | A cashier sees bills, never diagnoses | M | Live |
 | Consent, data export and deletion rules | Patients' legal rights over their data | M | Live |
 | Automatic backups with a practised restore | A backup nobody has restored is only a hope | M | Live, switched off in the demo |
@@ -135,7 +135,7 @@ Wayline starts from one problem: patients wait for hours without knowing when th
 
 - **Automatic diagnosis or treatment advice.** It can harm people, and it is regulated as a medical device in many countries.
 - **Real card payments.** Test mode shows the same skill without the risk.
-- **Real patient data on the public demo.** The site invites strangers in without a password.
+- **Real patient data on the public demo.** Anyone can sign up as a patient, and the hospital around them is invented.
 
 A real hospital would also need a legal and clinical safety review before using Phases 2, 3 and 5. For a CV project, invented patients are the right choice.
 

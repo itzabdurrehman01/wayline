@@ -52,13 +52,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: docker compose up --build --detach --wait --wait-timeout 120
+      - run: docker compose -f compose.yaml -f compose.test.yaml up --build --detach --wait --wait-timeout 120
       - run: |
           curl --fail --silent http://localhost:4000/api/health
           curl --fail --silent http://localhost:4000/ | grep Wayline
           curl --fail --silent http://localhost:4000/app/ | grep /app/_expo
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm, cache-dependency-path: e2e/package-lock.json }
+      # The browser tests open their own logins with the server's script.
+      - run: npm ci
+        working-directory: server
       # Clicks through every portal, the patient website and the phone app in a real browser.
       - run: npm ci && npm test
         working-directory: e2e

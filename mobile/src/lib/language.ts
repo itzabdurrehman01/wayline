@@ -115,7 +115,7 @@ const URDU: Record<string, string> = {
   'Advice': 'مشورہ',
   'Written by {name}': 'تحریر: {name}',
   // Health record. What doctors wrote is never translated.
-  'This is a public demo, where any visitor can play the doctor. Please add only invented details.': 'یہ ایک عوامی ڈیمو ہے جہاں کوئی بھی ڈاکٹر بن سکتا ہے۔ براہِ کرم صرف فرضی معلومات لکھیں۔', 'Hospital number {n}. Reception can find your file with it.': 'ہسپتال نمبر {n}۔ استقبالیہ اس سے آپ کی فائل ڈھونڈ سکتا ہے۔',
+  'This is a sample hospital. Please add only invented details.': 'یہ ایک نمونے کا ہسپتال ہے۔ براہ کرم صرف فرضی تفصیلات درج کریں۔', 'Hospital number {n}. Reception can find your file with it.': 'ہسپتال نمبر {n}۔ استقبالیہ اس سے آپ کی فائل ڈھونڈ سکتا ہے۔',
   'What staff wrote, including medicine directions, is shown exactly as they wrote it.': 'عملے کی لکھی ہوئی باتیں، جیسے دوا لینے کا طریقہ، بالکل ویسے ہی دکھائی جاتی ہیں جیسے لکھی گئیں۔ سمجھ نہ آئے تو فارمیسی سے پوچھیں۔',
   'Born {day}': 'پیدائش {day}', 'Date of birth not added yet': 'تاریخِ پیدائش ابھی نہیں لکھی گئی', 'blood group {group}': 'بلڈ گروپ {group}', 'Change details': 'معلومات بدلیں', 'Add date of birth': 'تاریخِ پیدائش لکھیں',
   'Test results': 'ٹیسٹ کے نتائج', 'A value outside the usual range isn’t always a problem. Ask your doctor what it means for you.': 'معمول سے باہر نتیجہ ہمیشہ مسئلہ نہیں ہوتا۔ اپنے ڈاکٹر سے پوچھیں کہ اس کا آپ کے لیے کیا مطلب ہے۔', 'Prescribed medicines': 'تجویز کردہ ادویات', 'What doctors found': 'ڈاکٹروں کی تشخیص',

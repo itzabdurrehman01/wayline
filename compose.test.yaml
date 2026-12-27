@@ -1,0 +1,4 @@
+# Only for the browser tests, which open their own logins in the database: docker compose -f compose.yaml -f compose.test.yaml up --build
+services:
+  db:
+    ports: ["127.0.0.1:5433:5432"]

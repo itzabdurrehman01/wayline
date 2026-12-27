@@ -3,13 +3,14 @@ import { Link, useNavigate } from 'react-router'
 import { comma, place, t } from '../../../mobile/src/lib/language.ts'
 import { Icon, lineStyle, useHospital, type IconName } from '../ui.tsx'
 import { canJoin, clinics, DoctorCard, useDoctors } from './Doctors.tsx'
+import { DosesToday } from './Doses.tsx'
 import { ForYou, Snapshot } from './Overview.tsx'
 import { arrivalWords, Ask, directions, headline, Page, Panel, Route, TestValues, waitWords, Wrong } from './parts.tsx'
 import { useMine, useSession, useWork, type Health, type Repeat, type Stay, type Step, type Visit } from './session.tsx'
 
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning, {name}' : h < 17 ? 'Good afternoon, {name}' : 'Good evening, {name}' }
 
-const QUICK: [string, IconName, string, string][] = [['/my/record/results', 'flask', 'Test results', '#b0246a'], ['/my/record/medicines', 'pill', 'Ask for a medicine again', '#1c7a45'], ['/my/bills', 'receipt', 'Bills', '#8a5310'], ['/my/ask', 'chat', 'Ask the hospital', '#1d5fc4'], ['/my/card', 'badge', 'Your hospital card', '#0a6b54'], ['/my/record/letters', 'globe', 'Letters', '#5a4bb0']]
+const QUICK: [string, IconName, string, string][] = [['/my/record/results', 'flask', 'Test results', '#b0246a'], ['/my/record/medicines', 'pill', 'Ask for a medicine again', '#1c7a45'], ['/my/bills', 'receipt', 'Bills', '#8a5310'], ['/my/ask', 'chat', 'Ask the hospital', '#1d5fc4'], ['/my/card', 'badge', 'Your hospital card', '#0a6b54'], ['/my/record/readings', 'pulse', 'Add a reading', '#5a4bb0']]
 
 export function HomePage() {
   const { visit, person, demo, guest, error } = useSession()
@@ -31,6 +32,7 @@ export function HomePage() {
         <div>
           <StayPanel />
           {health && <Today health={health} />}
+          <DosesToday />
           {health && <ForYou health={health} />}
           {health && <Medicines health={health} />}
         </div>
@@ -55,6 +57,7 @@ function Start({ departments, branch }: Live) {
       <label htmlFor="need">{t('Who do you need to see?')}</label>
       <div className="my-search"><Icon name="search" size={22} /><input id="need" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('A doctor’s name or a clinic')} /><button className="primary">{t('Find a doctor')}</button></div>
       {kinds.length > 0 && <div className="my-kinds">{kinds.map((k) => <button type="button" key={k} onClick={() => find(k)}>{t(k)}</button>)}</div>}
+      <p><Link to="/my/which">{t('Not sure? Find out which doctor you need')}</Link></p>
     </form>
     <section className="my-now" aria-label={t('The hospital now')}><h2><i />{t('The hospital now')}</h2>
       {!open ? <div className="skeleton" /> : !open.length ? <p>{t('Nobody is taking tokens at the moment. You can still book a time.')}</p> : <ul>{open.slice(0, 3).map(({ d, q }) => <li key={q.id} style={lineStyle(d.color)}><span>{t(q.name)}</span><b>{waitWords(q.wait)}</b></li>)}</ul>}

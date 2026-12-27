@@ -31,7 +31,7 @@ Each point is a rule the system keeps, and the reason behind it.
 - **Translations fall back to English,** one phrase at a time. The hospital's own names, such as rooms and departments, are translated by its administrator. What clinicians write is never translated.
 - **What a phone keeps** for weak connections is the place in line, appointments and family names, never health records or bills. Logging out erases it. A change sent twice, because the first answer got lost, counts once.
 - **Tracking links** hold a random code, show tokens but no name or advice, and stop at midnight.
-- **Living demo.** With `DEMO_MODE=true`, an autopilot plays the staff of every queue except one, only while someone is watching, and steps aside where a visitor is working. Past visits are simulated queue by queue and are invented.
+- **Living demo.** With `DEMO_MODE=true`, an autopilot plays the staff of every queue, only while someone is watching, and steps aside where real staff are working. The invented staff have no logins: every start closes any account of theirs, and the browser tests open their own on a database on the same computer. Past visits are simulated queue by queue and are invented.
 - **Audit log.** Every queue change is stored with who made it and when.
 - **Two-step login** for staff uses standard authenticator apps. A code works once, wrong tries are limited, and an administrator can require it for everyone. Until someone sets it up, the server refuses them everything else.
 - **Permissions** such as refunds, discounts, stock and reports are given person by person, and checked by the server. No permission lets a cashier open a health record.
@@ -41,10 +41,13 @@ Each point is a rule the system keeps, and the reason behind it.
 - **Rules for old records.** Closing an account removes the login and contact details at once. The health record is erased after the number of years the hospital sets, leaving only counts.
 - **The forecast** averages the same weekday and hour over eight weeks, with recent weeks counting more. It's tested against the last 28 days and shown next to the simplest guess, the same as last week.
 - **Portals are checked by the server.** A right password at the wrong door gives no login, only the way to the right one. Hiding a menu item is never the protection.
-- **Clerk proves who someone is; Wayline decides what they may do.** The browser swaps Clerk's token for a Wayline login. Only a confirmed email counts, and staff accounts must already exist, so nobody can register as a doctor. An address is never used as a name, and the public demo shows people who sign up as guests.
+- **Clerk proves who someone is; Wayline decides what they may do.** The browser swaps Clerk's token for a Wayline login. Only a confirmed email counts, and staff accounts must already exist, so nobody can register as a doctor. An address is never used as a name. The first administrator is the address in `ADMIN_EMAIL`, only while there is no other, and no password is ever set for it.
 - **The monitor engine** is a TypeScript port of [VitalWatch](https://github.com/muhmmadalikhan94/vitalwatch) by Muhammad Ali Khan (MIT). A test replays the same readings through both, and every risk and alert matches. It learned from simulated patients only and isn't a medical device. The demo's readings are simulated.
 - **Rushes.** Changes to one queue within half a second refresh each phone once, but being called is never held back.
 
 ## Changing the database
 
 Add a new numbered file to `server/migrations/`. The API runs new files when it starts. Never edit one that has already run.
+- **Doses are never guessed.** Times of day come from the prescription only when its words are certain. "Before meals" or "if needed" is shown as the doctor wrote it, without boxes or reminders, and no alert names a medicine.
+- **Readings from home stay apart.** Doctors see them marked as unchecked, never mixed with those taken by staff. Dangerous numbers bring advice at once, because nobody watches them as they arrive.
+- **A shared record is a link, not an account.** Only a hash of its code is kept. Wrong, old and stopped links give the same answer, and the patient hears the first time it's opened.

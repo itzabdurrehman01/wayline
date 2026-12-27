@@ -29,7 +29,6 @@ import { Credits } from './Site.tsx'
 import { StockOrder, StockRoom } from './Stock.tsx'
 import { Supplies } from './Supplies.tsx'
 import { DayInTheatre } from './Theatre.tsx'
-import { Tour } from './Tour.tsx'
 import { Track } from './Track.tsx'
 import { Upkeep } from './Upkeep.tsx'
 import { Visitors } from './Visitors.tsx'
@@ -45,6 +44,7 @@ const family = <K extends 'Vaccines' | 'Maternity'>(name: K) => lazy(() => impor
 const Vaccines = family('Vaccines'), Maternity = family('Maternity')
 const CashierBooks = report('CashierBooks'), Machines = report('Machines'), PatientVoice = report('PatientVoice'), AuditTrail = report('AuditTrail')
 const CallAmbulance = lazy(() => import('./CallAmbulance.tsx').then((m) => ({ default: m.CallAmbulance }))), FollowAmbulance = lazy(() => import('./CallAmbulance.tsx').then((m) => ({ default: m.FollowAmbulance })))
+const SharedRecord = lazy(() => import('./SharedRecord.tsx').then((m) => ({ default: m.SharedRecord })))
 const SupplierOrder = lazy(() => import('./SupplierOrder.tsx').then((m) => ({ default: m.SupplierOrder })))
 const PublicCredits = () => <Credits demo={useDemo()} />
 
@@ -66,8 +66,8 @@ export function App() {
       <Route path="/developers" element={<ApiDocs />} />
       <Route path="/credits" element={<PublicCredits />} />
       <Route path="/my/*" element={<Suspense fallback={<main className="center"><p>Loading…</p></main>}><My /></Suspense>} />
-      <Route path="/tour" element={<Tour />} />
       <Route path="/referral/:code" element={<PublicLetter />} />
+      <Route path="/shared/:code" element={<Suspense fallback={null}><SharedRecord /></Suspense>} />
       <Route path="/ambulance" element={<Suspense fallback={null}><CallAmbulance /></Suspense>} />
       <Route path="/ambulance/:code" element={<Suspense fallback={null}><FollowAmbulance /></Suspense>} />
       <Route path="/supplier-order/:code" element={<Suspense fallback={null}><SupplierOrder /></Suspense>} />

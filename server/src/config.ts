@@ -23,7 +23,10 @@ export const config = {
   // Added to numbers written the local way, starting with 0. Pakistan is 92.
   phoneCountry: (process.env.PHONE_COUNTRY ?? '').replace(/\D/g, ''),
   webOrigins: (process.env.WEB_ORIGINS ?? (production ? '' : 'http://localhost:5173,http://localhost:8081')).split(',').filter(Boolean),
+  // An invented hospital with simulated staff. It has no logins of its own: see first-admin.ts.
   demo: process.env.DEMO_MODE === 'true',
+  // Becomes the administrator when the hospital has none.
+  adminEmail: (process.env.ADMIN_EMAIL ?? '').trim().toLowerCase(),
   // How many proxies the host puts in front, so limits count visitors, not the proxy.
   trustProxy: Number(process.env.TRUST_PROXY ?? 0),
   // Set only if the host always writes this header itself, or visitors could fake it.
