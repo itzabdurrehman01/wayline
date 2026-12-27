@@ -55,7 +55,7 @@ export const waitText = (w: { low: number; high: number }) => w.low < 5 ? `up to
 export const closedReason = (q: Department['queues'][number]) => q.hours === 'off' ? 'Not working today' : q.hours === 'finished' ? 'Finished for today'
   : q.status === 'closed' ? 'Closed to new patients' : q.status === 'paused' ? 'Paused for now' : q.full ? 'Full for today' : null
 
-export type Hospital = { name: string; address: string; phone: string; emergency: string; notice: string }
+export type Hospital = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean }
 
 /** The hospital's details and notice, checked again every minute. */
 export function useHospital() {

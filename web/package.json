@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^6.0.0",
+    "@fontsource/noto-nastaliq-urdu": "^6.0.0",
     "@fontsource/overpass": "^6.0.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

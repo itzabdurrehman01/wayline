@@ -1,10 +1,11 @@
 import type { Express, Request } from 'express'
 import { z } from 'zod'
+import { tellBooking, tellUser } from './tell.ts'
 import { assertQueueAccess, requireRole } from './auth.ts'
 import { findFiles, identity, joinFiles, saveIdentity } from './files.ts'
 import { findPerson } from './people.ts'
 import { getTicket } from './queue.ts'
-import { background, broadcast, notify, refreshPatient } from './realtime.ts'
+import { background, broadcast, refreshPatient } from './realtime.ts'
 import * as records from './records.ts'
 import { TESTS } from './tests.ts'
 import { day, id, name, phone, time } from './validate.ts'
@@ -77,8 +78,9 @@ export function recordRoutes(app: Express) {
     res.json(nothing)
   })
   app.post('/api/care/tickets/:id/follow-up', doctor, async (req, res) => {
-    const change = await records.followUp(req.user, id.parse(req.params.id), z.object({ day, time }).parse(req.body))
+    const { bookingId, ...change } = await records.followUp(req.user, id.parse(req.params.id), z.object({ day, time }).parse(req.body))
     await broadcast(change)
+    background(tellBooking(bookingId, 'booked'))
     await ticketFile(id.parse(req.params.id))
     res.json(nothing)
   })
@@ -92,7 +94,7 @@ export function recordRoutes(app: Express) {
     const body = z.object({ values: z.record(z.string().max(60), z.string().max(40)), note, correct: z.boolean().default(false) }).parse(req.body)
     const done = await records.saveResult(req.user, id.parse(req.params.id), body.values, body.note, body.correct)
     await refresh(done)
-    if (done.owner) background(notify(done.owner, `${done.person ? `${done.person}’s` : 'Your'} test result ${body.correct ? 'was corrected' : 'is ready'}`, 'Open your health record to see it.'))
+    if (done.owner) background(tellUser(done.owner, body.correct ? 'corrected' : 'result', { person: done.person }))
     res.json(nothing)
   })
   app.post('/api/care/prescriptions/:id/handled', doctor, async (req, res) => {

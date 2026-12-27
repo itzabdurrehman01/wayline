@@ -17,6 +17,7 @@ const { seed, DEMO_PASSWORD } = await import('../src/seed.ts')
 const { estimateWait } = await import('../src/queue.ts')
 const { config } = await import('../src/config.ts')
 const { mailer } = await import('../src/mail.ts')
+const { fullNumber, provider, sendText } = await import('../src/texts.ts')
 const { signToken } = await import('../src/auth.ts')
 const { seedHistory } = await import('../src/history.ts')
 const { autopilotUser, step } = await import('../src/autopilot.ts')
@@ -380,11 +381,118 @@ test('nobody is told they are nearly up while the doctor is still far away', asy
   assert.equal(await told(), true)
 })
 
+// ---- Text messages and Urdu ----
+
+const withTexts = async (run: (sent: { to: string; body: string }[]) => Promise<void>) => {
+  const sent: { to: string; body: string }[] = [], real = provider.send
+  config.twilio = { sid: 'test', token: 'test', from: '+15550100000' }
+  config.phoneCountry = '92'
+  provider.send = async (to, body) => { sent.push({ to, body }) }
+  await pool.query('DELETE FROM texts')
+  try { await run(sent) } finally {
+    provider.send = real; config.twilio = null; config.phoneCountry = ''
+    await pool.query(`UPDATE users SET texts = false, language = 'en', phone = NULL WHERE email = 'patient@demo.test'`)
+  }
+}
+const textWalkIn = (name: string, more = {}) => call('reception', 'POST', `/api/staff/queues/${queues.A}/walk-in`, { name, phone: '0300 1234567', texts: true, ...more })
+
+test('phone numbers are completed only when that is safe', () => {
+  config.phoneCountry = '92'
+  assert.deepEqual(['0300 1234567', '+44 7700 900123', '0044 7700 900123', '1234567', '+12'].map(fullNumber), ['+923001234567', '+447700900123', '+447700900123', null, null])
+  config.phoneCountry = ''
+  assert.equal(fullNumber('0300 1234567'), null)
+})
+
+test('someone without the app gets their place and their turn by text, in Urdu', () => withTexts(async (sent) => {
+  assert.equal((await textWalkIn('Texted', { language: 'ur' })).status, 201)
+  await walkIn('A', 'Not texted')
+  await callNext('doctor', 'A')
+  await until(() => sent.length >= 2)
+  assert.deepEqual([...new Set(sent.map((t) => t.to))], ['+923001234567'])
+  assert.match(sent[0].body, /ٹوکن A-001، ڈاکٹر ثنا ملک.*\/track\/[0-9a-f]{32}/)
+  assert.match(sent[1].body, /کمرہ 1/)
+  const list = (await call('admin', 'GET', '/api/admin/texts')).body
+  assert.equal(list.items[0].ending, '567')
+  assert.doesNotMatch(JSON.stringify(list), /3001234567|track\/[0-9a-f]/) // the page shows neither numbers nor links
+  assert.equal((await call('reception', 'GET', '/api/admin/texts')).status, 403)
+}))
+
+test('texts need consent and a full number, and can be ended from the link', () => withTexts(async (sent) => {
+  assert.equal((await textWalkIn('No number', { phone: '' })).status, 400)
+  assert.equal((await textWalkIn('Half a number', { phone: '1234567' })).status, 400)
+  await textWalkIn('Quiet', { texts: false })
+  const { body } = await textWalkIn('Stops', { language: 'ur' })
+  await until(() => sent.length === 1)
+  const link = (await call(null, 'GET', `/api/track/${body.code}`)).body
+  assert.deepEqual([link.texts, link.language], [true, 'ur'])
+  assert.equal((await call(null, 'POST', `/api/track/${body.code}/texts-off`)).body.texts, false)
+  await callNext('doctor', 'A')
+  await call('doctor', 'POST', `/api/staff/tickets/${active((await call('doctor', 'GET', `/api/staff/queues/${queues.A}`)).body).id}/no-show`)
+  await callNext('doctor', 'A')
+  await new Promise((r) => setTimeout(r, 150))
+  assert.equal(sent.length, 1)
+}))
+
+test('app users choose their language and texts, and a new number asks again', () => withTexts(async (sent) => {
+  const save = (body: object) => call('patient', 'PUT', '/api/my/settings', body)
+  assert.equal((await save({ texts: true })).status, 400)
+  assert.deepEqual((await save({ texts: true, phone: '+92 300 7654321', language: 'ur' })).body, { language: 'ur', texts: true, phone: '+92 300 7654321', textsOn: true })
+  const { body } = await call('patient', 'POST', '/api/my/join', { queueId: queues.A })
+  await call('reception', 'POST', `/api/staff/tickets/${body.active.id}/check-in`)
+  await callNext('doctor', 'A')
+  await until(() => sent.some((t) => t.body.includes('آپ کی باری آ گئی ہے')))
+  assert.ok(sent.every((t) => t.to === '+923007654321'))
+  assert.equal((await save({ phone: '+92 300 1111111' })).body.texts, false)
+}))
+
+test('one number gets at most 20 texts a day, even all at once, and failures are explained', () => withTexts(async (sent) => {
+  await Promise.all(Array.from({ length: 30 }, () => sendText('+923001234567', 'called', 'Hello')))
+  assert.equal(sent.length, 20)
+  provider.send = async () => { throw new Error('Not a mobile number') }
+  await sendText('+923009999999', 'called', 'Hello')
+  const { items } = (await call('admin', 'GET', '/api/admin/texts')).body
+  assert.deepEqual([items[0].status, items[0].problem], ['failed', 'Not a mobile number'])
+}))
+
+test('a phone booking is confirmed, reminded and cancelled by text', () => withTexts(async (sent) => {
+  const [free] = (await call(null, 'GET', `/api/queues/${queues.A}/slots`)).body
+  const booked = await call('reception', 'POST', `/api/staff/queues/${queues.A}/appointments`, { name: 'Phoned In', phone: '03001234567', texts: true, day: free.day, time: free.times[0] })
+  assert.equal(booked.status, 201)
+  await until(() => sent.length === 1)
+  assert.match(sent[0].body, /^Your appointment is booked\. Dr\. Sana Malik, \w{3} \d+ \w{3} at /)
+  const { rows: [a] } = await pool.query(`UPDATE appointments SET day = current_date, at = localtime + interval '30 minutes' WHERE patient_name = 'Phoned In' AND status = 'booked' RETURNING id`)
+  const { takeReminders } = await import('../src/appointments.ts')
+  assert.deepEqual([await takeReminders(), await takeReminders()], [[a.id], []])
+  await call('reception', 'POST', `/api/staff/appointments/${a.id}/cancel`)
+  await until(() => sent.length === 2)
+  assert.match(sent[1].body, /was cancelled.*Call the hospital/)
+}))
+
+test('the public demo never sends a real text', () => withTexts(async (sent) => {
+  config.demo = true
+  try { await sendText('+923001234567', 'called', 'Hello') } finally { config.demo = false }
+  assert.equal(sent.length, 0)
+  assert.equal((await pool.query('SELECT status FROM texts')).rows[0].status, 'demo')
+}))
+
+test('administrators write the Urdu names, and only in-use names are public', async () => {
+  const names = async () => (await call(null, 'GET', '/api/names')).body
+  assert.equal((await names()).Pharmacy, 'فارمیسی')
+  await call('admin', 'PUT', '/api/admin/names', { english: 'Pharmacy', urdu: 'دوا خانہ' })
+  await call('admin', 'PUT', '/api/admin/names', { english: 'Not a place here', urdu: 'کچھ' })
+  assert.equal((await names()).Pharmacy, 'دوا خانہ')
+  assert.equal((await names())['Not a place here'], undefined)
+  await call('admin', 'PUT', '/api/admin/names', { show: false })
+  assert.deepEqual(await names(), {})
+  await call('admin', 'PUT', '/api/admin/names', { show: true })
+  assert.equal((await call('doctor', 'PUT', '/api/admin/names', { show: false })).status, 403)
+})
+
 // ---- Public demo ----
 
 test('demo login does not exist outside demo mode', async () => {
   assert.equal(config.demo, false)
-  assert.deepEqual((await call(null, 'GET', '/api/config')).body, { demo: false })
+  assert.deepEqual((await call(null, 'GET', '/api/config')).body, { demo: false, texts: false })
   assert.equal((await call(null, 'POST', '/api/auth/demo', { role: 'admin' })).status, 404)
 })
 

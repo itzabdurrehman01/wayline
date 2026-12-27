@@ -1,5 +1,6 @@
 import Constants from 'expo-constants'
 import { Platform } from 'react-native'
+import { t } from './language'
 
 // In development the API runs on the computer that serves the app, so a phone
 // on the same Wi-Fi reaches it at that computer's address.
@@ -29,7 +30,7 @@ export type Appointment = Stop & { id: number; day: string; time: string; today:
 export type PastVisit = { id: number; day: string; person: string | null; steps: { department: string; queue: string; color: string; status: string; advice: string | null }[] }
 /** Someone this account looks after. The account's owner has no id. */
 export type Person = { id: number | null; name: string; token: string | null }
-export type HospitalInfo = { name: string; address: string; phone: string; emergency: string; notice: string }
+export type HospitalInfo = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean }
 
 export type HealthNote = { id: number; kind: 'allergy' | 'condition' | 'medicine'; name: string; detail: string; mine: boolean }
 export type Health = {
@@ -62,25 +63,18 @@ export async function request<T>(token: string | null, path: string, body?: unkn
     method,
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }).catch(() => { throw new ApiError('Can’t reach the hospital. Check your connection.', 0) })
+  }).catch(() => { throw new ApiError(t('Can’t reach the hospital. Check your connection.'), 0) })
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new ApiError(data?.error ?? 'Something went wrong. Try again.', res.status)
+  if (!res.ok) throw new ApiError(t(data?.error ?? 'Something went wrong. Try again.'), res.status)
   return data
 }
 
 /** What to tell patients about the doctor, or null for a lab or pharmacy. */
 export function arrivalText(a: Arrival | null): string | null {
   if (!a) return null
-  if (a.arrived) return 'The doctor is here'
-  if (a.lateMinutes) return `The doctor is running about ${a.lateMinutes} min late`
-  return a.opens ? `The doctor isn’t here yet. Hours today: ${a.opens} to ${a.closes}` : 'The doctor isn’t here yet'
+  if (a.arrived) return t('The doctor is here')
+  if (a.lateMinutes) return t('The doctor is running about {n} min late', { n: a.lateMinutes })
+  return a.opens ? t('The doctor isn’t here yet. Hours today: {a} to {b}', { a: a.opens, b: a.closes! }) : t('The doctor isn’t here yet')
 }
 
-export const waitText = ({ low, high }: Wait) => low < 5 ? `Up to ${high} min` : low >= high ? `About ${high} min` : `About ${low} to ${high} min`
-
-/** "Mon 4 Jan". Written out by hand because phones differ in the date formats they include. */
-export function dayName(day: string) {
-  const [y, m, d] = day.split('-').map(Number)
-  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(y, m - 1, d, 12).getDay()]
-  return `${weekday} ${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]}`
-}
+export const waitText = ({ low, high }: Wait) => low < 5 ? t('Up to {n} min', { n: high }) : low >= high ? t('About {n} min', { n: high }) : t('About {a} to {b} min', { a: low, b: high })

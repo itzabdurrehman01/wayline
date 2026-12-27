@@ -1,9 +1,12 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { NotoNastaliqUrdu_400Regular, NotoNastaliqUrdu_700Bold } from '@expo-google-fonts/noto-nastaliq-urdu'
+import { loadAsync } from 'expo-font'
 import { AppState, Vibration } from 'react-native'
 import { io } from 'socket.io-client'
 import { API_URL, ApiError, request, type Person, type User, type Visit } from './api'
 import { getPushToken } from './push'
-import { loadToken, saveToken } from './storage'
+import { speech, t, type Language } from './language'
+import { loadChoice, loadToken, saveChoice, saveToken } from './storage'
 
 export type Alert = { title: string; body: string }
 type Session = {
@@ -17,6 +20,10 @@ type Session = {
   member: number | null // whose visit is on screen; null is the account's owner
   selectPerson: (id: number | null) => void
   change: (path: string, body: unknown) => Promise<void>
+  language: Language
+  setLanguage: (language: Language) => void
+  large: boolean
+  setLarge: (large: boolean) => void
 }
 const Context = createContext<Session | null>(null)
 export const useSession = () => {
@@ -37,6 +44,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [member, setMember] = useState<number | null>(null)
   const shown = useRef<number | null>(null) // read after waiting, so a slow answer never lands on another person's screen
   const pushToken = useRef<string | null>(null)
+  const [language, showLanguage] = useState<Language>('en')
+  const [large, showLarge] = useState(false)
+
+  // The words live outside React, so set them first and then redraw.
+  const applyLanguage = useCallback(async (next: Language) => {
+    if (next === 'ur') {
+      const [names] = await Promise.all([
+        request<Record<string, string>>(null, '/names').catch(() => speech.names), // without a connection, names stay in English
+        loadAsync({ NotoNastaliqUrdu_400Regular, NotoNastaliqUrdu_700Bold }).catch(() => {}), // the phone's own Urdu letters still work
+      ])
+      speech.names = names
+    }
+    speech.language = next
+    showLanguage(next)
+  }, [])
+  const setLanguage = useCallback((next: Language) => { void saveChoice('language', next); void applyLanguage(next) }, [applyLanguage])
+  const setLarge = useCallback((next: boolean) => { void saveChoice('large', String(next)); speech.scale = next ? 1.2 : 1; showLarge(next) }, [])
 
   const clear = useCallback(async () => {
     await saveToken(null)
@@ -70,6 +94,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // Stay signed in without a connection: only the server can end a session.
   useEffect(() => {
     void (async () => {
+      if (await loadChoice('large').catch(() => null) === 'true') { speech.scale = 1.2; showLarge(true) }
+      if (await loadChoice('language').catch(() => null) === 'ur') await applyLanguage('ur')
       const saved = await loadToken()
       if (saved) {
         setToken(saved)
@@ -81,7 +107,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       setReady(true)
     })()
-  }, [])
+  }, [applyLanguage])
+
+  // Alerts and texts are written by the server, so it needs to know the language too.
+  useEffect(() => { if (ready && token && user) void request(token, '/my/settings', { language }, 'PUT').catch(() => {}) }, [ready, token, user, language])
 
   useEffect(() => {
     if (!token || !user) return
@@ -102,11 +131,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [token, user, refresh])
 
   const value = useMemo<Session>(() => ({
-    ready, user, visit, online, alert, error, call, refresh, people, member, selectPerson,
+    ready, user, visit, online, alert, error, call, refresh, people, member, selectPerson, language, setLanguage, large, setLarge,
     dismissAlert: () => setAlert(null),
     signIn: async (path, body) => {
       const res = await request<{ token: string; user: User }>(null, path, body)
-      if (res.user.role !== 'patient') throw new Error('This app is for patients. Staff use the Wayline website.')
+      if (res.user.role !== 'patient') throw new Error(t('This app is for patients. Staff use the Wayline website.'))
       await saveToken(res.token)
       setToken(res.token); setUser(res.user)
     },
@@ -120,6 +149,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (shown.current === id) { setVisit(next); setError('') }
       void refresh() // the other people's tokens may have changed too
     },
-  }), [ready, user, visit, online, alert, error, call, refresh, people, member, selectPerson, token, clear])
+  }), [ready, user, visit, online, alert, error, call, refresh, people, member, selectPerson, token, clear, language, setLanguage, large, setLarge])
   return <Context value={value}>{children}</Context>
 }

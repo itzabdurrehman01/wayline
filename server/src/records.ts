@@ -121,7 +121,7 @@ export async function addVitals(user: User, fileId: number, r: z.infer<typeof vi
 /** The consultation being held now. Locked, so it can't end while something is added to it. */
 async function consulting(db: Db, user: User, ticketId: number) {
   const { rows: [t] } = await db.query(
-    `SELECT t.id, t.visit_id AS visit, v.file_id AS file, t.queue_id AS queue, t.patient_id, t.member_id, v.patient_name AS name, v.phone, t.status
+    `SELECT t.id, t.visit_id AS visit, v.file_id AS file, t.queue_id AS queue, t.patient_id, t.member_id, v.patient_name AS name, v.language, v.texts, v.phone, t.status
      FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id JOIN staff_queues s ON s.queue_id = q.id AND s.user_id = $2
      WHERE t.id = $1 AND t.day = current_date AND d.kind = 'clinic' FOR SHARE OF t`, [ticketId, user.id])
   if (!t) throw new HttpError(403, 'Only the doctor seeing this patient can do this.')
@@ -162,8 +162,8 @@ export const withdraw = (user: User, table: 'prescriptions' | 'lab_orders', id: 
   return t.visit
 })
 
-export const followUp = (user: User, ticketId: number, w: { day: string; time: string }): Promise<Change> => tx((db) => consulting(db, user, ticketId))
-  .then((t) => book(user, t.queue, { patientId: t.patient_id, memberId: t.member_id, name: t.name, phone: t.phone, fileId: t.file }, w))
+export const followUp = (user: User, ticketId: number, w: { day: string; time: string }): Promise<Change & { bookingId: number }> => tx((db) => consulting(db, user, ticketId))
+  .then((t) => book(user, t.queue, { patientId: t.patient_id, memberId: t.member_id, name: t.name, phone: t.phone, fileId: t.file, language: t.language, texts: t.texts }, w))
 
 type Handled = { visit: number; owner: number | null; person: string | null }
 const HANDLED = `(SELECT v.patient_id FROM visits v WHERE v.id = visit_id) AS owner, (SELECT m.name FROM visits v JOIN members m ON m.id = v.member_id WHERE v.id = visit_id) AS person`

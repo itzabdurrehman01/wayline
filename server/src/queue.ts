@@ -15,6 +15,8 @@ type Ticket = {
   status: string; number: number; checked_in_at: Date | null
 }
 export type Change = { queueIds: number[]; ticketId?: number }
+/** How to reach someone without the app. */
+export type Contact = { language?: 'en' | 'ur'; texts?: boolean }
 
 // NO KEY UPDATE still lets another queue refer a patient here while we work.
 export async function lockQueue(db: Db, id: number): Promise<Queue> {
@@ -84,7 +86,7 @@ export const joinQueue = (user: User, queueId: number, person: Person, checkedIn
 })
 
 /** Without an actor it's the kiosk, which follows the same rules as joining by phone. */
-export const addWalkIn = (actor: User | null, queueId: number, p: { name: string; phone?: string; priorityReason?: string; fileId?: number }): Promise<Change> =>
+export const addWalkIn = (actor: User | null, queueId: number, p: { name: string; phone?: string; priorityReason?: string; fileId?: number } & Contact): Promise<Change> =>
   tx(async (db) => {
     const queue = await lockQueue(db, queueId)
     await assertAccepting(db, queue)
@@ -100,8 +102,8 @@ export const addWalkIn = (actor: User | null, queueId: number, p: { name: string
       if (booked) throw new HttpError(409, `${known.name} has an appointment here today at ${booked.time}. Check them in for it instead.`)
     }
     const { rows: [visit] } = await db.query(
-      'INSERT INTO visits (patient_name, phone, patient_id, member_id, file_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [known?.name ?? p.name, p.phone ?? known?.phone ?? null, known?.owner_id ?? null, known?.member_id ?? null, known?.id ?? await fileFor(db, { ownerId: null, name: p.name, phone: p.phone })])
+      'INSERT INTO visits (patient_name, phone, patient_id, member_id, file_id, language, texts) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+      [known?.name ?? p.name, p.phone ?? known?.phone ?? null, known?.owner_id ?? null, known?.member_id ?? null, known?.id ?? await fileFor(db, { ownerId: null, name: p.name, phone: p.phone }), p.language ?? 'en', !!p.texts])
     const ticketId = await insertTicket(db, {
       visitId: visit.id, patientId: known?.owner_id ?? null, memberId: known?.member_id, queueId, checkedIn: true, priorityReason: p.priorityReason,
     })
@@ -360,8 +362,8 @@ const toStep = ({ visit_id, prefix, minutes, counters, busy, number, ahead, self
   ...t, arrival: toArrival({ self_join, arrived, late, opens, closes }), token: label(prefix, number), ahead, early: !!t.early, wait: ahead === null ? null : estimateWait(ahead, { minutes, counters, busy, starts_in }),
 })
 
-type VisitRow = { id: number; route: number[]; code: string; rating: number | null }
-const VISIT = 'SELECT v.id, v.route, v.code, f.rating FROM visits v LEFT JOIN feedback f ON f.visit_id = v.id WHERE v.day = current_date AND'
+type VisitRow = { id: number; route: number[]; code: string; rating: number | null; language: string; texts: boolean }
+const VISIT = 'SELECT v.id, v.route, v.code, v.language, v.texts, f.rating FROM visits v LEFT JOIN feedback f ON f.visit_id = v.id WHERE v.day = current_date AND'
 
 // Departments finished, the current one, and those to come.
 async function visitView(visit: VisitRow) {
@@ -387,7 +389,7 @@ export async function trackVisit(code: string) {
   if (!visit) throw new HttpError(404, 'This link has ended. Links work only on the day of the visit.')
   const { steps, active, ...rest } = await visitView(visit)
   const open = ({ advice: _private, ...step }: any) => step
-  return { ...rest, steps: steps.map(open), active: active && open(active) }
+  return { ...rest, language: visit.language, texts: visit.texts, steps: steps.map(open), active: active && open(active) }
 }
 
 /** People here today or booked, by part of a name, phone number or token. Staff find only their own queues' patients. */
@@ -446,11 +448,11 @@ export async function visitHistory(patientId: number) {
 
 // Patients who are nearly up and haven't been told yet. Marks them as told.
 // Waits until the doctor is due within 15 minutes; arriving triggers it too.
-export async function takeNearlyUp(queueId: number): Promise<{ patient_id: number; prefix: string; number: number; person: string | null }[]> {
+export async function takeNearlyUp(queueId: number): Promise<number[]> {
   const { rows } = await pool.query(
-    `UPDATE tickets t SET near_notified = true FROM (${LINE}) l, queues q, (${TODAY}) o
-     WHERE o.queue_id = t.queue_id AND o.starts_in <= 15 AND l.id = t.id AND q.id = t.queue_id AND t.queue_id = $1 AND l.ahead <= 2
-       AND NOT t.near_notified AND t.status = 'waiting' AND t.patient_id IS NOT NULL
-     RETURNING t.patient_id, q.prefix, t.number, (SELECT name FROM members m WHERE m.id = t.member_id) AS person`, [queueId])
-  return rows
+    `UPDATE tickets t SET near_notified = true FROM (${LINE}) l, visits v, (${TODAY}) o
+     WHERE o.queue_id = t.queue_id AND o.starts_in <= 15 AND l.id = t.id AND v.id = t.visit_id AND t.queue_id = $1 AND l.ahead <= 2
+       AND NOT t.near_notified AND t.status = 'waiting' AND (t.patient_id IS NOT NULL OR v.texts)
+     RETURNING t.id`, [queueId])
+  return rows.map((r) => r.id)
 }

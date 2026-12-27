@@ -63,18 +63,18 @@ Wayline starts from one problem: patients wait for hours without knowing when th
 
 **Finished when:** the day's bills, payments and refunds match to the last coin.
 
-### Phase 4: Reaching every patient
+### Phase 4: Reaching every patient (part live)
 
-| Feature | Why a hospital needs it | Size | Needs from you |
-|---|---|---|---|
-| Urdu, right to left, in app, kiosk and screens | Many patients don't read English | L | A fluent reader to check it |
-| Spoken calls in more than one language | Older patients listen, they don't read | S | |
-| SMS or WhatsApp alerts | Works without the app | M | A paid provider account |
-| Email confirmations with a calendar file | Fewer missed appointments | S | An email account for sending |
-| Larger text and simple mode | For poor sight or little phone experience | S | |
-| Works on a weak connection | The last known place stays visible, changes send later | M | |
-| Video consultation | Follow-ups without travelling | L | A video service |
-| Android app file | Installs without a browser | S | A free Expo account |
+| Feature | Why a hospital needs it | Size | Needs from you | Status |
+|---|---|---|---|---|
+| Urdu, right to left, in app, kiosk and screens | Many patients don't read English | L | A fluent reader to check it | Live as a draft |
+| Spoken calls in more than one language | Older patients listen, they don't read | S | | Live |
+| SMS or WhatsApp alerts | Works without the app | M | A paid provider account | SMS live in the demo without sending, needs the account |
+| Email confirmations with a calendar file | Fewer missed appointments | S | An email account for sending | Not started |
+| Larger text and simple mode | For poor sight or little phone experience | S | | Larger text live |
+| Works on a weak connection | The last known place stays visible, changes send later | M | | Not started |
+| Video consultation | Follow-ups without travelling | L | A video service | Not started |
+| Android app file | Installs without a browser | S | A free Expo account | Not started |
 
 ### Phase 5: Emergency and wards
 

@@ -5,6 +5,7 @@ import { userFromToken } from './auth.ts'
 import { config } from './config.ts'
 import { pool } from './db.ts'
 import { takeNearlyUp, type Change } from './queue.ts'
+import { tellBooking, tellTicket } from './tell.ts'
 
 let io: Server | undefined
 
@@ -55,9 +56,7 @@ export async function broadcast({ queueIds }: Change) {
     `SELECT DISTINCT patient_id FROM tickets WHERE queue_id = ANY($1) AND day = current_date AND patient_id IS NOT NULL
      AND (status IN ('waiting', 'called', 'serving', 'skipped') OR finished_at > now() - interval '1 minute')`, [queueIds])
   for (const r of rows) io?.to(`user:${r.patient_id}`).emit('visit:changed')
-  for (const id of queueIds) for (const t of await takeNearlyUp(id)) {
-    background(notify(t.patient_id, t.person ? `Almost ${t.person}’s turn` : 'Almost your turn', `Token ${t.prefix}-${String(t.number).padStart(3, '0')} is nearly up. Please be near the room.`))
-  }
+  for (const id of queueIds) for (const ticketId of await takeNearlyUp(id)) background(tellTicket(ticketId, 'near'))
 }
 
 // A slow phone network must not hold up the staff member's click.
@@ -66,12 +65,7 @@ export const background = (work: Promise<unknown>) => { work.catch((err) => cons
 /** Tells every screen about a change, and the patient if they're being called. */
 export async function announce(change: Change, action?: string) {
   await broadcast(change)
-  if ((action === 'called' || action === 'recall') && change.ticketId) {
-    const { rows: [t] } = await pool.query(
-      `SELECT t.patient_id, q.prefix, t.number, c.name AS room, (SELECT name FROM members m WHERE m.id = t.member_id) AS person FROM tickets t JOIN queues q ON q.id = t.queue_id
-       JOIN counters c ON c.id = t.counter_id WHERE t.id = $1`, [change.ticketId])
-    if (t?.patient_id) background(notify(t.patient_id, t.person ? `It’s ${t.person}’s turn` : 'It’s your turn', `Token ${t.prefix}-${String(t.number).padStart(3, '0')}, please go to ${t.room}.`))
-  }
+  if ((action === 'called' || action === 'recall') && change.ticketId) background(tellTicket(change.ticketId, 'called'))
 }
 
 /** Moves booked patients up when their time comes, and sends reminders. */
@@ -85,7 +79,7 @@ export function startClock() {
     try {
       const due = await queuesDue(seconds)
       if (due.length) await broadcast({ queueIds: due })
-      for (const r of await takeReminders()) background(notify(r.patient_id, `${r.person ? `${r.person}’s` : 'Your'} appointment is at ${r.time}`, `${r.queue} is expecting you. If you’re running late, tell us in the app.`))
+      for (const bookingId of await takeReminders()) background(tellBooking(bookingId, 'reminder'))
     } catch (e) { console.error('Clock:', (e as Error).message) }
   }, 30_000)
 }

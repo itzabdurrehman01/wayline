@@ -1,6 +1,7 @@
 import { router } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
+import { t } from '../lib/language'
 import { moneyText, type Bill } from '../lib/api'
 import { useSession } from '../lib/session'
 import { Body, Bold, Button, C, Title } from './ui'
@@ -33,9 +34,9 @@ export function BillDue() {
   if (!due) return null
   return (
     <View style={{ backgroundColor: C.paper, borderRadius: 14, padding: 16, gap: 10 }}>
-      <Bold>To pay</Bold><Title>{money(due)}</Title>
-      {bills?.[0]?.stillHere && <Body style={{ color: C.soft }}>Your visit isn’t finished, so this may change.</Body>}
-      <Button kind="outline" onPress={() => router.push('/bills')}>See the bill</Button>
+      <Bold>{t('To pay')}</Bold><Title>{money(due)}</Title>
+      {bills?.[0]?.stillHere && <Body style={{ color: C.soft }}>{t('Your visit isn’t finished, so this may change.')}</Body>}
+      <Button kind="outline" onPress={() => router.push('/bills')}>{t('See the bill')}</Button>
     </View>
   )
 }

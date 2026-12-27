@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
+import { t } from '../lib/language'
 import type { HospitalInfo } from '../lib/api'
 import { useSession } from '../lib/session'
 import { Body, Bold, C } from './ui'
@@ -20,7 +21,7 @@ function useHospital() {
 export function Notice() {
   const hospital = useHospital()
   if (!hospital?.notice) return null
-  return <View style={{ backgroundColor: C.ink, borderRadius: 10, padding: 14 }}><Bold style={{ color: '#fff' }}>{hospital.name}</Bold><Body style={{ color: '#fff' }}>{hospital.notice}</Body></View>
+  return <View style={{ backgroundColor: C.ink, borderRadius: 10, padding: 14 }}><Bold style={{ color: '#fff' }}>{t(hospital.name)}</Bold><Body style={{ color: '#fff' }}>{t(hospital.notice)}</Body></View>
 }
 
 export function Contact() {
@@ -31,7 +32,7 @@ export function Contact() {
       <Body>{label} <Bold style={{ textDecorationLine: 'underline' }}>{number}</Bold></Body>
     </Pressable>
   ) : null
-  return <View><Bold>{hospital.name}</Bold>{!!hospital.address && <Body>{hospital.address}</Body>}{phone('Phone', hospital.phone)}{phone('Emergency', hospital.emergency)}</View>
+  return <View><Bold>{t(hospital.name)}</Bold>{!!hospital.address && <Body>{t(hospital.address)}</Body>}{phone(t('Phone'), hospital.phone)}{phone(t('Emergency'), hospital.emergency)}</View>
 }
 
 /** Whose visit is on screen. Each person's token shows, so nobody's turn is missed. */
@@ -45,8 +46,8 @@ export function PersonSwitcher() {
   )
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={{ flexGrow: 0 }}>
-      {people.length > 1 && people.map((p) => chip(String(p.id), p.id === null ? 'Me' : p.name.split(' ')[0], p.token, member === p.id, () => selectPerson(p.id)))}
-      {chip('add', people.length > 1 ? 'Edit family' : 'Add family', null, false, () => router.push('/people'))}
+      {people.length > 1 && people.map((p) => chip(String(p.id), p.id === null ? t('Me') : p.name.split(' ')[0], p.token, member === p.id, () => selectPerson(p.id)))}
+      {chip('add', people.length > 1 ? t('Edit family') : t('Add family'), null, false, () => router.push('/people'))}
     </ScrollView>
   )
 }

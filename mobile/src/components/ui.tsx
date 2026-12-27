@@ -1,12 +1,21 @@
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type TextProps } from 'react-native'
+import { isUrdu, speech } from '../lib/language'
+import { Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type TextStyle } from 'react-native'
 
 export const C = { ink: '#10262b', soft: '#4b6268', ground: '#e8eef0', paper: '#ffffff', rule: '#c3d0d4', amber: '#ffc93c', red: '#a8201a' }
-export const F = { body: 'AtkinsonHyperlegible_400Regular', bold: 'AtkinsonHyperlegible_700Bold', sign: 'Overpass_900Black' }
+export const F = { body: 'AtkinsonHyperlegible_400Regular', bold: 'AtkinsonHyperlegible_700Bold', sign: 'Overpass_900Black', urdu: 'NotoNastaliqUrdu_400Regular', urduBold: 'NotoNastaliqUrdu_700Bold' }
 
-export const Body = ({ style, ...p }: TextProps) => <Text {...p} style={[s.body, style]} />
-export const Bold = ({ style, ...p }: TextProps) => <Text {...p} style={[s.body, { fontFamily: F.bold }, style]} />
-export const Title = ({ style, ...p }: TextProps) => <Text accessibilityRole="header" {...p} style={[s.title, style]} />
+// Nastaliq slopes downwards, so it needs far taller lines than Latin letters.
+function shape(base: TextStyle, style: StyleProp<TextStyle>, bold = false): TextStyle {
+  const flat = { ...base, ...StyleSheet.flatten(style) }
+  const size = Math.round((flat.fontSize ?? 17) * speech.scale)
+  if (!isUrdu() || StyleSheet.flatten(style)?.fontFamily === F.sign) return { ...flat, ...(isUrdu() && { textAlign: flat.textAlign ?? 'right' }), fontSize: size, lineHeight: Math.round((flat.lineHeight ?? size * 1.4) * speech.scale) }
+  const small = Math.round(size * (size > 20 ? 0.85 : 0.95)), face = bold ? F.urduBold : F.urdu
+  return { ...flat, fontFamily: Platform.OS === 'web' ? `${F.body}, ${face}` : face, fontSize: small, lineHeight: Math.round(small * 2.15), writingDirection: 'rtl', textAlign: flat.textAlign ?? (Platform.OS === 'web' ? undefined : 'right') }
+}
+export const Body = ({ style, ...p }: TextProps) => <Text {...p} style={shape(s.body, style)} />
+export const Bold = ({ style, ...p }: TextProps) => <Text {...p} style={shape({ ...s.body, fontFamily: F.bold }, style, true)} />
+export const Title = ({ style, ...p }: TextProps) => <Text accessibilityRole="header" {...p} style={shape(s.title, style, true)} />
 export const ErrorText = ({ children }: { children: ReactNode }) => children ? <Bold accessibilityRole="alert" style={{ color: C.red }}>{children}</Bold> : null
 
 export function Button({ children, onPress, disabled, kind = 'solid' }: { children: string; onPress: () => void; disabled?: boolean; kind?: 'solid' | 'outline' | 'light' }) {

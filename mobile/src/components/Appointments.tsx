@@ -1,7 +1,8 @@
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
 import { View } from 'react-native'
-import { dayName, type Appointment } from '../lib/api'
+import { dayName, place, t } from '../lib/language'
+import type { Appointment } from '../lib/api'
 import { useSession } from '../lib/session'
 import { Body, Bold, Button, C, ErrorText, Title } from './ui'
 
@@ -26,33 +27,33 @@ export function Appointments() {
   if (!list.length) return <ErrorText>{error}</ErrorText>
   return (
     <View style={{ gap: 14 }}>
-      <Title>{list.length === 1 ? 'Appointment' : 'Appointments'}</Title>
+      <Title>{list.length === 1 ? t('Appointment') : t('Appointments')}</Title>
       <ErrorText>{error}</ErrorText>
       {list.map((a) => {
         const about = asking?.id === a.id ? asking.about : null
         return (
-          <View key={a.id} style={{ backgroundColor: C.paper, borderRadius: 14, borderLeftWidth: 8, borderLeftColor: a.color, padding: 16, gap: 10 }}>
+          <View key={a.id} style={{ backgroundColor: C.paper, borderRadius: 14, borderStartWidth: 8, borderStartColor: a.color, padding: 16, gap: 10 }}>
             <View>
-              <Title>{a.today ? 'Today' : dayName(a.day)} at {a.time}</Title>
-              <Bold>{a.queue}</Bold>
-              <Body>{a.department}, {a.location.toLowerCase()}</Body>
-              {a.lapsed ? <Body>Your time has passed. Check in when you arrive and you’ll join the end of the line.</Body>
-                : a.lateMinutes > 0 && <Body>We’ve told them you’re about {a.lateMinutes} min late. Your turn is kept.</Body>}
+              <Title>{a.today ? t('Today at {time}', { time: a.time }) : t('{day} at {time}', { day: dayName(a.day), time: a.time })}</Title>
+              <Bold>{t(a.queue)}</Bold>
+              <Body>{place(a.department, a.location)}</Body>
+              {a.lapsed ? <Body>{t('Your time has passed. Check in when you arrive and you’ll join the end of the line.')}</Body>
+                : a.lateMinutes > 0 && <Body>{t('We’ve told them you’re about {n} min late. Your turn is kept.', { n: a.lateMinutes })}</Body>}
             </View>
             {about === 'late' ? <>
-              <Bold>How late will you be?</Bold>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{[10, 20, 30].map((m) => <Button key={m} disabled={busy} onPress={() => act(a, 'late', m)}>{`${m} min`}</Button>)}
-                <Button kind="outline" onPress={() => setAsking(null)}>Go back</Button></View>
+              <Bold>{t('How late will you be?')}</Bold>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{[10, 20, 30].map((m) => <Button key={m} disabled={busy} onPress={() => act(a, 'late', m)}>{t('{n} min', { n: m })}</Button>)}
+                <Button kind="outline" onPress={() => setAsking(null)}>{t('Go back')}</Button></View>
             </> : about === 'cancel' ? <>
-              <Bold>Cancel this appointment? Someone else can then take the time.</Bold>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}><Button disabled={busy} onPress={() => act(a, 'cancel')}>Cancel appointment</Button>
-                <Button kind="outline" onPress={() => setAsking(null)}>Keep it</Button></View>
+              <Bold>{t('Cancel this appointment? Someone else can then take the time.')}</Bold>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}><Button disabled={busy} onPress={() => act(a, 'cancel')}>{t('Cancel appointment')}</Button>
+                <Button kind="outline" onPress={() => setAsking(null)}>{t('Keep it')}</Button></View>
             </> : <>
-              {a.today && <Button onPress={() => router.push('/scan')}>Scan to check in</Button>}
+              {a.today && <Button onPress={() => router.push('/scan')}>{t('Scan to check in')}</Button>}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {a.today && !a.lapsed && <Button kind="outline" onPress={() => setAsking({ id: a.id, about: 'late' })}>I’m running late</Button>}
-                <Button kind="outline" onPress={() => router.push({ pathname: '/book', params: { queue: a.queueId, name: a.queue, move: a.id } })}>Move</Button>
-                <Button kind="outline" onPress={() => setAsking({ id: a.id, about: 'cancel' })}>Cancel</Button>
+                {a.today && !a.lapsed && <Button kind="outline" onPress={() => setAsking({ id: a.id, about: 'late' })}>{t('I’m running late')}</Button>}
+                <Button kind="outline" onPress={() => router.push({ pathname: '/book', params: { queue: a.queueId, name: a.queue, move: a.id } })}>{t('Move')}</Button>
+                <Button kind="outline" onPress={() => setAsking({ id: a.id, about: 'cancel' })}>{t('Cancel')}</Button>
               </View>
             </>}
           </View>

@@ -9,6 +9,7 @@ import { Kiosk } from './Kiosk.tsx'
 import { Landing } from './Landing.tsx'
 import { Poster } from './Poster.tsx'
 import { BillPage, Cashier, MoneyReport, Prices, PrintBill } from './Billing.tsx'
+import { Reach } from './Reach.tsx'
 import { NurseStation, PatientPage, PrintSummary } from './Record.tsx'
 import { Tour } from './Tour.tsx'
 import { Track } from './Track.tsx'
@@ -188,7 +189,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const departments = [...new Map(queues.map((q) => [q.departmentId, q])).values()]
   const home = user.role === 'admin' ? '/admin' : nurse ? '/nurse' : cashier ? '/cashier' : queues[0] ? `/queue/${queues[0].id}` : null
   const waiting = (id: number) => live?.flatMap((d) => d.queues).find((q) => q.id === id)?.waiting
-  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/money', 'Money'], ['/admin/prices', 'Prices'], ['/admin/setup', 'Hospital setup']] : []
+  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/money', 'Money'], ['/admin/prices', 'Prices'], ['/admin/messages', 'Messages and languages'], ['/admin/setup', 'Hospital setup']] : []
   const places = [...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: q.department })),
     ...queues.map((q) => ({ to: `/queue/${q.id}/poster`, name: `${q.name} poster`, group: 'Check-in posters' })), ...departments.map((d) => ({ to: `/display/${d.departmentId}`, name: `${d.department} screen`, group: 'Waiting-room screens' }))]
   return (
@@ -231,6 +232,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
           {user.role === 'admin' && <>
             <Route path="/admin/money" element={<MoneyReport watch={everywhere} />} />
             <Route path="/admin/prices" element={<Prices />} />
+            <Route path="/admin/messages" element={<Reach watch={everywhere} />} />
             <Route path="/admin" element={<Overview />} />
             <Route path="/admin/insights" element={<Insights />} />
             <Route path="/admin/setup" element={<Setup onChange={load} />} />

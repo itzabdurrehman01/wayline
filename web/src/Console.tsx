@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { api, dayName, useLive, type Appointment, type Arrival, type Board, type Department, type Identity, type PatientFile, type Ticket, type User } from './api.ts'
 import { QueueWork, Record } from './Record.tsx'
 import { printSlip, Slip, type SlipData } from './Slip.tsx'
-import { lineStyle } from './ui.tsx'
+import { lineStyle, useHospital } from './ui.tsx'
 
 const since = (iso: string, now: number) => Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000))
 
@@ -214,27 +214,44 @@ function AddPatient({ board, onAdded }: { board: Board; onAdded: (b: Board) => v
   )
 }
 
+/** A phone number and, if texts are set up, whether they agreed to get them and in which language. */
+function Reach() {
+  const [number, setNumber] = useState('')
+  const [texts, setTexts] = useState(false)
+  const [setup, setSetup] = useState({ texts: false, demo: false })
+  const hospital = useHospital()
+  useEffect(() => { api<typeof setup>('/config').then(setSetup).catch(() => {}) }, [])
+  const offer = setup.texts && !!number.trim()
+  return <>
+    <label>Phone (optional)<input name="phone" type="tel" autoComplete="off" value={number} onChange={(e) => setNumber(e.target.value)} /></label>
+    {offer && <label className="check"><input type="checkbox" name="texts" checked={texts} onChange={(e) => setTexts(e.target.checked)} /><span>They want text messages{setup.demo && <small>This is a demo, so no text is really sent.</small>}</span></label>}
+    {offer && texts && hospital?.urdu && <label>Language of the texts<select name="language"><option value="en">English</option><option value="ur">Urdu</option></select></label>}
+  </>
+}
+const reach = (form: HTMLFormElement) => { const { texts, ...rest } = Object.fromEntries(new FormData(form)) as Record<string, string>; return { ...rest, texts: !!texts } as Record<string, any> }
+
 function BookFor({ board, onAdded }: { board: Board; onAdded: (b: Board) => void }) {
   const [days, setDays] = useState<{ day: string; times: string[] }[] | null>(null)
   const [day, setDay] = useState('')
+  const [sent, setSent] = useState(0) // clears the phone and texts after each one
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const booked = board.appointments.map((a) => a.id).join()
   useEffect(() => { api<{ day: string; times: string[] }[]>(`/queues/${board.id}/slots`).then(setDays).catch((e) => setMessage({ ok: false, text: e.message })) }, [board.id, booked])
   const chosen = days?.find((d) => d.day === day) ?? days?.[0]
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const form = e.currentTarget, body = Object.fromEntries(new FormData(form)) as Record<string, string>
+    const form = e.currentTarget, body = reach(form)
     try {
       onAdded(await api<Board>(`/staff/queues/${board.id}/appointments`, body))
       setMessage({ ok: true, text: `Booked ${body.name} for ${dayName(body.day)} at ${body.time}.` })
-      form.reset()
+      form.reset(); setSent((n) => n + 1)
     } catch (err) { setMessage({ ok: false, text: (err as Error).message }) }
   }
   if (days && !days.length) return <p>There are no free times in the next two weeks.</p>
   return (
     <form onSubmit={submit} className="stack">
       <label>Patient name<input name="name" required minLength={2} autoComplete="off" /></label>
-      <label>Phone (optional)<input name="phone" type="tel" autoComplete="off" /></label>
+      <Reach key={sent} />
       <label>Day<select name="day" value={chosen?.day ?? ''} onChange={(e) => setDay(e.target.value)}>{days?.map((d) => <option key={d.day} value={d.day}>{dayName(d.day)}</option>)}</select></label>
       <label>Time<select name="time" key={chosen?.day}>{chosen?.times.map((t) => <option key={t}>{t}</option>)}</select></label>
       <button className="primary" disabled={!chosen}>Book appointment</button>
@@ -246,6 +263,7 @@ function BookFor({ board, onAdded }: { board: Board; onAdded: (b: Board) => void
 function WalkIn({ board: here, onAdded }: { board: Board; onAdded: (b: Board) => void }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string; slip?: SlipData } | null>(null)
   const [priority, setPriority] = useState(false)
+  const [sent, setSent] = useState(0)
   const [name, setName] = useState('')
   const [known, setKnown] = useState<Identity | null>(null)
   const matches = useFiles(known ? '' : name)
@@ -253,9 +271,9 @@ function WalkIn({ board: here, onAdded }: { board: Board; onAdded: (b: Board) =>
     e.preventDefault()
     const form = e.currentTarget
     try {
-      const { token, code, board } = await api<{ token: string; code: string; board: Board }>(`/staff/queues/${here.id}/walk-in`, { ...Object.fromEntries(new FormData(form)), name: known?.name ?? name, fileId: known?.id })
+      const { token, code, board } = await api<{ token: string; code: string; board: Board }>(`/staff/queues/${here.id}/walk-in`, { ...reach(form), name: known?.name ?? name, fileId: known?.id })
       setMessage({ ok: true, text: `Added. Their token is ${token}.`, slip: { token, code, queue: here.name, place: `${here.department}, ${here.location.toLowerCase()}` } })
-      form.reset(); setPriority(false); setName(''); setKnown(null); onAdded(board)
+      form.reset(); setSent((n) => n + 1); setPriority(false); setName(''); setKnown(null); onAdded(board)
     } catch (err) { setMessage({ ok: false, text: (err as Error).message }) }
   }
   return (
@@ -263,7 +281,7 @@ function WalkIn({ board: here, onAdded }: { board: Board; onAdded: (b: Board) =>
       {known ? <p className="known"><span><strong>{known.name}</strong>{describe(known)}</span><button type="button" className="plain" onClick={() => setKnown(null)}>Change</button></p>
         : <label>Patient name<input name="name" required minLength={2} maxLength={80} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></label>}
       {!known && matches.length > 0 && <div className="matches"><p>Been here before?</p>{matches.map((m) => <button key={m.id} type="button" onClick={() => setKnown(m)}><strong>{m.name}</strong><small>{describe(m)}</small></button>)}</div>}
-      <label>Phone (optional)<input name="phone" type="tel" autoComplete="off" /></label>
+      <Reach key={sent} />
       <label className="check"><input type="checkbox" checked={priority} onChange={(e) => setPriority(e.target.checked)} />See before others</label>
       {priority && <label>Reason<input name="priorityReason" required placeholder="Emergency, elderly, disability" /></label>}
       <button className="primary">Add patient</button>

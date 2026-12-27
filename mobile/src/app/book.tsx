@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Body, Bold, Button, C, ErrorText, Title } from '../components/ui'
-import { dayName, type FreeDay } from '../lib/api'
+import { dayName, t } from '../lib/language'
+import type { FreeDay } from '../lib/api'
 import { useSession } from '../lib/session'
 
 /** Books a time, or moves an appointment when `move` holds its number. */
@@ -39,22 +40,22 @@ export default function Book() {
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 18, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
-        <Title>{name}</Title>
-        {member !== null && !move && <Bold>For {people.find((p) => p.id === member)?.name}</Bold>}
+        <Title>{t(name)}</Title>
+        {member !== null && !move && <Bold>{t('For {name}', { name: people.find((p) => p.id === member)?.name ?? '' })}</Bold>}
         {!days && !error && <ActivityIndicator color={C.ink} />}
-        {days && !chosen && <Body>There are no free times in the next two weeks. You can still join the queue on the day.</Body>}
+        {days && !chosen && <Body>{t('There are no free times in the next two weeks. You can still join the queue on the day.')}</Body>}
         {chosen && days && <>
-          <Bold>Day</Bold>
+          <Bold>{t('Day')}</Bold>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
             {days.map((d) => chip(d.day, dayName(d.day), d === chosen, () => { setDay(d.day); setTime('') }))}
           </ScrollView>
-          <Bold>Time</Bold>
+          <Bold>{t('Time')}</Bold>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{chosen.times.map((t) => chip(t, t, t === time, () => setTime(t)))}</View>
-          <Body>Check in when you arrive and you’ll go next once your time comes. If you’re more than 15 minutes late, you join the end of the line, unless you tell us in the app.</Body>
+          <Body>{t('Check in when you arrive and you’ll go next once your time comes. If you’re more than 15 minutes late, you join the end of the line, unless you tell us in the app.')}</Body>
         </>}
         <ErrorText>{error}</ErrorText>
-        {chosen && <Button onPress={save} disabled={busy || !time}>{!time ? 'Choose a time' : `${move ? 'Move to' : 'Book'} ${dayName(chosen.day)} at ${time}`}</Button>}
-        <Button kind="outline" onPress={() => router.back()}>Go back</Button>
+        {chosen && <Button onPress={save} disabled={busy || !time}>{!time ? t('Choose a time') : t(move ? 'Move to {day} at {time}' : 'Book {day} at {time}', { day: dayName(chosen.day), time })}</Button>}
+        <Button kind="outline" onPress={() => router.back()}>{t('Go back')}</Button>
       </ScrollView>
     </SafeAreaView>
   )

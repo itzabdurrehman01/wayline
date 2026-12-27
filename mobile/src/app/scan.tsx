@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Body, Button, ErrorText } from '../components/ui'
+import { t } from '../lib/language'
 import { useSession } from '../lib/session'
 
 export default function Scan() {
@@ -21,17 +22,17 @@ export default function Scan() {
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1, padding: 16, gap: 16 }}>
       {!permission.granted ? <>
-        <Body>Wayline needs the camera to read the check-in poster. You can also check in at reception.</Body>
-        <Button onPress={requestPermission}>Allow camera</Button>
+        <Body>{t('Wayline needs the camera to read the check-in poster. You can also check in at reception.')}</Body>
+        <Button onPress={requestPermission}>{t('Allow camera')}</Button>
       </> : <>
-        <Body>Point the camera at the poster by your waiting area{member ? ` to check in ${people.find((p) => p.id === member)?.name}` : ''}.</Body>
+        <Body>{member ? t('Point the camera at the poster by your waiting area to check in {name}.', { name: people.find((p) => p.id === member)?.name ?? '' }) : t('Point the camera at the poster by your waiting area.')}</Body>
         <View style={{ flex: 1, borderRadius: 6, overflow: 'hidden' }}>
           <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { void onScan(data) }} />
         </View>
         <ErrorText>{error}</ErrorText>
-        {!!error && <Button onPress={() => { handled.current = false; setError('') }}>Scan again</Button>}
+        {!!error && <Button onPress={() => { handled.current = false; setError('') }}>{t('Scan again')}</Button>}
       </>}
-      <Button kind="outline" onPress={() => router.back()}>Cancel</Button>
+      <Button kind="outline" onPress={() => router.back()}>{t('Cancel')}</Button>
     </SafeAreaView>
   )
 }

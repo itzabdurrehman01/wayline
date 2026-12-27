@@ -48,6 +48,22 @@ async function seedPrices(db: Db) {
   await db.query(`INSERT INTO payers (name, percent) VALUES ('Northwind Health (invented)', 80), ('Harbour Works staff plan (invented)', 100) ON CONFLICT DO NOTHING`)
 }
 
+const URDU: Record<string, string> = {
+  'Harbour Road Hospital': 'ہاربر روڈ ہسپتال', 'Outpatients': 'او پی ڈی', 'Laboratory': 'لیبارٹری', 'Pharmacy': 'فارمیسی',
+  'Ground floor': 'گراؤنڈ فلور', 'First floor': 'پہلی منزل', 'Main entrance': 'مرکزی دروازہ',
+  'Dr. Sana Malik': 'ڈاکٹر ثنا ملک', 'Dr. Omar Reyes': 'ڈاکٹر عمر رئیس', 'Dr. Lena Fischer': 'ڈاکٹر لینا فشر',
+  'General medicine': 'عام امراض', 'Children': 'بچوں کے امراض', 'Heart': 'دل کے امراض',
+  'Blood and samples': 'خون اور نمونے', 'Blood tests and sample drop-off': 'خون کے ٹیسٹ اور نمونے جمع کرانا', 'Medicine collection': 'ادویات کی وصولی', 'Prescriptions': 'نسخے',
+  'Room 1': 'کمرہ 1', 'Room 2': 'کمرہ 2', 'Room 3': 'کمرہ 3', 'Booth 1': 'بوتھ 1', 'Booth 2': 'بوتھ 2', 'Window 1': 'کھڑکی 1', 'Window 2': 'کھڑکی 2',
+  'Flu vaccines are given every morning at Outpatients. No appointment needed.': 'فلو کی ویکسین ہر صبح او پی ڈی میں لگائی جاتی ہے۔ اپائنٹمنٹ کی ضرورت نہیں۔',
+}
+/** Draft Urdu for the demo hospital's names, added once. */
+async function seedUrdu(db: Db) {
+  if ((await db.query(`SELECT 1 FROM wordings UNION ALL SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'admin@demo.test') LIMIT 1`)).rowCount) return
+  await db.query('INSERT INTO wordings SELECT * FROM unnest($1::text[], $2::text[])', [Object.keys(URDU), Object.values(URDU)])
+  await db.query('UPDATE hospital SET urdu = true')
+}
+
 export async function seed() {
   await migrate()
   await pool.query(
@@ -60,6 +76,7 @@ export async function seed() {
       for (const p of PEOPLE.filter((p) => p.role === 'nurse' || p.role === 'cashier')) await db.query(
         `INSERT INTO users (name, email, password_hash, role) SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM users WHERE email = 'admin@demo.test') ON CONFLICT DO NOTHING`, [p.name, p.email, hash, p.role])
       await seedPrices(db)
+      await seedUrdu(db)
       return false
     }
     for (const d of DEPARTMENTS) {
@@ -79,6 +96,7 @@ export async function seed() {
       await db.query('INSERT INTO staff_queues SELECT $1, id FROM queues WHERE prefix = ANY($2)', [u.id, p.prefixes])
     }
     await seedPrices(db)
+    await seedUrdu(db)
     return true
   })
 }

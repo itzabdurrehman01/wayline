@@ -4,7 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { useBills } from '../components/Bills'
 import { PersonSwitcher } from '../components/Hospital'
 import { Body, Bold, Button, C, ErrorText, Title } from '../components/ui'
-import { dayName, type Bill } from '../lib/api'
+import { dayName, t } from '../lib/language'
+import type { Bill } from '../lib/api'
 import { useSession } from '../lib/session'
 
 const WAYS = { cash: 'cash', card: 'card', online: 'online (test)' }
@@ -19,7 +20,7 @@ export default function Bills() {
         <PersonSwitcher />
         <ErrorText>{error}</ErrorText>
         {!bills && !error && <ActivityIndicator color={C.ink} />}
-        {bills?.length === 0 && <Body>No bills yet. After you see a doctor, the cost appears here.</Body>}
+        {bills?.length === 0 && <Body>{t('No bills yet. After you see a doctor, the cost appears here.')}</Body>}
         {bills?.map((b) => <OneBill key={`${member}-${b.id}`} bill={b} money={money} demo={demo} reload={load} />)}
       </ScrollView>
     </SafeAreaView>
@@ -46,17 +47,17 @@ function OneBill({ bill: b, money, demo, reload }: { bill: Bill; money: (c: numb
   return (
     <View style={{ backgroundColor: C.paper, borderRadius: 14, padding: 16, gap: 12 }}>
       <Title style={{ fontSize: 22 }}>{dayName(b.day)}</Title>
-      {b.charges.map((c) => <Line key={c.id} name={c.quantity > 1 ? `${c.name} × ${c.quantity}` : c.name} value={c.unitPrice === null ? 'Price to follow' : money(c.unitPrice * c.quantity)} />)}
+      {b.charges.map((c) => <Line key={c.id} name={c.quantity > 1 ? `${t(c.name)} × ${c.quantity}` : t(c.name)} value={c.unitPrice === null ? t('Price to follow') : money(c.unitPrice * c.quantity)} />)}
       {b.discount > 0 && <Line name="Discount" value={money(-b.discount)} />}
-      {b.payer && <Line name={`${b.payer} pays ${b.payerPercent}%`} value={money(-b.payerShare)} />}
-      {b.payments.map((p) => <Line key={p.id} name={`${p.kind === 'refund' ? 'Refund' : 'Paid'} by ${WAYS[p.method]}`} value={p.kind === 'refund' ? money(p.amount) : money(-p.amount)} />)}
-      <View style={{ borderTopWidth: 2, borderTopColor: C.ink, paddingTop: 12 }}><Line bold name={b.due < 0 ? 'The hospital owes you' : b.due ? 'Left to pay' : b.unpriced ? 'So far' : 'Paid in full'} value={money(Math.abs(b.due))} /></View>
-      {b.stillHere && <Body style={{ color: C.soft }}>Your visit isn’t finished, so this may change.</Body>}
+      {b.payer && <Line name={t('{name} pays {n}%', { name: b.payer, n: b.payerPercent! })} value={money(-b.payerShare)} />}
+      {b.payments.map((p) => <Line key={p.id} name={t(p.kind === 'refund' ? 'Refund by {way}' : 'Paid by {way}', { way: WAYS[p.method] })} value={p.kind === 'refund' ? money(p.amount) : money(-p.amount)} />)}
+      <View style={{ borderTopWidth: 2, borderTopColor: C.ink, paddingTop: 12 }}><Line bold name={b.due < 0 ? t('The hospital owes you') : b.due ? t('Left to pay') : b.unpriced ? t('So far') : t('Paid in full')} value={money(Math.abs(b.due))} /></View>
+      {b.stillHere && <Body style={{ color: C.soft }}>{t('Your visit isn’t finished, so this may change.')}</Body>}
       <ErrorText>{error}</ErrorText>
-      {b.due > 0 && (!demo ? <Body>Pay at the cashier.</Body> : paying ? <>
-        <Body style={{ backgroundColor: C.amber, padding: 14, borderRadius: 10 }}>This is a pretend payment for the demo. No money moves, and you won’t be asked for a card.</Body>
-        <Button disabled={busy} onPress={pay}>{`Pay ${money(b.due)} in test mode`}</Button><Button kind="outline" onPress={() => setPaying(false)}>Not now</Button>
-      </> : <Button onPress={() => setPaying(true)}>Pay online</Button>)}
+      {b.due > 0 && (!demo ? <Body>{t('Pay at the cashier.')}</Body> : paying ? <>
+        <Body style={{ backgroundColor: C.amber, padding: 14, borderRadius: 10 }}>{t('This is a pretend payment for the demo. No money moves, and you won’t be asked for a card.')}</Body>
+        <Button disabled={busy} onPress={pay}>{t('Pay {money} in test mode', { money: money(b.due) })}</Button><Button kind="outline" onPress={() => setPaying(false)}>{t('Not now')}</Button>
+      </> : <Button onPress={() => setPaying(true)}>{t('Pay online')}</Button>)}
     </View>
   )
 }

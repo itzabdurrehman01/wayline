@@ -7,11 +7,20 @@ if (existsSync(envFile)) process.loadEnvFile(envFile)
 const production = process.env.NODE_ENV === 'production'
 if (production && !process.env.JWT_SECRET) throw new Error('Set JWT_SECRET before starting in production.')
 
+const { TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_FROM: from } = process.env
+const port = Number(process.env.PORT ?? 4000)
+
 export const config = {
   production,
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5433/hospital_queue',
   jwtSecret: process.env.JWT_SECRET ?? 'development-only-secret',
-  port: Number(process.env.PORT ?? 4000),
+  port,
+  // Where patients reach this site, for links in text messages.
+  publicUrl: (process.env.PUBLIC_URL ?? (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : `http://localhost:${port}`)).replace(/\/$/, ''),
+  // Texts are offered only when all three are set. `from` is a number, a sender name or a messaging service.
+  twilio: sid && token && from ? { sid, token, from } : null as { sid: string; token: string; from: string } | null,
+  // Added to numbers written the local way, starting with 0. Pakistan is 92.
+  phoneCountry: (process.env.PHONE_COUNTRY ?? '').replace(/\D/g, ''),
   webOrigins: (process.env.WEB_ORIGINS ?? (production ? '' : 'http://localhost:5173,http://localhost:8081')).split(',').filter(Boolean),
   demo: process.env.DEMO_MODE === 'true',
   // How many proxies the host puts in front, so limits count visitors, not the proxy.

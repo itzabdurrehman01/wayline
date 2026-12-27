@@ -1,4 +1,5 @@
 import { View } from 'react-native'
+import { place, t } from '../lib/language'
 import type { Visit } from '../lib/api'
 import { Body, Bold, C } from './ui'
 
@@ -20,11 +21,11 @@ export function Journey({ visit }: { visit: Pick<Visit, 'steps' | 'planned'> }) 
               {next && <View style={{ position: 'absolute', top: 14, bottom: -14, width: 8, backgroundColor: next.color, opacity: next.status === 'planned' ? 0.35 : 1 }} />}
               <View style={{ width: 28, height: 28, borderRadius: 14, borderWidth: 6, borderColor: stop.color, backgroundColor: stop.status === 'done' ? stop.color : here ? C.amber : C.ground }} />
             </View>
-            <View style={{ flex: 1, paddingLeft: 10 }}>
-              <Bold>{stop.department}</Bold>
-              <Body style={{ color: C.soft }}>{stop.queue}, {stop.location.toLowerCase()}</Body>
+            <View style={{ flex: 1, paddingStart: 10 }}>
+              <Bold>{t(stop.department)}</Bold>
+              <Body style={{ color: C.soft }}>{place(stop.queue, stop.location)}</Body>
             </View>
-            <Bold style={{ color: here ? C.ink : C.soft }}>{STATUS[stop.status]}</Bold>
+            <Bold style={{ color: here ? C.ink : C.soft }}>{t(STATUS[stop.status])}</Bold>
           </View>
         )
       })}

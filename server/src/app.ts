@@ -11,7 +11,7 @@ import { DEMO_ROLES, demoUser } from './demo.ts'
 import { HttpError } from './errors.ts'
 import * as queue from './queue.ts'
 import { readInsights, recentActivity } from './insights.ts'
-import { announce, background, broadcast, disconnectUser, notify, refreshPatient } from './realtime.ts'
+import { announce, background, broadcast, disconnectUser, refreshPatient } from './realtime.ts'
 import * as booking from './appointments.ts'
 import { assertKiosk, hospitalBody, hospitalInfo, kioskCode, newKioskCode, saveHospital } from './hospital.ts'
 import { addPerson, findPerson, listPeople, removePerson } from './people.ts'
@@ -19,6 +19,9 @@ import { billingRoutes } from './billing-routes.ts'
 import { recordRoutes } from './records-routes.ts'
 import { resetPassword, sendResetCode } from './reset.ts'
 import { serveSites } from './static.ts'
+import { tellBooking, tellTicket, tellWaiting } from './tell.ts'
+import { fullNumber, recentTexts, textsOn } from './texts.ts'
+import { saveWording, showUrdu, urduNames, wordingSetup } from './wording.ts'
 import { email, id, name, password, phone, day, time } from './validate.ts'
 
 // 15-minute limits per visitor.
@@ -26,6 +29,15 @@ const limitBy = (limit: number, error: string, skipSuccessfulRequests = false) =
   windowMs: 15 * 60_000, limit, skipSuccessfulRequests, standardHeaders: true, legacyHeaders: false, message: { error },
   keyGenerator: (req: Request) => ipKeyGenerator((config.clientIpHeader && req.get(config.clientIpHeader)) || req.ip || ''),
 })
+
+const language = z.enum(['en', 'ur'])
+/** How to reach someone added at the desk or kiosk. Texts need a number that can really receive them. */
+const contact = { name, phone, language: language.default('en'), texts: z.boolean().default(false) }
+function assertTextable(p: { phone?: string | null; texts?: boolean }) {
+  if (!p.texts) return
+  if (!textsOn()) throw new HttpError(409, 'Text messages aren’t set up at this hospital.')
+  if (!p.phone || !fullNumber(p.phone)) throw new HttpError(400, 'To get texts, enter the full phone number with its country code, like +92 300 1234567.')
+}
 
 export function createApp(demo = config.demo) {
   const app = express()
@@ -41,8 +53,9 @@ export function createApp(demo = config.demo) {
 
   app.get('/api/health', async (_req, res) => { await pool.query('SELECT 1'); res.json({ ok: true }) })
 
-  app.get('/api/config', async (_req, res) => { res.json({ demo, ...(demo && { kiosk: await kioskCode() }) }) })
+  app.get('/api/config', async (_req, res) => { res.json({ demo, texts: textsOn(), ...(demo && { kiosk: await kioskCode() }) }) })
   app.get('/api/hospital', async (_req, res) => { res.json(await hospitalInfo()) })
+  app.get('/api/names', async (_req, res) => { res.json(await urduNames()) })
 
   if (demo) {
     const off = () => { throw new HttpError(403, 'This is switched off in the public demo.') }
@@ -93,9 +106,11 @@ export function createApp(demo = config.demo) {
   app.get('/api/map', async (_req, res) => { res.json(await queue.hospitalMap()) })
   app.post('/api/kiosk/:code', limitBy(150, 'The kiosk is busy. Please go to reception.'), async (req, res) => {
     await assertKiosk(req.params.code as string)
-    const { queueId, ...patientDetails } = z.object({ queueId: id, name, phone }).parse(req.body)
+    const { queueId, ...patientDetails } = z.object({ queueId: id, ...contact }).parse(req.body)
+    assertTextable(patientDetails)
     const change = await queue.addWalkIn(null, queueId, patientDetails)
     await announce(change)
+    if (patientDetails.texts) background(tellTicket(change.ticketId!, 'joined'))
     const { rows: [v] } = await pool.query('SELECT v.code FROM visits v JOIN tickets t ON t.visit_id = v.id WHERE t.id = $1', [change.ticketId])
     const visit = await queue.trackVisit(v.code)
     res.status(201).json({ code: v.code, token: visit.active.token, ahead: visit.active.ahead, wait: visit.active.wait })
@@ -106,6 +121,12 @@ export function createApp(demo = config.demo) {
     const { rating } = z.object({ rating: z.number().int().min(1).max(5) }).parse(req.body)
     res.json(await queue.rateVisit(code.parse(req.params.code), rating))
   })
+  // Every text carries this link, so whoever gets them by mistake can end them too.
+  app.post('/api/track/:code/texts-off', async (req, res) => {
+    const link = code.parse(req.params.code)
+    await pool.query('UPDATE visits SET texts = false WHERE id = $1', [(await queue.trackVisit(link)).id])
+    res.json(await queue.trackVisit(link))
+  })
 
   // ---- Patients ----
   const patient = requireRole('patient')
@@ -113,6 +134,17 @@ export function createApp(demo = config.demo) {
   const memberId = id.nullish()
   const personIn = async (req: Request) => findPerson(req.user, req.method === 'GET' ? memberId.parse(req.query.member || null) : memberId.parse(req.body?.memberId))
   const visitOf = async (req: Request) => queue.currentVisit(req.user.id, (await personIn(req)).memberId)
+  const settings = async (userId: number) => ({ ...(await pool.query('SELECT language, texts, phone FROM users WHERE id = $1', [userId])).rows[0], textsOn: textsOn() })
+  app.get('/api/my/settings', patient, async (req, res) => { res.json(await settings(req.user.id)) })
+  app.put('/api/my/settings', patient, async (req, res) => {
+    const body = z.object({ language: language.optional(), texts: z.boolean().optional(), phone }).parse(req.body)
+    if (body.texts) assertTextable({ texts: true, phone: body.phone ?? req.user.phone })
+    // A new number means asking again, so texts never follow to someone who didn't agree.
+    await pool.query(
+      `UPDATE users SET language = coalesce($2, language), texts = coalesce($3, CASE WHEN $4::text IS DISTINCT FROM phone AND $4 IS NOT NULL THEN false END, texts), phone = coalesce($4, phone) WHERE id = $1`,
+      [req.user.id, body.language ?? null, body.texts ?? null, body.phone ?? null])
+    res.json(await settings(req.user.id))
+  })
   app.get('/api/my/people', patient, async (req, res) => { res.json(await listPeople(req.user)) })
   app.post('/api/my/people', patient, async (req, res) => {
     const added = await addPerson(req.user, z.object({ name }).parse(req.body).name)
@@ -201,10 +233,12 @@ export function createApp(demo = config.demo) {
     res.json(row)
   })
   app.post('/api/staff/queues/:id/walk-in', requireRole('reception', 'admin'), async (req, res) => {
-    const body = z.object({ name, phone, fileId: id.optional(), priorityReason: z.string().trim().max(120).optional().transform((v) => v || undefined) }).parse(req.body)
+    const body = z.object({ ...contact, fileId: id.optional(), priorityReason: z.string().trim().max(120).optional().transform((v) => v || undefined) }).parse(req.body)
     const queueId = id.parse(req.params.id)
+    assertTextable(body)
     const change = await queue.addWalkIn(req.user, queueId, body)
     await announce(change)
+    if (body.texts) background(tellTicket(change.ticketId!, 'joined'))
     const board = await queue.queueBoard(queueId)
     const ticket = board.tickets.find((t: { id: number }) => t.id === change.ticketId)
     res.status(201).json({ token: ticket?.token, code: ticket?.code, board })
@@ -219,12 +253,7 @@ export function createApp(demo = config.demo) {
     const { status } = z.object({ status: z.enum(['open', 'paused', 'closed']) }).parse(req.body)
     const queueId = id.parse(req.params.id)
     await announce(await queue.setQueueStatus(req.user, queueId, status))
-    if (status === 'paused') {
-      const { rows } = await pool.query(
-        `SELECT t.patient_id, q.name FROM tickets t JOIN queues q ON q.id = t.queue_id
-         WHERE q.id = $1 AND t.day = current_date AND t.status = 'waiting' AND t.patient_id IS NOT NULL`, [queueId])
-      for (const r of rows) background(notify(r.patient_id, 'Your queue is paused', `${r.name} is delayed. You keep your place.`))
-    }
+    if (status === 'paused') background(tellWaiting(queueId, 'paused'))
     res.json(await queue.queueBoard(queueId))
   })
   app.post('/api/staff/queues/:id/arrival', async (req, res) => {
@@ -233,14 +262,7 @@ export function createApp(demo = config.demo) {
     const before = (await queue.queueBoard(queueId)).arrival
     if (!before) throw new HttpError(409, 'This queue doesn’t track arrivals.')
     await announce(await queue.setArrival(req.user, queueId, body))
-    if (body.arrived ? !before.arrived : body.lateMinutes > 0 && body.lateMinutes !== before.lateMinutes) {
-      const { rows } = await pool.query(
-        `SELECT t.patient_id, q.name FROM tickets t JOIN queues q ON q.id = t.queue_id
-         WHERE q.id = $1 AND t.day = current_date AND t.status = 'waiting' AND t.patient_id IS NOT NULL`, [queueId])
-      for (const r of rows) background(body.arrived
-        ? notify(r.patient_id, `${r.name} has arrived`, 'Patients are being seen now.')
-        : notify(r.patient_id, `${r.name} is running late`, `Expect a delay of about ${body.lateMinutes} minutes. You keep your place.`))
-    }
+    if (body.arrived ? !before.arrived : body.lateMinutes > 0 && body.lateMinutes !== before.lateMinutes) background(tellWaiting(queueId, body.arrived ? 'arrived' : 'late', { minutes: body.lateMinutes }))
     res.json(await queue.queueBoard(queueId))
   })
   app.post('/api/staff/queues/:id/move', async (req, res) => {
@@ -248,16 +270,16 @@ export function createApp(demo = config.demo) {
     const queueId = id.parse(req.params.id)
     const { moved, ...change } = await queue.moveTickets(req.user, queueId, to, ticketIds)
     await announce(change)
-    const { rows } = await pool.query(
-      `SELECT t.patient_id, q.name, q.prefix || '-' || lpad(t.number::text, 3, '0') AS token, (SELECT name FROM members m WHERE m.id = t.member_id) AS person
-       FROM tickets t JOIN queues q ON q.id = t.queue_id WHERE t.id = ANY($1) AND t.patient_id IS NOT NULL`, [moved])
-    for (const r of rows) background(notify(r.patient_id, `${r.person ? `${r.person} is` : 'You’re'} now with ${r.name}`, `The new token is ${r.token}. You don’t need to do anything.`))
+    for (const ticketId of moved) background(tellTicket(ticketId, 'moved'))
     res.json(await queue.queueBoard(queueId))
   })
   app.post('/api/staff/queues/:id/appointments', requireRole('reception', 'admin'), async (req, res) => {
-    const { name: patientName, phone: patientPhone, ...w } = z.object({ name, phone, day, time }).parse(req.body)
+    const { day: on, time: at, ...person } = z.object({ ...contact, day, time }).parse(req.body)
+    assertTextable(person)
     const queueId = id.parse(req.params.id)
-    await announce(await booking.book(req.user, queueId, { patientId: null, name: patientName, phone: patientPhone }, w))
+    const { bookingId, ...change } = await booking.book(req.user, queueId, { patientId: null, ...person }, { day: on, time: at })
+    await announce(change)
+    if (person.texts) background(tellBooking(bookingId, 'booked'))
     res.status(201).json(await queue.queueBoard(queueId))
   })
   app.post('/api/staff/appointments/:id/:action', staff, async (req, res) => {
@@ -265,7 +287,7 @@ export function createApp(demo = config.demo) {
     const b = await booking.getBooking(id.parse(req.params.id))
     await assertQueueAccess(req.user, b.queue_id)
     await announce(action === 'arrive' ? await booking.arrive(req.user, b.id) : await booking.cancel(req.user, b))
-    if (action === 'cancel' && b.patient_id) background(notify(b.patient_id, b.member_id ? `${b.patient_name}’s appointment was cancelled` : 'Your appointment was cancelled', `${b.queue}, ${b.day} at ${b.time}. Book another time in the app, or call the hospital.`))
+    if (action === 'cancel') background(tellBooking(b.id, 'cancelled'))
     refreshPatient(b.patient_id)
     res.json(await queue.queueBoard(b.queue_id))
   })
@@ -298,6 +320,13 @@ export function createApp(demo = config.demo) {
   app.get('/api/admin/activity', admin, async (_req, res) => { res.json(await recentActivity()) })
   app.get('/api/admin/setup', admin, async (_req, res) => { res.json(await setup.readSetup()) })
   app.put('/api/admin/hospital', admin, async (req, res) => { await saveHospital(hospitalBody.parse(req.body)); res.json({}) })
+  app.get('/api/admin/texts', admin, async (_req, res) => { res.json(await recentTexts()) })
+  app.get('/api/admin/names', admin, async (_req, res) => { res.json(await wordingSetup()) })
+  app.put('/api/admin/names', admin, async (req, res) => {
+    const body = z.union([z.object({ show: z.boolean() }), z.object({ english: z.string().min(1).max(200), urdu: z.string().trim().max(400) })]).parse(req.body)
+    await ('show' in body ? showUrdu(body.show) : saveWording(body.english, body.urdu))
+    res.json(await wordingSetup())
+  })
   app.post('/api/admin/kiosk', admin, async (_req, res) => { await newKioskCode(); res.json({}) })
   app.post('/api/admin/days', admin, async (req, res) => {
     const body = z.object({
@@ -307,11 +336,11 @@ export function createApp(demo = config.demo) {
     if ((await pool.query('SELECT $1::date < current_date AS past', [body.day])).rows[0].past) throw new HttpError(400, 'Choose today or a later day.')
     const { inTheWay, cancelled } = await booking.changeDay(req.user, body)
     if (!inTheWay) await announce({ queueIds: body.queueIds })
-    for (const b of cancelled) if (b.patient_id) {
-      background(notify(b.patient_id, b.member_id ? `${b.patient_name}’s appointment was cancelled` : 'Your appointment was cancelled', `${b.queue} isn’t available on ${b.day} at ${b.time}. Book another time in the app.`))
+    for (const b of cancelled) {
+      background(tellBooking(b.id, 'cancelled'))
       refreshPatient(b.patient_id)
     }
-    res.json({ saved: !inTheWay, inTheWay, toCall: cancelled.filter((b) => !b.patient_id).length })
+    res.json({ saved: !inTheWay, inTheWay, toCall: cancelled.filter((b) => !b.patient_id && !b.texts).length })
   })
   app.delete('/api/admin/days/:queueId/:day', admin, async (req, res) => {
     const queueId = id.parse(req.params.queueId)
