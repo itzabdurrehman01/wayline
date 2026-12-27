@@ -54,7 +54,7 @@ export async function insertTicket(db: pg.PoolClient, t: NewTicket): Promise<num
   return ticket.id
 }
 
-async function assertAccepting(db: Db, queue: Queue) {
+export async function assertAccepting(db: Db, queue: Queue) {
   if (queue.emergency) return // never full, never closed
   if (queue.status !== 'open') throw new HttpError(409, `${queue.name} isn’t taking new patients right now.`)
   const { rows: [{ count }] } = await db.query(
@@ -65,7 +65,7 @@ async function assertAccepting(db: Db, queue: Queue) {
 
 // Patients can join from midnight until closing time on days the doctor works.
 // Reception can still add someone outside those hours.
-async function assertHours(db: Db, queue: Queue) {
+export async function assertHours(db: Db, queue: Queue) {
   const { rows: [h] } = await db.query('SELECT working, closes <= localtime AS over FROM day_hours($1, current_date)', [queue.id])
   if (!h.working) throw new HttpError(409, `${queue.name} isn’t seeing patients today.`)
   if (h.over) throw new HttpError(409, `${queue.name} has finished for today.`)
@@ -405,7 +405,7 @@ export async function searchPatients(user: User, text: string) {
   const { rows } = await pool.query(
     `WITH found AS (
        SELECT DISTINCT ON (t.visit_id) 'ticket' AS kind, t.id, t.queue_id, v.patient_name AS name, v.phone, t.status,
-              q.prefix || '-' || lpad(t.number::text, 3, '0') AS label, NULL::date AS day
+              q.prefix || '-' || lpad(t.number::text, greatest(3, length(t.number::text)), '0') AS label, NULL::date AS day
        FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN queues q ON q.id = t.queue_id WHERE t.day = current_date ORDER BY t.visit_id, t.id DESC),
      booked AS (
        SELECT 'appointment', a.id, a.queue_id, a.patient_name, a.phone, a.status, to_char(a.at, 'HH24:MI'), a.day FROM appointments a WHERE a.status = 'booked' AND a.day >= current_date)

@@ -55,7 +55,7 @@ export async function readInsights(days: number) {
 export async function recentActivity() {
   const { rows } = await pool.query(
     `SELECT a.id, a.at, a.action, a.detail, u.name AS actor, u.role = 'patient' AS "byPatient", q.name AS queue, d.color,
-            CASE WHEN t.id IS NOT NULL THEN q.prefix || '-' || lpad(t.number::text, 3, '0') END AS token
+            CASE WHEN t.id IS NOT NULL THEN q.prefix || '-' || lpad(t.number::text, greatest(3, length(t.number::text)), '0') END AS token
      FROM audit_log a JOIN queues q ON q.id = a.queue_id JOIN departments d ON d.id = q.department_id
      LEFT JOIN users u ON u.id = a.actor_id LEFT JOIN tickets t ON t.id = a.ticket_id
      WHERE a.at >= current_date ORDER BY a.id DESC LIMIT 25`)

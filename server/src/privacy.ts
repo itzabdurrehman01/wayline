@@ -43,6 +43,8 @@ export async function everything(user: User) {
     appointments: await rows(`SELECT a.patient_name AS name, a.day, to_char(a.at, 'HH24:MI') AS time, q.name AS with, a.status FROM appointments a JOIN queues q ON q.id = a.queue_id WHERE a.patient_id = $1 ORDER BY a.day DESC, a.at DESC`),
     bills: await rows(`SELECT v.day, v.patient_name AS name, m.total, m.paid, m.due FROM bills b JOIN bill_totals m ON m.bill_id = b.id JOIN visits v ON v.id = b.visit_id WHERE v.patient_id = $1 ORDER BY v.day DESC`),
     choices: await rows(`SELECT kind, given, at FROM consents WHERE user_id = $1 OR file_id IN (SELECT id FROM patient_files WHERE owner_id = $1) ORDER BY id`),
+    questions: await rows(`SELECT topic, text, at, answer, answered_at AS "answeredAt" FROM questions WHERE user_id = $1 ORDER BY id DESC`),
+    repeatMedicines: await rows(`SELECT p.medicine, r.note, r.at, r.status, r.reply FROM repeat_requests r JOIN prescriptions p ON p.id = r.prescription_id WHERE r.user_id = $1 ORDER BY r.id DESC`),
     openedBy: await rows(`SELECT f.name AS file, u.name AS by, w.at FROM file_views w JOIN users u ON u.id = w.user_id JOIN patient_files f ON f.id = w.file_id WHERE f.owner_id = $1
       UNION ALL SELECT f.name, c.name, r.at FROM connection_reads r JOIN connections c ON c.id = r.connection_id JOIN patient_files f ON f.id = r.file_id WHERE f.owner_id = $1 ORDER BY at DESC`),
     records: await Promise.all(files.map(async (f) => ({ name: f.name, number: f.number, fhir: bundle(await recordOf(f.id), 'collection') }))),
@@ -67,6 +69,7 @@ export function copyPage(d: Awaited<ReturnType<typeof everything>>, token: strin
 <section><h2>Your account</h2>${table('Details', [['Name', d.account.name], ['Email', d.account.email], ['Phone', d.account.phone || 'None'], ['Since', day(d.account.since)]])}${
   table('Your choices', d.choices.map((c) => [day(c.at), c.kind === 'texts' ? 'Text messages' : 'Sharing with other health systems', c.given ? 'Yes' : 'No']))}${
   table('Appointments', d.appointments.map((a) => [day(a.day), a.time, a.name, a.with, a.status]))}${table('Bills', d.bills.map((b) => [day(b.day), b.name, `Total ${(b.total / 100).toFixed(2)}`, `Paid ${(b.paid / 100).toFixed(2)}`]))}${
+  table('Your questions', d.questions.map((q) => [day(q.at), q.text, q.answer ?? 'Not answered yet']))}${table('Medicines asked for again', d.repeatMedicines.map((r) => [day(r.at), r.medicine, r.status, r.reply]))}${
   table('Who opened your files', d.openedBy.map((o) => [day(o.at), o.by, o.file]))}</section>${d.records.map(person).join('')}</html>`
 }
 
@@ -89,7 +92,8 @@ export async function closeAccount(user: User, typed: string | null): Promise<{ 
     const { rows: freed } = await db.query(`UPDATE appointments SET status = 'cancelled' WHERE patient_id = $1 AND status = 'booked' AND day >= current_date RETURNING queue_id`, [user.id])
     await db.query('UPDATE patient_files SET owner_id = NULL, member_id = NULL, sharing = false WHERE owner_id = $1', [user.id])
     await db.query(`UPDATE members SET name = 'Removed', archived_at = coalesce(archived_at, now()) WHERE owner_id = $1`, [user.id])
-    for (const table of ['push_tokens', 'password_resets', 'phone_checks', 'consents', 'recovery_codes', 'code_tries']) await db.query(`DELETE FROM ${table} WHERE user_id = $1`, [user.id])
+    await db.query(`UPDATE repeat_requests SET status = 'cancelled' WHERE user_id = $1 AND status IN ('asked', 'approved')`, [user.id])
+    for (const table of ['questions', 'push_tokens', 'password_resets', 'phone_checks', 'consents', 'recovery_codes', 'code_tries']) await db.query(`DELETE FROM ${table} WHERE user_id = $1`, [user.id])
     await db.query(
       `UPDATE users SET name = 'Closed account', email = 'closed-' || id || '@closed.invalid', phone = NULL, password_hash = $2, active = false, closed_at = now(), token_version = token_version + 1 WHERE id = $1`,
       [user.id, `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`]) // no password matches
@@ -123,6 +127,7 @@ export const eraseOld = () => tx(async (db) => {
     `UPDATE stays SET reason = '' WHERE file_id = ANY($1)`, `DELETE FROM stay_notes WHERE stay_id IN (${stays})`, `DELETE FROM discharge_summaries WHERE stay_id IN (${stays})`, `DELETE FROM visitor_passes WHERE stay_id IN (${stays})`,
     `DELETE FROM ward_tasks WHERE stay_id IN (${stays})`, `UPDATE ward_medicines SET note = '', allergy_reason = NULL WHERE stay_id IN (${stays})`,
     `UPDATE ward_doses SET note = CASE WHEN given THEN '' ELSE 'Erased' END WHERE medicine_id IN (SELECT id FROM ward_medicines WHERE stay_id IN (${stays}))`,
+    `UPDATE repeat_requests SET note = '', reply = CASE WHEN status = 'refused' THEN 'Erased' ELSE '' END WHERE prescription_id IN (SELECT id FROM prescriptions WHERE visit_id IN (${visits}))`,
     `UPDATE bills SET policy = '' WHERE visit_id IN (${visits})`,
     `UPDATE blood_requests SET reason = '' WHERE file_id = ANY($1)`, `UPDATE appointments SET patient_name = 'Erased', phone = NULL WHERE file_id = ANY($1)`,
     `UPDATE visits SET patient_name = 'Erased', phone = NULL WHERE file_id = ANY($1)`,

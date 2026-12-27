@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Overview, Setup } from './Admin.tsx'
 import { api, dayName, getToken, setToken, useLive, useOnline, type Department, type Found, type QueueRef, type User } from './api.ts'
@@ -32,6 +32,11 @@ import { BedMap, DischargeLetter, StayPage, WardPage } from './Wards.tsx'
 import { WardSetup } from './WardSetup.tsx'
 import { Brand, Icon, lineStyle, portalOf, ThemeButton, useAway, useDemo, useHospital, type IconName } from './ui.tsx'
 
+const My = lazy(() => import('./my/My.tsx').then((m) => ({ default: m.My }))) // staff never need it
+const page = <K extends keyof typeof import('./Worklists.tsx')>(name: K) => lazy(() => import('./Worklists.tsx').then((m) => ({ default: m[name] as React.ComponentType<{ user: User; watch: number[] }> })))
+const report = <K extends keyof typeof import('./Reports.tsx')>(name: K) => lazy(() => import('./Reports.tsx').then((m) => ({ default: m[name] as React.ComponentType<{ watch: number[] }> })))
+const OnDuty = page('OnDuty'), Arrivals = page('Arrivals'), Questions = page('Questions'), NursingRound = page('NursingRound'), ResultsInbox = page('ResultsInbox'), Repeats = page('Repeats'), EmergencyBoard = page('EmergencyBoard'), ServiceWork = page('ServiceWork')
+const CashierBooks = report('CashierBooks'), Machines = report('Machines'), PatientVoice = report('PatientVoice'), AuditTrail = report('AuditTrail')
 const PublicCredits = () => <Credits demo={useDemo()} />
 
 export function App() {
@@ -50,6 +55,7 @@ export function App() {
       <Route path="/portals" element={<PortalList />} />
       <Route path="/portal/:key" element={<PortalPage />} />
       <Route path="/credits" element={<PublicCredits />} />
+      <Route path="/my/*" element={<Suspense fallback={<main className="center"><p>Loading…</p></main>}><My /></Suspense>} />
       <Route path="/tour" element={<Tour />} />
       <Route path="/track/:code" element={<Track />} />
       <Route path="/kiosk/:code" element={<Kiosk />} />
@@ -128,6 +134,7 @@ function QueuePage({ user }: { user: User }) {
 
 const PAGE_ICON: Record<string, IconName> = {
   '/admin': 'building', '/admin/notices': 'megaphone', '/admin/insights': 'chart', '/admin/money': 'money', '/admin/prices': 'receipt', '/wards': 'bed', '/admin/wards': 'scissors', '/admin/supplies': 'pill', '/admin/messages': 'chat', '/admin/privacy': 'shield', '/admin/system': 'pulse', '/admin/setup': 'gear',
+  '/admin/voice': 'heart', '/admin/audit': 'search', '/arrivals': 'calendar', '/questions': 'chat', '/round': 'check', '/results': 'flask', '/repeats': 'pill', '/board': 'siren', '/worklist': 'check', '/books': 'money', '/machines': 'chart', '/on-duty': 'user',
   '/monitors': 'pulse', '/theatres': 'scissors', '/rota': 'calendar', '/jobs': 'wrench', '/stock': 'box', '/blood': 'drop', '/ambulances': 'van',
 }
 function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -168,11 +175,14 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const may = (p: User['can'][number]) => user.can.includes(p)
   // The first branch is the usual one, so only the others are named.
   const place = (q: QueueRef) => q.branchId !== branches[0]?.id && branches.length > 1 ? `${q.department}, ${branches.find((b) => b.id === q.branchId)?.name}` : q.department
-  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/notices', 'Notices'], ['/admin/insights', 'Insights'], ['/admin/money', 'Money'], ['/admin/prices', 'Prices'], ['/wards', 'Beds'], ['/admin/wards', 'Wards and theatres'], ['/admin/supplies', 'Medicines and equipment'], ['/admin/messages', 'Messages and languages'], ['/admin/privacy', 'Records and privacy'], ['/admin/system', 'System health'], ['/admin/setup', 'Hospital setup']]
+  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/notices', 'Notices'], ['/admin/insights', 'Insights'], ['/admin/voice', 'What patients say'], ['/admin/audit', 'Who did what'], ['/admin/money', 'Money'], ['/admin/prices', 'Prices'], ['/wards', 'Beds'], ['/admin/wards', 'Wards and theatres'], ['/admin/supplies', 'Medicines and equipment'], ['/admin/messages', 'Messages and languages'], ['/admin/privacy', 'Records and privacy'], ['/admin/system', 'System health'], ['/admin/setup', 'Hospital setup']]
     : [...(may('insights') ? [['/admin/insights', 'Insights']] : []), ...(may('money') ? [['/admin/money', 'Money']] : [])]
   const wards = nurse || doctor ? [['/wards', 'Beds and patients'], ['/monitors', 'Bedside monitors'], ['/theatres', 'Operating theatres']] : []
-  const house = [['/rota', 'Rota'], ['/jobs', 'Repairs and cleaning'], ...(user.role === 'admin' || works('pharmacy') ? [['/stock', 'Medicine stock']] : []), ...(works('lab') ? [['/blood', 'Blood bank']] : []), ...(nurse || support || user.role === 'reception' ? [['/ambulances', 'Ambulances']] : [])]
-  const places = [{ to: '/home', name: 'Today', group: 'Your portal' }, ...house.map(([to, name]) => ({ to, name, group: 'Hospital' })), ...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...wards.map(([to, name]) => ({ to, name, group: 'Wards' })), ...(desk ? [{ to: '/visitors', name: 'Visitor passes', group: 'Entrance' }] : []), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: place(q) })), { to: '/profile', name: 'Your profile', group: 'Your account' },
+  // The work of this job, first in the menu and on the first page.
+  const work = [...(user.role === 'reception' ? [['/arrivals', 'Today’s bookings']] : []), ...(desk ? [['/questions', 'Patient questions']] : []), ...(nurse ? [['/round', 'Your round']] : []), ...(nurse || user.portal === 'emergency' ? [['/board', 'Emergency board']] : []),
+    ...(doctor ? [['/results', 'Results to read'], ['/repeats', 'Medicines asked for']] : []), ...(works('lab') ? [['/worklist', 'Tests to do']] : works('pharmacy') ? [['/worklist', 'Medicines to prepare']] : []), ...(cashier ? [['/books', 'Your books']] : []), ...(support ? [['/machines', 'Machine history']] : [])]
+  const house = [['/on-duty', 'Who’s on duty'], ['/rota', 'Rota'], ['/jobs', 'Repairs and cleaning'], ...(user.role === 'admin' || works('pharmacy') ? [['/stock', 'Medicine stock']] : []), ...(works('lab') ? [['/blood', 'Blood bank']] : []), ...(nurse || support || user.role === 'reception' ? [['/ambulances', 'Ambulances']] : [])]
+  const places = [{ to: '/home', name: 'Today', group: 'Your portal' }, ...work.map(([to, name]) => ({ to, name, group: 'Your work' })), ...house.map(([to, name]) => ({ to, name, group: 'Hospital' })), ...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...wards.map(([to, name]) => ({ to, name, group: 'Wards' })), ...(desk ? [{ to: '/visitors', name: 'Visitor passes', group: 'Entrance' }] : []), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: place(q) })), { to: '/profile', name: 'Your profile', group: 'Your account' },
     ...queues.map((q) => ({ to: `/queue/${q.id}/poster`, name: `${q.name} poster`, group: 'Check-in posters' })), ...departments.map((d) => ({ to: `/display/${d.departmentId}`, name: `${place(d)} screen`, group: 'Waiting-room screens' }))]
   return (
     <div className={`shell${small ? ' small' : ''}${open ? ' open' : ''}`} style={lineStyle(portal.color)}>
@@ -189,7 +199,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
       </header>
       <nav id="side" aria-label={`${portal.name} portal`}>
         <Link to="/" className="side-brand" aria-label="Wayline home"><Brand /></Link>
-        <section>{item('/home', 'Today', 'home')}{nurse && item('/nurse', 'Nurse station', 'pulse')}{cashier && item('/cashier', 'All bills', 'receipt')}{queues.length > 1 && item('/queues', 'All queues', 'queue', live ? queues.reduce((n, q) => n + (waiting(q.id) ?? 0), 0) : undefined)}</section>
+        <section>{item('/home', 'Today', 'home')}{nurse && item('/nurse', 'Nurse station', 'pulse')}{cashier && item('/cashier', 'All bills', 'receipt')}{work.map(([to, name]) => item(to, name, PAGE_ICON[to]))}{queues.length > 1 && item('/queues', 'All queues', 'queue', live ? queues.reduce((n, q) => n + (waiting(q.id) ?? 0), 0) : undefined)}</section>
         {pages.length > 0 && <section><h2>{user.role === 'admin' ? 'Administration' : 'Reports'}</h2>{pages.map(([to, name]) => item(to, name, PAGE_ICON[to]))}</section>}
         {wards.length > 0 && <section><h2>Wards</h2>{wards.map(([to, name]) => item(to, name, PAGE_ICON[to]))}</section>}
         {departments.map((d) => (
@@ -206,7 +216,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
       {open && <button className="shade" aria-label="Close the menu" onClick={() => setOpen(false)} />}
       <main>
         {!online && <p className="offline" role="alert">Connection lost. This page may be out of date until it reconnects.</p>}
-        <Routes>
+        <Suspense fallback={<p>Loading…</p>}><Routes>
           <Route path="/home" element={<Home user={user} watch={watch} places={places} />} />
           <Route path="/profile" element={<Profile user={user} queues={queues} />} />
           <Route path="/queues" element={<QueueList queues={queues} live={live} />} />
@@ -251,8 +261,16 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
             <Route path="/admin/system" element={<System />} />
             <Route path="/admin/setup" element={<Setup onChange={load} />} />
           </>}
+          <Route path="/on-duty" element={<OnDuty user={user} watch={watch} />} />
+          {desk && <><Route path="/arrivals" element={<Arrivals user={user} watch={everywhere} />} /><Route path="/questions" element={<Questions user={user} watch={watch} />} /></>}
+          {nurse && <Route path="/round" element={<NursingRound user={user} watch={watch} />} />}
+          {(nurse || user.portal === 'emergency') && <Route path="/board" element={<EmergencyBoard user={user} watch={watch} />} />}
+          {user.role === 'staff' && <><Route path="/results" element={<ResultsInbox user={user} watch={watch} />} /><Route path="/repeats" element={<Repeats user={user} watch={watch} />} /><Route path="/worklist" element={<ServiceWork user={user} watch={watch} />} /></>}
+          {cashier && <Route path="/books" element={<CashierBooks watch={everywhere} />} />}
+          {(support || user.role === 'admin') && <Route path="/machines" element={<Machines watch={watch} />} />}
+          {user.role === 'admin' && <><Route path="/admin/voice" element={<PatientVoice watch={watch} />} /><Route path="/admin/audit" element={<AuditTrail watch={watch} />} /></>}
           <Route path="*" element={<Navigate to="/home" replace />} />
-        </Routes>
+        </Routes></Suspense>
       </main>
       {jumping && <QuickJump places={places} onClose={() => setJumping(false)} />}
     </div>

@@ -15,7 +15,7 @@ export async function findPerson(user: User, memberId: number | null | undefined
 
 export async function listPeople(user: User) {
   const { rows } = await pool.query(
-    `SELECT p.id, p.name, (SELECT q.prefix || '-' || lpad(t.number::text, 3, '0') FROM tickets t JOIN queues q ON q.id = t.queue_id
+    `SELECT p.id, p.name, (SELECT q.prefix || '-' || lpad(t.number::text, greatest(3, length(t.number::text)), '0') FROM tickets t JOIN queues q ON q.id = t.queue_id
               WHERE t.patient_id = $1 AND t.member_id IS NOT DISTINCT FROM p.id AND t.day = current_date AND t.status IN ('waiting', 'called', 'serving', 'skipped')) AS token
      FROM (SELECT NULL::int AS id, $2::text AS name UNION ALL SELECT id, name FROM members WHERE owner_id = $1 AND archived_at IS NULL) p ORDER BY p.id NULLS FIRST`, [user.id, user.name])
   return rows

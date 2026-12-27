@@ -195,7 +195,7 @@ export async function saveResult(user: User, orderId: number, values: Record<str
   return tx(async (db) => {
     const { rows: [done] } = await db.query(
     `UPDATE lab_orders SET before = CASE WHEN status = 'done' THEN before || jsonb_build_array(jsonb_build_object('results', results, 'note', note, 'by', done_by, 'at', coalesce(corrected_at, done_at))) ELSE before END,
-       corrected_at = CASE WHEN status = 'done' THEN now() END, done_at = coalesce(done_at, now()), status = 'done', results = $2, note = $3, done_by = $4
+       corrected_at = CASE WHEN status = 'done' THEN now() END, done_at = coalesce(done_at, now()), read_by = NULL, read_at = NULL, status = 'done', results = $2, note = $3, done_by = $4
      WHERE id = $1 AND status = $5 RETURNING visit_id AS visit, ${HANDLED}`, [orderId, JSON.stringify(results), note, user.id, correct ? 'done' : 'ordered'])
     if (!done) throw new HttpError(409, 'Someone has already saved this result. The file is now up to date.')
     await chargeVisit(db, done.visit)
@@ -225,7 +225,7 @@ export async function touched(where: { visit: number } | { file: number }): Prom
   return { queueIds: [0, ...new Set(rows.flatMap((r) => r.queues as number[]))], owner: rows.find((r) => r.owner)?.owner ?? null }
 }
 
-const TOKEN = `q.prefix || '-' || lpad(t.number::text, 3, '0')`
+const TOKEN = `q.prefix || '-' || lpad(t.number::text, greatest(3, length(t.number::text)), '0')`
 /** Everyone waiting for a doctor, those without readings first. */
 export async function nurseList() {
   const { rows: patients } = await pool.query(

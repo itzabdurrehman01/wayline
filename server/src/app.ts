@@ -13,6 +13,7 @@ import * as queue from './queue.ts'
 import { readInsights, recentActivity } from './insights.ts'
 import { announce, background, broadcast, disconnectUser, refreshPatient } from './realtime.ts'
 import * as booking from './appointments.ts'
+import { deskRoutes } from './desk-routes.ts'
 import { calendarFor, calendarPath } from './calendar.ts'
 import { clerkHost, wrongPortal } from './clerk.ts'
 import { portalRoutes } from './portal-routes.ts'
@@ -114,6 +115,7 @@ export function createApp(demo = config.demo) {
   app.get('/api/auth/me', requireRole(), (req, res) => { res.json(req.user) })
 
   portalRoutes(app, loginLimit)
+  deskRoutes(app)
 
   // ---- Public ----
   app.get('/api/departments', async (_req, res) => { res.json(await queue.listDepartments()) })
@@ -426,6 +428,7 @@ export function createApp(demo = config.demo) {
     one_patient_per_counter: 'Finish with the current patient first.',
     one_booking_per_slot: 'Someone has just booked that time. Choose another.',
     one_booking_per_patient_day: 'This person already has an appointment here that day.',
+    one_open_repeat: 'You’ve already asked for this medicine.',
     one_open_shift: 'Your cash drawer is already open.',
     one_stay_per_person: 'This patient already has a bed, or is waiting for one.',
     one_patient_per_bed: 'Someone has just been given that bed. Choose another.',

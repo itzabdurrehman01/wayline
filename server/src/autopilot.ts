@@ -6,13 +6,14 @@ import { arrive } from './appointments.ts'
 import type { User } from './auth.ts'
 import { pool } from './db.ts'
 import { addSample, sampleConsultation, sampleDispense, sampleResults } from './demo-care.ts'
+import { answerGuests } from './demo-guest.ts'
 import { fillHouse, houseStep } from './demo-house.ts'
 import { fillWards, triageStep, wardStep } from './demo-wards.ts'
 import { pay } from './billing.ts'
 import { HOUSE } from './duty.ts'
 import { HttpError } from './errors.ts'
 import { act, callNext } from './queue.ts'
-import { announce, broadcast, watching } from './realtime.ts'
+import { announce, broadcast, refreshPatient, watching } from './realtime.ts'
 
 const PLAYED = ['B', 'C', 'E', 'L', 'P', 'RA', 'RP'], CLINICS = ['A', 'B', 'C', 'E', 'RA']
 const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)]
@@ -59,6 +60,11 @@ export async function step(actor: User) {
     const { changed, arrived } = await houseStep(actor)
     if (arrived) await announce(arrived)
     if (changed) await broadcast({ queueIds: [HOUSE] })
+  })
+  if (Math.random() < 0.15) moves.push(async () => {
+    const owners = await answerGuests()
+    owners.forEach(refreshPatient)
+    if (owners.length) await broadcast({ queueIds: [HOUSE] })
   })
   for (const prefix of ['B', 'C', 'E', 'RA']) {
     const queue = rooms.find((r) => r.prefix === prefix)

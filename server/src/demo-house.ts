@@ -115,14 +115,15 @@ export async function houseStep(autopilot: User): Promise<{ changed: boolean; ar
     if (!known) return takeCall(autopilot, { place, problem, phone: `+92 300 000 0${digits(3)}`, patient: free?.name ?? '', urgent: /Chest|breathing/.test(problem) }).then(() => done)
   }
 
-  const order = await one(`SELECT o.id, l.medicine_id AS medicine, l.packs - l.received AS packs FROM purchase_orders o JOIN purchase_lines l ON l.order_id = o.id AND l.received < l.packs WHERE o.status = 'ordered' AND o.at < now() - interval '25 minutes' ORDER BY o.id LIMIT 1`)
+  const order = await one(`SELECT o.id, l.medicine_id AS medicine, l.packs - l.received AS packs FROM purchase_orders o JOIN purchase_lines l ON l.order_id = o.id AND l.received < l.packs WHERE o.status = 'ordered'
+     AND o.at < now() - CASE WHEN (SELECT coalesce(sum(packs), 0) FROM batches b WHERE b.medicine_id = l.medicine_id AND b.expires > current_date) < 4 THEN interval '3 minutes' ELSE interval '25 minutes' END ORDER BY o.id LIMIT 1`)
   if (order) {
     const { expires } = await one(`SELECT current_date + 200 + floor(random() * 400)::int AS expires`)
     return receive(autopilot, order.id, { medicineId: order.medicine, number: `B${digits(5)}`, expires, packs: order.packs }).then(() => done)
   }
   // Only when a medicine has nearly run out: the rest is for a visitor to order.
   const empty = await one(
-    `SELECT m.supplier_id AS supplier FROM medicines m WHERE m.archived_at IS NULL AND m.supplier_id IS NOT NULL AND (SELECT coalesce(sum(packs), 0) FROM batches b WHERE b.medicine_id = m.id AND b.expires >= current_date) < 4
+    `SELECT m.supplier_id AS supplier FROM medicines m WHERE m.archived_at IS NULL AND m.supplier_id IS NOT NULL AND (SELECT coalesce(sum(packs), 0) FROM batches b WHERE b.medicine_id = m.id AND b.expires > current_date) < 4
        AND NOT EXISTS (SELECT 1 FROM purchase_lines l JOIN purchase_orders o ON o.id = l.order_id WHERE l.medicine_id = m.id AND o.status = 'ordered') LIMIT 1`)
   if (empty) {
     const lines = (await suggestions()).filter((s) => s.supplierId === empty.supplier).map(({ medicineId, packs }) => ({ medicineId, packs }))

@@ -7,6 +7,7 @@ import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
 import { autopilotUser } from './autopilot.ts'
 import { addSample, SAMPLE_NAMES } from './demo-care.ts'
+import { fillRequests, guestPast } from './demo-guest.ts'
 import { tidyHouse } from './demo-house.ts'
 
 export const DEMO_ROLES = ['patient', 'reception', 'nurse', 'doctor', 'emergency', 'lab', 'pharmacy', 'cashier', 'support', 'admin'] as const
@@ -23,14 +24,16 @@ export async function demoUser(role: (typeof DEMO_ROLES)[number]): Promise<{ use
   if (role !== 'patient') return staffUser(role)
   // Everyone gets their own patient, so visitors don't share one ticket.
   const { rows: [user] } = await pool.query(
-    `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'patient') RETURNING id`,
+    `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'patient') RETURNING id, name`,
     [`Guest ${randomInt(1000, 10_000)}`, `guest-${randomBytes(8).toString('hex')}@demo.invalid`, await hashPassword(randomBytes(24).toString('hex'))])
+  await guestPast(user).catch((e) => console.error('Sample past not added:', e.message)) // the demo works without it
   return { user: (await userById(user.id))!, version: 0 }
 }
 
 /** Reopens queues an earlier visitor left closed, and makes sure the doctor is in and someone is waiting. */
 async function tidy(actor: User) {
   await tidyHouse(await autopilotUser())
+  await fillRequests()
   await pool.query(
     `UPDATE queues q SET status = 'open' WHERE status <> 'open'
      AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.queue_id = q.id AND a.action = 'status' AND a.at > now() - interval '30 minutes')`)

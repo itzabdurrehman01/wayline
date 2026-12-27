@@ -93,7 +93,7 @@ export function PortalPage() {
   const patient = portal.key === 'patient', from = (location_.state as { from?: string } | null)?.from
 
   const onIn = ({ token, user }: Entry) => {
-    if (user.role === 'patient') { localStorage.setItem(PATIENT, token); return location.assign('/app/') }
+    if (user.role === 'patient') { localStorage.setItem(PATIENT, token); return void navigate('/my', { replace: true }) }
     setToken(token)
     navigate(from ?? '/home', { replace: true })
   }
@@ -121,6 +121,7 @@ export function PortalPage() {
         <div className="portal-tools"><Link to="/portals" className="button plain"><Icon name="left" size={16} />All portals</Link><ThemeButton /></div>
         <div className="entry">
           {here && here.portal !== 'patient' && <p className="known-user">You’re logged in as {here.name}. <Link to="/home">Open your desk</Link></p>}
+          {patient && localStorage.getItem(PATIENT) && <p className="known-user">You’re already logged in on this browser. <Link to="/my">Open your pages</Link></p>}
           {!config ? <p>Loading…</p>
             : ticket ? <SecondStep ticket={ticket} onIn={onIn} />
             : <>

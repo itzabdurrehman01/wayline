@@ -27,6 +27,8 @@ const monitorAlerts = async (): Promise<Item[]> => (await rows(
 const ambulances = async (): Promise<Item[]> => (await rows(
   `SELECT id, problem, urgent, at FROM ambulance_calls WHERE status = 'coming' ORDER BY urgent DESC, at LIMIT 4`))
   .map((c) => ({ id: `ambulance-${c.id}`, level: c.urgent ? 'urgent' : 'important', title: 'An ambulance is on its way', text: c.problem, at: c.at, to: '/ambulances' }))
+const questions = async (late = false): Promise<Item[]> => (await rows(`SELECT count(*)::int AS n, min(at) AS at, bool_or(topic = 'complaint') AS complaint FROM questions WHERE answered_at IS NULL AND ($1::boolean IS FALSE OR at < now() - interval '1 day') HAVING count(*) > 0`, [late]))
+  .map((q) => ({ id: 'questions', level: q.complaint || late ? 'important' : 'info', title: `${count(q.n, 'patient question')} ${q.n === 1 ? 'needs' : 'need'} an answer`, text: late ? 'Waiting for more than a day.' : q.complaint ? 'One is a complaint.' : 'Patients see your answer in their portal.', at: q.at, to: '/questions' }))
 const wards = () => row(
   `SELECT (SELECT count(*) FROM beds b JOIN wards w ON w.id = b.ward_id AND w.archived_at IS NULL WHERE b.archived_at IS NULL)::int AS beds, (SELECT count(*) FROM stays WHERE status = 'in')::int AS taken, (SELECT count(*) FROM stays WHERE status = 'waiting')::int AS waiting,
           (SELECT count(*) FROM ward_tasks k JOIN stays s ON s.id = k.stay_id AND s.status = 'in' WHERE k.done_at IS NULL AND k.removed_at IS NULL AND k.due_at < now())::int AS late,
@@ -36,39 +38,40 @@ const wards = () => row(
 type Page = { tiles: Tile[]; items: Item[] }
 const PAGES: Record<Exclude<User['portal'], 'patient'>, (user: User) => Promise<Page>> = {
   async reception(user) {
-    const [d, b, coming, closed] = await Promise.all([queueDay(false, user),
+    const [asked, d, b, coming, closed] = await Promise.all([questions(), queueDay(false, user),
       row(`SELECT count(*) FILTER (WHERE status = 'booked' AND at > localtime)::int AS later, (SELECT count(*) FROM visitor_passes WHERE back_at IS NULL AND until > now())::int AS visitors FROM appointments WHERE day = current_date`), ambulances(),
       rows(`SELECT id, name, status, late_minutes, late_on = current_date AS late FROM queues WHERE archived_at IS NULL AND (status <> 'open' OR late_on = current_date) ORDER BY id LIMIT 6`)])
     return { tiles: [
       { label: 'Waiting now', value: d.waiting, hint: d.away ? `${d.away} haven’t arrived yet` : 'Everyone has checked in', to: '/queues' }, { label: 'Seen today', value: d.seen, hint: `${d.missed} missed their turn`, to: '/queues' },
       { label: 'Usual wait', value: d.wait, unit: 'minutes', hint: 'Half waited less than this', to: '/queues', tone: d.wait > 60 ? 'watch' : undefined }, { label: 'Still booked today', value: b.later, hint: `${count(b.visitors, 'visitor')} inside`, to: '/visitors' },
-    ], items: [...coming, ...closed.map((q) => ({ id: `queue-${q.id}`, level: 'info' as const, title: q.name, text: q.status === 'paused' ? 'The queue is paused.' : q.status === 'closed' ? 'Closed to new patients.' : `Running ${q.late_minutes} minutes late.`, at: null, to: `/queue/${q.id}` }))] }
+    ], items: [...coming, ...asked, ...closed.map((q) => ({ id: `queue-${q.id}`, level: 'info' as const, title: q.name, text: q.status === 'paused' ? 'The queue is paused.' : q.status === 'closed' ? 'Closed to new patients.' : `Running ${q.late_minutes} minutes late.`, at: null, to: `/queue/${q.id}` }))] }
   },
   async nurse() {
     const [w, alerts, coming] = await Promise.all([wards(), monitorAlerts(), ambulances()])
     return { tiles: [
       { label: 'Beds taken', value: w.taken, of: w.beds, hint: w.waiting ? `${count(w.waiting, 'patient')} waiting for a bed` : 'Nobody is waiting for a bed', to: '/wards', tone: act(w.waiting) }, { label: 'Monitor alerts', value: alerts.length, hint: alerts.length ? 'Not looked at yet' : 'All looked at', to: '/monitors', tone: act(alerts.length) },
-      { label: 'To assess', value: w.unassessed, hint: 'In Emergency without a level', to: '/nurse', tone: act(w.unassessed) }, { label: 'Late tasks', value: w.late, hint: 'On both wards', to: '/wards', tone: w.late ? 'watch' : undefined },
+      { label: 'To assess', value: w.unassessed, hint: 'In Emergency without a level', to: '/board', tone: act(w.unassessed) }, { label: 'Late tasks', value: w.late, hint: 'On both wards', to: '/round', tone: w.late ? 'watch' : undefined },
     ], items: [...alerts, ...coming] }
   },
   async doctor(user) {
-    const [d, mine, results, alerts] = await Promise.all([queueDay(true, user),
+    const [repeats, d, mine, results, alerts] = await Promise.all([rows(`SELECT count(*)::int AS n, min(r.at) AS at FROM repeat_requests r JOIN staff_queues s ON s.queue_id = r.queue_id AND s.user_id = $1 WHERE r.status = 'asked' HAVING count(*) > 0`, [user.id]), queueDay(true, user),
       row(`SELECT count(*)::int AS patients, (SELECT count(*) FROM operations WHERE surgeon_id = $1 AND status = 'booked' AND starts_at::date = current_date)::int AS operations FROM stays WHERE doctor_id = $1 AND status = 'in'`, [user.id]),
-      rows(`SELECT o.id, o.test, o.done_at AS at, v.patient_name AS name, v.file_id AS file FROM lab_orders o JOIN visits v ON v.id = o.visit_id WHERE o.by_id = $1 AND o.status = 'done' AND o.done_at > now() - interval '12 hours' ORDER BY o.done_at DESC LIMIT 5`, [user.id]), monitorAlerts()])
+      rows(`SELECT o.id, o.test, o.done_at AS at, v.patient_name AS name FROM lab_orders o JOIN visits v ON v.id = o.visit_id WHERE o.by_id = $1 AND o.status = 'done' AND o.read_at IS NULL AND o.done_at > now() - interval '3 days' ORDER BY o.done_at DESC LIMIT 5`, [user.id]), monitorAlerts()])
     return { tiles: [
       { label: 'Waiting for you', value: d.waiting, hint: d.away ? `${d.away} haven’t arrived yet` : 'Everyone has checked in', to: '/queues' }, { label: 'Seen today', value: d.seen, hint: `${d.missed} missed their turn`, to: '/queues' },
       { label: 'Your ward patients', value: mine.patients, hint: mine.operations ? `${count(mine.operations, 'operation')} today` : 'No operations today', to: '/wards' }, { label: 'Monitor alerts', value: alerts.length, hint: alerts.length ? 'Not looked at yet' : 'All looked at', to: '/monitors', tone: act(alerts.length) },
-    ], items: [...alerts, ...results.map((r) => ({ id: `result-${r.id}`, level: 'info' as const, title: `Results are back for ${r.name}`, text: 'Open the file to read them.', at: r.at, to: `/patient/${r.file}` }))] }
+    ], items: [...alerts, ...repeats.map((r): Item => ({ id: 'repeats', level: 'info', title: r.n === 1 ? 'A patient asks for a medicine again' : `${r.n} patients ask for a medicine again`, text: 'Approve it, or ask them to come in.', at: r.at, to: '/repeats' })),
+      ...results.map((r) => ({ id: `result-${r.id}`, level: 'info' as const, title: `Results are back for ${r.name}`, text: 'Read it and mark it as read.', at: r.at, to: '/results' }))] }
   },
   async emergency(user) {
     const [page, w, coming] = await Promise.all([PAGES.doctor(user), wards(), ambulances()])
-    return { tiles: [page.tiles[0], { label: 'Not assessed', value: w.unassessed, hint: 'Waiting for a nurse', to: '/queues', tone: act(w.unassessed) }, { label: 'Free beds', value: w.beds - w.taken - w.cleaning, of: w.beds, hint: `${w.cleaning} being cleaned`, to: '/wards' }, page.tiles[3]], items: [...coming, ...page.items] }
+    return { tiles: [page.tiles[0], { label: 'Not assessed', value: w.unassessed, hint: 'Waiting for a nurse', to: '/board', tone: act(w.unassessed) }, { label: 'Free beds', value: w.beds - w.taken - w.cleaning, of: w.beds, hint: `${w.cleaning} being cleaned`, to: '/wards' }, page.tiles[3]], items: [...coming, ...page.items] }
   },
   async lab(user) {
     const [d, l, asked, broken] = await Promise.all([queueDay(true, user), row(`SELECT count(*) FILTER (WHERE status = 'ordered')::int AS open, count(*) FILTER (WHERE status = 'done' AND done_at >= current_date)::int AS done FROM lab_orders WHERE at > now() - interval '2 days'`),
       rows(`SELECT id, bags, urgent, reason, at FROM blood_requests WHERE status = 'asked' ORDER BY urgent DESC, at LIMIT 6`), rows(`SELECT id, name, problem FROM equipment WHERE NOT working AND archived_at IS NULL AND place = 'Laboratory'`)])
     return { tiles: [
-      { label: 'Waiting now', value: d.waiting, hint: `${d.seen} seen today`, to: '/queues' }, { label: 'Tests to do', value: l.open, hint: 'Ordered in the last two days', to: '/queues' }, { label: 'Results sent today', value: l.done, hint: 'Doctors see them at once', to: '/queues' }, { label: 'Blood requests', value: asked.length, hint: asked.length ? 'Waiting to be matched' : 'None waiting', to: '/blood', tone: act(asked.length) },
+      { label: 'Waiting now', value: d.waiting, hint: `${d.seen} seen today`, to: '/queues' }, { label: 'Tests to do', value: l.open, hint: 'Ordered in the last two days', to: '/worklist' }, { label: 'Results sent today', value: l.done, hint: 'Doctors see them at once', to: '/worklist' }, { label: 'Blood requests', value: asked.length, hint: asked.length ? 'Waiting to be matched' : 'None waiting', to: '/blood', tone: act(asked.length) },
     ], items: [...asked.map((b): Item => ({ id: `blood-${b.id}`, level: b.urgent ? 'urgent' : 'important', title: `${count(b.bags, 'bag')} of blood needed`, text: b.reason, at: b.at, to: '/blood' })), ...broken.map((e): Item => ({ id: `machine-${e.id}`, level: 'important', title: `${e.name} is out of order`, text: e.problem, at: null, to: '/jobs' }))] }
   },
   async pharmacy(user) {
@@ -95,11 +98,11 @@ const PAGES: Record<Exclude<User['portal'], 'patient'>, (user: User) => Promise<
     ], items: [...urgent.map((x): Item => ({ id: `job-${x.id}`, level: 'urgent', title: x.what, text: x.place, at: x.at, to: '/jobs' })), ...out] }
   },
   async admin(user) {
-    const [d, w, m, p, leave] = await Promise.all([queueDay(false, user), wards(), row(`SELECT coalesce(sum(CASE WHEN kind = 'refund' THEN -amount ELSE amount END), 0)::float AS taken, count(*)::int AS n FROM payments WHERE at >= current_date`),
+    const [asked, d, w, m, p, leave] = await Promise.all([questions(true), queueDay(false, user), wards(), row(`SELECT coalesce(sum(CASE WHEN kind = 'refund' THEN -amount ELSE amount END), 0)::float AS taken, count(*)::int AS n FROM payments WHERE at >= current_date`),
       rows(`SELECT id, message, last_at AS at, times FROM problems WHERE solved_at IS NULL ORDER BY last_at DESC LIMIT 4`), rows(`SELECT l.id, u.name, l.asked_at AS at FROM leave_requests l JOIN users u ON u.id = l.user_id WHERE l.status = 'asked' ORDER BY l.asked_at LIMIT 5`)])
     return { tiles: [
       { label: 'Waiting now', value: d.waiting, hint: `${d.seen} seen today`, to: '/admin' }, { label: 'Usual wait', value: d.wait, unit: 'minutes', hint: 'Half waited less than this', to: '/admin/insights', tone: d.wait > 60 ? 'watch' : undefined }, { label: 'Beds taken', value: w.taken, of: w.beds, hint: w.waiting ? `${count(w.waiting, 'patient')} waiting for a bed` : 'Nobody is waiting for a bed', to: '/wards' }, { label: 'Taken today', value: m.taken, unit: 'money', hint: count(m.n, 'payment'), to: '/admin/money' },
-    ], items: [...p.map((x): Item => ({ id: `problem-${x.id}`, level: 'important', title: 'Something failed on the site', text: x.message, at: x.at, to: '/admin/system' })), ...leave.map((l): Item => ({ id: `leave-${l.id}`, level: 'info', title: `${l.name} asked for leave`, text: 'Approve or refuse it on the rota.', at: l.at, to: '/rota' }))] }
+    ], items: [...asked, ...p.map((x): Item => ({ id: `problem-${x.id}`, level: 'important', title: 'Something failed on the site', text: x.message, at: x.at, to: '/admin/system' })), ...leave.map((l): Item => ({ id: `leave-${l.id}`, level: 'info', title: `${l.name} asked for leave`, text: 'Approve or refuse it on the rota.', at: l.at, to: '/rota' }))] }
   },
 }
 
@@ -111,7 +114,7 @@ const DID: Record<string, string> = {
 async function activity(user: User) {
   const found = await rows(
     `SELECT * FROM (
-       (SELECT 'a' || a.id AS id, a.at, a.action, coalesce(q.prefix || '-' || lpad(t.number::text, 3, '0'), q.name) AS about FROM audit_log a JOIN queues q ON q.id = a.queue_id LEFT JOIN tickets t ON t.id = a.ticket_id WHERE a.actor_id = $1 ORDER BY a.id DESC LIMIT 8)
+       (SELECT 'a' || a.id AS id, a.at, a.action, coalesce(q.prefix || '-' || lpad(t.number::text, greatest(3, length(t.number::text)), '0'), q.name) AS about FROM audit_log a JOIN queues q ON q.id = a.queue_id LEFT JOIN tickets t ON t.id = a.ticket_id WHERE a.actor_id = $1 ORDER BY a.id DESC LIMIT 8)
        UNION ALL (SELECT 'p' || p.id, p.at, CASE p.kind WHEN 'refund' THEN 'Gave a refund to' ELSE 'Took a payment from' END, v.patient_name FROM payments p JOIN bills b ON b.id = p.bill_id JOIN visits v ON v.id = b.visit_id WHERE p.by_id = $1 ORDER BY p.id DESC LIMIT 8)
        UNION ALL (SELECT 'j' || id, done_at, 'Finished a job:', what FROM jobs WHERE done_by = $1 AND done_at IS NOT NULL ORDER BY done_at DESC LIMIT 8)
        UNION ALL (SELECT 'd' || o.id, o.at, CASE WHEN o.given THEN 'Gave' ELSE 'Did not give' END, m.medicine FROM ward_doses o JOIN ward_medicines m ON m.id = o.medicine_id WHERE o.by_id = $1 ORDER BY o.id DESC LIMIT 8)

@@ -78,6 +78,18 @@ const MESSAGES = {
     en: (f) => [`${f.person ? `${f.person}’s` : 'Your'} test result was corrected`, 'Open your health record to see it.'],
     ur: (f) => [`${f.person ? `${f.person} کی` : 'آپ کی'} ٹیسٹ رپورٹ درست کی گئی ہے`, 'دیکھنے کے لیے اپنا ہیلتھ ریکارڈ کھولیں۔'],
   },
+  answered: {
+    en: () => ['The hospital answered you', 'Open your questions to read it.'],
+    ur: () => ['ہسپتال نے آپ کو جواب دیا ہے', 'پڑھنے کے لیے اپنے سوالات کھولیں۔'],
+  },
+  repeatReady: {
+    en: (f) => [`${f.person ? `${f.person}’s` : 'Your'} medicine is approved`, 'Open your medicines and take a token for the pharmacy.'],
+    ur: (f) => [`${f.person ? `${f.person} کی` : 'آپ کی'} دوا منظور ہو گئی ہے`, 'اپنی دوائیں کھولیں اور فارمیسی کا ٹوکن لیں۔'],
+  },
+  repeatRefused: {
+    en: () => ['The doctor replied about a medicine', 'Open your medicines to read what to do next.'],
+    ur: () => ['ڈاکٹر نے دوا کے بارے میں جواب دیا ہے', 'آگے کیا کرنا ہے، یہ پڑھنے کے لیے اپنی دوائیں کھولیں۔'],
+  },
 } satisfies Record<string, Record<Language, Words>>
 
 export type Kind = keyof typeof MESSAGES

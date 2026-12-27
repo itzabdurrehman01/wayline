@@ -33,7 +33,7 @@ async function deliver(to: Reader, kind: Kind, facts: Facts, text = true) {
 export async function tellTicket(ticketId: number, kind: Kind, extra: Facts = {}) {
   const { rows: [t] } = await pool.query(
     `SELECT t.patient_id AS "patientId", CASE WHEN v.texts THEN coalesce(v.phone, u.phone) ELSE u.phone END AS phone, v.texts OR coalesce(u.texts, false) AS texts, coalesce(u.language, v.language) AS language,
-            m.name AS person, q.prefix || '-' || lpad(t.number::text, 3, '0') AS token, q.name AS queue, c.name AS room, v.code, t.joined_at > now() - interval '1 minute' AS new
+            m.name AS person, q.prefix || '-' || lpad(t.number::text, greatest(3, length(t.number::text)), '0') AS token, q.name AS queue, c.name AS room, v.code, t.joined_at > now() - interval '1 minute' AS new
      FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN queues q ON q.id = t.queue_id
      LEFT JOIN counters c ON c.id = t.counter_id LEFT JOIN members m ON m.id = t.member_id LEFT JOIN users u ON u.id = t.patient_id WHERE t.id = $1`, [ticketId])
   // Whoever has just joined a short line hears it once, not twice in a second.

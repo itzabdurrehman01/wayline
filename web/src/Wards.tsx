@@ -11,7 +11,7 @@ type Bed = { id: number; name: string; state: 'ready' | 'cleaning' | 'closed'; t
 type Ward = { id: number; name: string; location: string; visitFrom: string; visitTo: string; visitors: number; beds: Bed[] }
 type Request = { id: number; name: string; number: string; reason: string; ward: string; wardId: number; askedAt: string; doctor: string; mine: boolean }
 type Beds = { wards: Ward[]; waiting: Request[]; waitingCount: number }
-type Due = { kind: 'dose' | 'task'; id: number; stay: number; name: string; number: string; bed: string; what: string; note: string; dueAt: string; allergies: string[] }
+export type Due = { kind: 'dose' | 'task'; id: number; stay: number; name: string; number: string; bed: string; what: string; note: string; dueAt: string; allergies: string[] }
 
 const clock = (at: string) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 const isToday = (at: string) => new Date(at).toDateString() === new Date().toDateString()
@@ -110,7 +110,7 @@ function TakeOver({ stay, send }: { stay: { id: number; name: string; doctor: st
 }
 
 /** One dose or task that is due. `who` is left out on the patient's own page. */
-function DueRow({ d, who, nurse, lateMinutes, send }: { d: Omit<Due, 'name' | 'number' | 'bed' | 'stay'> & Partial<Due>; who: boolean; nurse: boolean; lateMinutes: number; send: Send }) {
+export function DueRow({ d, who, nurse, lateMinutes, send }: { d: Omit<Due, 'name' | 'number' | 'bed' | 'stay'> & Partial<Due>; who: boolean; nurse: boolean; lateMinutes: number; send: Send }) {
   const [skipping, setSkipping] = useState(false)
   const [warning, setWarning] = useState('')
   const late = lateBy(d.dueAt)
