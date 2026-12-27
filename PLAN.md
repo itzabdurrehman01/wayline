@@ -121,15 +121,15 @@ Wayline starts from one problem: patients wait for hours without knowing when th
 
 **Not included:** wards, theatres, stock and cash for each branch. They're shared by the whole hospital. Alert emails need an email account, and backups need storage away from the database.
 
-### After Phase 7: a district hospital (built, not live yet)
+### After Phase 7: a district hospital (live)
 
 | Feature | Why a hospital needs it | Size | Status |
 |---|---|---|---|
-| A portal for each team | People see their own work first, and nothing that isn't theirs | L | Built |
-| Bedside monitors from VitalWatch | Fewer false alarms, and an earlier warning | L | Built |
-| Notices | One message reaches the public site and every team | S | Built |
-| Login through Clerk | One managed login for patients and staff | M | Built, needs a Clerk account |
-| New design, rupees and Pakistani details | It should feel made for the people who use it | L | Built |
+| A portal for each team | People see their own work first, and nothing that isn't theirs | L | Live |
+| Bedside monitors from VitalWatch | Fewer false alarms, and an earlier warning | L | Live |
+| Notices | One message reaches the public site and every team | S | Live |
+| Login through Clerk | One managed login for patients and staff | M | Built, off until Clerk keys are added |
+| New design, rupees and Pakistani details | It should feel made for the people who use it | L | Live |
 
 ## 3. What I'd leave out
 
