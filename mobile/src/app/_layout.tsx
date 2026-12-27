@@ -29,6 +29,7 @@ function Screens() {
         <Stack.Screen name="scan" options={{ title: 'Scan to check in', presentation: 'modal' }} />
         <Stack.Screen name="book" options={{ title: 'Choose a time' }} />
         <Stack.Screen name="history" options={{ title: 'Past visits' }} />
+        <Stack.Screen name="health" options={{ title: 'Health record' }} />
         <Stack.Screen name="people" options={{ title: 'Your family' }} />
       </Stack.Protected>
       <Stack.Protected guard={!user}>

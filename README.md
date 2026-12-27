@@ -10,6 +10,8 @@ Patients join a doctor's queue from their phone, see their place change live, an
 |---|---|---|
 | ![Tour](docs/tour.jpg) | ![Insights](docs/insights.jpg) | ![Waiting-room screen](docs/waiting-room.jpg) |
 
+![A doctor's view of an invented patient's file, with an allergy warning, readings and lab results](docs/patient-file.jpg)
+
 ## What it does
 
 - **Patients** join from anywhere, see their place and expected wait, check in by QR code, are told when to go in, follow each next stop, share their progress with family, and rate the visit.
@@ -17,6 +19,7 @@ Patients join a doctor's queue from their phone, see their place change live, an
 - **Families** share one account. Each child or parent gets their own place in line, and alerts say whose turn it is.
 - **People without the app** take a printed token from the entrance kiosk or reception. Its QR code opens a private tracking page.
 - **Staff** call, recall, skip, finish and refer patients, with keyboard shortcuts. They find any patient by name, phone or token (Ctrl+K), move a whole line to another doctor, and leave advice the patient reads in the app.
+- **One patient file** follows each person across visits. Nurses record readings while people wait, doctors write notes, prescribe and order tests, and the lab and pharmacy see the work before the patient arrives. Results and medicines appear in the patient's app.
 - **Waiting rooms** get a full-screen board with a chime and spoken announcements.
 - **Administrators** watch a live map of the hospital, study waits, busy hours, no-shows and ratings over 7, 30 or 90 days, download them as CSV, see an activity log, and manage departments, rooms, hours, days off, staff, and a notice shown on every screen.
 - Light and dark colours, keyboard and screen-reader support, and layouts from phone to TV.
@@ -27,7 +30,7 @@ Patients join a doctor's queue from their phone, see their place change live, an
 | Part | Who uses it | Built with |
 |---|---|---|
 | `mobile/` | Patients | React Native, Expo |
-| `web/` | Reception, doctors, lab, pharmacy, administrators, waiting-room screens | React, Vite |
+| `web/` | Reception, nurses, doctors, lab, pharmacy, administrators, waiting-room screens | React, Vite |
 | `server/` | Both | Node.js, Express, PostgreSQL, Socket.IO |
 
 ## Run it
@@ -58,13 +61,17 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **Wait estimates.** People ahead × the average of the last 20 consultations ÷ rooms, shown as a range.
 - **Moving a line** locks both queues in the same order every time, so two moves in opposite directions can't block each other.
 - **The kiosk** has no login. Its address holds a secret that can only add patients, and administrators can replace it.
+- **Patient files open only for people treating that patient, that day.** The lab sees allergies and tests, the pharmacy sees allergies and medicines, only doctors see working notes, and reception and administrators see no health details. Every opening is logged, and patients can see who it was.
+- **Allergy check.** Prescribing something that matches a recorded allergy, or its family (amoxicillin for a penicillin allergy), needs a written reason. It compares names only and isn't a drug-interaction checker.
+- **Records hang on the visit.** When reception finds that a new file belongs to a returning patient, moving the visit moves its readings, notes and results with it.
+- **Results keep their history.** A corrected result keeps the earlier one, and two people can't save the same result or hand out the same medicine twice.
 - **Tracking links** hold a random code, show tokens but no name or advice, and stop at midnight.
 - **Living demo.** With `DEMO_MODE=true`, an autopilot plays the staff of every queue except one, only while someone is watching, and steps aside where a visitor is working. Past visits are simulated queue by queue and are invented.
 - **Audit log.** Every queue change is stored with who made it and when.
 
 ## Tests
 
-With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks. Others check that names never reach public pages.
+With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks. Others follow one patient from nurse to pharmacy, check what each role can open, and check that names never reach public pages.
 
 ## Managing the hospital
 
@@ -88,10 +95,10 @@ The whole system builds into one container with a password-free public demo. [DE
 
 - Short-lived login tokens with refresh
 - Push alerts while the app is closed. The code is in place, but needs `npx eas-cli@latest init`, Firebase and Apple credentials, and a development build (remote push doesn't work in Expo Go on Android)
-- Holidays and one-off changes to a doctor's hours
+- A lab's own reference ranges. The ones included are typical adult values, shown for the demo
 
 ## Hospital roadmap
 
-**Next:** family members on one account, SMS for people without the app, more languages, several branches.
+[PLAN.md](PLAN.md) lists seven phases. Billing is next, then text messages and more languages, emergency and wards, and stock and equipment.
 
-**Later:** radiology and billing, emergency triage levels, bed and ward status, lab-result alerts, digital prescriptions, online payment. These hold medical or payment data, so they need stronger privacy controls first.
+Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands.

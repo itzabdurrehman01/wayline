@@ -31,6 +31,17 @@ export type PastVisit = { id: number; day: string; person: string | null; steps:
 export type Person = { id: number | null; name: string; token: string | null }
 export type HospitalInfo = { name: string; address: string; phone: string; emergency: string; notice: string }
 
+export type HealthNote = { id: number; kind: 'allergy' | 'condition' | 'medicine'; name: string; detail: string; mine: boolean }
+export type Health = {
+  patient: { id: number; number: string; name: string; born: string | null; sex: string | null; bloodGroup: string | null }
+  notes: HealthNote[]
+  vitals: { id: number; day: string; temperature: number | null; systolic: number | null; diastolic: number | null; pulse: number | null; oxygen: number | null; weight: number | null }[]
+  diagnoses: { id: number; day: string; queue: string; diagnosis: string }[]
+  prescriptions: { id: number; day: string; today: boolean; medicine: string; dose: string; howOften: string; days: number | null; note: string; status: 'ordered' | 'given' | 'not_given'; handledNote: string }[]
+  orders: { id: number; day: string; today: boolean; name: string; results: { name: string; value: string; unit: string; usual: string; outside: boolean }[] | null; note: string; corrected: boolean }[]
+  opened: { name: string; at: string; times: number }[]
+}
+
 export class ApiError extends Error {
   status: number
   constructor(message: string, status: number) { super(message); this.status = status }

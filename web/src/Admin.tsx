@@ -2,21 +2,21 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link } from 'react-router'
 import { api, dayName, useLive } from './api.ts'
 import { HospitalMap, MapKey } from './HospitalMap.tsx'
-import { Activity } from './Insights.tsx'
+import { Activity, FileViews } from './Insights.tsx'
 
 type Overview = { queues: { id: number; name: string; department: string; color: string; status: string; waiting: number; served: number; noShows: number; averageWait: number | null }[] }
-type Dept = { id: number; name: string; location: string; color: string; selfJoin: boolean }
+type Dept = { id: number; name: string; location: string; color: string; selfJoin: boolean; kind: string }
 type Hours = { weekday: number; opens: string; closes: string }
 type Booking = { from: string; to: string; minutes: number }
 type Day = { queueId: number; day: string; opens: string | null; closes: string | null; note: string }
 type Room = { id?: number; name: string }
 type Queue = { id: number; departmentId: number; name: string; detail: string; prefix: string; dailyLimit: number; minutes: number; rooms: Room[]; hours: Hours[]; booking: Booking | null }
-type Person = { id: number; name: string; email: string; role: 'admin' | 'reception' | 'staff'; queueIds: number[] }
+type Person = { id: number; name: string; email: string; role: 'admin' | 'reception' | 'nurse' | 'staff'; queueIds: number[] }
 type Setup = { departments: Dept[]; queues: Queue[]; people: Person[]; days: Day[]; hospital: Details }
 type Details = { name: string; address: string; phone: string; emergency: string; notice: string; noticeUntil: string | null }
 type Editing = { kind: 'department'; item?: Dept } | { kind: 'queue'; item?: Queue } | { kind: 'person'; item?: Person } | { kind: 'day' } | { kind: 'hospital' }
 
-const ROLES = { staff: 'Queue staff', reception: 'Reception', admin: 'Administrator' }
+const ROLES = { staff: 'Queue staff', nurse: 'Nurse', reception: 'Reception', admin: 'Administrator' }
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const WEEK = [1, 2, 3, 4, 5, 6, 0] // shown Monday first
 
@@ -53,6 +53,7 @@ export function Overview() {
           ))}</tbody>
         </table></div></section>
         <Activity ids={ids} />
+        <FileViews />
       </div>
     </div>
   )
@@ -118,7 +119,7 @@ export function Setup({ onChange }: { onChange: () => void }) {
         <thead><tr><th>Name</th><th>Role</th><th>Queues</th><th /></tr></thead>
         <tbody>{setup.people.map((p) => (
           <tr key={p.id}><th scope="row">{p.name}<small>{p.email}</small></th><td>{ROLES[p.role]}</td>
-            <td className="wrap">{p.role === 'staff' ? p.queueIds.map(queueName).join(', ') || 'None' : 'All'}</td>
+            <td className="wrap">{p.role === 'staff' ? p.queueIds.map(queueName).join(', ') || 'None' : p.role === 'nurse' ? 'Everyone waiting for a doctor' : 'All'}</td>
             <td><button aria-label={`Edit ${p.name}`} onClick={() => setEditing({ kind: 'person', item: p })}>Edit</button></td></tr>
         ))}</tbody>
       </table></div>
@@ -175,10 +176,11 @@ function Editor({ noun, name, path, id, read, warning, children, onClose, onSave
 
 const DepartmentForm = ({ item, ...p }: FormProps & { item?: Dept }) => (
   <Editor {...p} noun="department" name={item?.name} path="departments" id={item?.id} warning="Past visits keep its name."
-    read={(f) => ({ name: f.get('name'), location: f.get('location'), color: f.get('color'), selfJoin: f.get('selfJoin') === 'on' })}>
+    read={(f) => ({ name: f.get('name'), location: f.get('location'), color: f.get('color'), selfJoin: f.get('selfJoin') === 'on', kind: f.get('kind') })}>
     <label>Name<input name="name" required defaultValue={item?.name} /></label>
     <label>Location<input name="location" required placeholder="Second floor" defaultValue={item?.location} /></label>
     <label>Line colour<input name="color" type="color" defaultValue={item?.color ?? '#7a4fbf'} /></label>
+    <label>What it does<select name="kind" defaultValue={item?.kind ?? 'clinic'}><option value="clinic">Doctors see patients</option><option value="lab">Tests</option><option value="pharmacy">Medicines</option></select><small>This decides which part of a patient’s file its staff can open.</small></label>
     <label className="check"><input name="selfJoin" type="checkbox" defaultChecked={item?.selfJoin} />Patients can join without a referral</label>
   </Editor>
 )

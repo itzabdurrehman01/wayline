@@ -41,9 +41,10 @@ export async function enterDemo(role: string): Promise<User> {
 
 export const DEMO_ROLES = [
   { role: 'reception', name: 'Reception', does: 'Add walk-ins, find anyone, move patients between doctors', color: '#10262b' },
-  { role: 'doctor', name: 'Doctor', does: 'Call the next patient, then send them on', color: '#1d5fc4' },
-  { role: 'lab', name: 'Laboratory', does: 'Run two booths for patients sent by doctors', color: '#b3246b' },
-  { role: 'pharmacy', name: 'Pharmacy', does: 'Serve two windows at the last stop', color: '#1a7a4c' },
+  { role: 'nurse', name: 'Nurse', does: 'Take readings before patients see the doctor', color: '#1a7a4c' },
+  { role: 'doctor', name: 'Doctor', does: 'Open the file, prescribe, order tests', color: '#1d5fc4' },
+  { role: 'lab', name: 'Laboratory', does: 'See what was ordered and enter results', color: '#b3246b' },
+  { role: 'pharmacy', name: 'Pharmacy', does: 'Prepare medicines before patients arrive', color: '#1a7a4c' },
   { role: 'admin', name: 'Administrator', does: 'Watch the hospital, study waits, set it up', color: '#10262b' },
 ]
 
@@ -65,4 +66,10 @@ export function useHospital() {
     return () => clearInterval(timer)
   }, [])
   return hospital
+}
+
+export function useDemo() {
+  const [demo, setDemo] = useState(false)
+  useEffect(() => { api<{ demo: boolean }>('/config').then((c) => setDemo(c.demo)).catch(() => {}) }, [])
+  return demo
 }

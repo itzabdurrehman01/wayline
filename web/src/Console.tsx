@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { api, dayName, useLive, type Appointment, type Arrival, type Board, type Department, type Ticket, type User } from './api.ts'
+import { api, dayName, useLive, type Appointment, type Arrival, type Board, type Department, type Identity, type PatientFile, type Ticket, type User } from './api.ts'
+import { QueueWork, Record } from './Record.tsx'
 import { printSlip, Slip, type SlipData } from './Slip.tsx'
 import { lineStyle } from './ui.tsx'
 
@@ -15,6 +16,7 @@ export function Console({ user, id, focus, embedded }: Props) {
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState<Ticket | null>(null)
+  const [identifying, setIdentifying] = useState<Ticket | null>(null)
   const [moving, setMoving] = useState<Ticket | 'all' | null>(null)
   const [now, setNow] = useState(Date.now)
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(t) }, [])
@@ -96,6 +98,8 @@ export function Console({ user, id, focus, embedded }: Props) {
         )}
       </section>
 
+      {user.role === 'staff' && !embedded && current?.status === 'serving' && current.fileId && <Record key={current.fileId} fileId={current.fileId} watch={[id]} />}
+
       <div className="columns">
         <section>
           {!embedded && <Appointments list={board.appointments} busy={busy} onAct={(a, action) => run(`/staff/appointments/${a.id}/${action}`)} />}
@@ -109,6 +113,7 @@ export function Console({ user, id, focus, embedded }: Props) {
                 <span>{t.patientName}{t.slot && <small className="slot">Booked for {t.slot}</small>}{t.priority && <em>Priority: {t.priorityReason}</em>}</span>
                 <span className="muted">{t.checkedIn ? `${since(t.joinedAt, now)} min` : 'Not here yet'}</span>
                 <span className="acts">
+                  {!embedded && user.role !== 'staff' && t.fileId && <button className="plain" aria-label={`Details of ${t.patientName}`} onClick={() => setIdentifying(t)}>Details</button>}
                   {!embedded && board.moveTo.length > 0 && <button className="plain" disabled={busy} aria-label={`Move ${t.patientName} to another queue`} onClick={() => setMoving(t)}>Move</button>}
                   {!t.checkedIn && <button disabled={busy} onClick={() => act(t, 'check-in')}>Check in</button>}
                 </span>
@@ -128,6 +133,7 @@ export function Console({ user, id, focus, embedded }: Props) {
         </section>
         {!embedded && <aside>
           {user.role !== 'staff' && <AddPatient board={board} onAdded={setData} />}
+          {user.role === 'staff' && <QueueWork queueId={id} />}
           <h2>Today</h2>
           <dl>
             <div><dt>Seen</dt><dd>{board.today.served}</dd></div>
@@ -136,8 +142,9 @@ export function Console({ user, id, focus, embedded }: Props) {
           </dl>
         </aside>}
       </div>
-      {sending && <Finish ticket={sending} here={id} onClose={() => setSending(null)}
+      {sending && <Finish ticket={sending} here={id} doctor={user.role === 'staff' && !embedded && board.kind === 'clinic'} onClose={() => setSending(null)}
         onFinish={async (route, advice) => { await act(sending, 'complete', { route, advice }); setSending(null) }} />}
+      {identifying && <Identify ticket={identifying} onClose={() => setIdentifying(null)} onSaved={() => { setIdentifying(null); void reload() }} />}
       {moving && <Move who={moving === 'all' ? `everyone waiting for ${board.name}` : moving.patientName} count={moving === 'all' ? waiting.length : 1} board={board} onClose={() => setMoving(null)}
         onMove={async (to) => { await run(`/staff/queues/${id}/move`, { to, ticketIds: moving === 'all' ? undefined : [moving.id] }); setMoving(null) }} />}
     </div>
@@ -239,18 +246,23 @@ function BookFor({ board, onAdded }: { board: Board; onAdded: (b: Board) => void
 function WalkIn({ board: here, onAdded }: { board: Board; onAdded: (b: Board) => void }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string; slip?: SlipData } | null>(null)
   const [priority, setPriority] = useState(false)
+  const [name, setName] = useState('')
+  const [known, setKnown] = useState<Identity | null>(null)
+  const matches = useFiles(known ? '' : name)
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
     try {
-      const { token, code, board } = await api<{ token: string; code: string; board: Board }>(`/staff/queues/${here.id}/walk-in`, Object.fromEntries(new FormData(form)))
+      const { token, code, board } = await api<{ token: string; code: string; board: Board }>(`/staff/queues/${here.id}/walk-in`, { ...Object.fromEntries(new FormData(form)), name: known?.name ?? name, fileId: known?.id })
       setMessage({ ok: true, text: `Added. Their token is ${token}.`, slip: { token, code, queue: here.name, place: `${here.department}, ${here.location.toLowerCase()}` } })
-      form.reset(); setPriority(false); onAdded(board)
+      form.reset(); setPriority(false); setName(''); setKnown(null); onAdded(board)
     } catch (err) { setMessage({ ok: false, text: (err as Error).message }) }
   }
   return (
     <form onSubmit={submit} className="stack">
-      <label>Patient name<input name="name" required minLength={2} autoComplete="off" /></label>
+      {known ? <p className="known"><span><strong>{known.name}</strong>{describe(known)}</span><button type="button" className="plain" onClick={() => setKnown(null)}>Change</button></p>
+        : <label>Patient name<input name="name" required minLength={2} maxLength={80} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></label>}
+      {!known && matches.length > 0 && <div className="matches"><p>Been here before?</p>{matches.map((m) => <button key={m.id} type="button" onClick={() => setKnown(m)}><strong>{m.name}</strong><small>{describe(m)}</small></button>)}</div>}
       <label>Phone (optional)<input name="phone" type="tel" autoComplete="off" /></label>
       <label className="check"><input type="checkbox" checked={priority} onChange={(e) => setPriority(e.target.checked)} />See before others</label>
       {priority && <label>Reason<input name="priorityReason" required placeholder="Emergency, elderly, disability" /></label>}
@@ -261,14 +273,71 @@ function WalkIn({ board: here, onAdded }: { board: Board; onAdded: (b: Board) =>
   )
 }
 
-function Finish({ ticket, here, onClose, onFinish }: { ticket: Ticket; here: number; onClose: () => void; onFinish: (route: number[], advice?: string) => Promise<void> }) {
+const describe = (f: Identity) => [f.number, f.born && `born ${dayName(f.born, { day: 'numeric', month: 'short', year: 'numeric' })}`, f.phone, f.hasApp && 'uses the app'].filter(Boolean).join(', ')
+
+/** Files that match a name, phone or hospital number as it's typed. */
+function useFiles(text: string) {
+  const [files, setFiles] = useState<Identity[]>([])
+  const wanted = text.trim()
+  useEffect(() => {
+    if (wanted.length < 3) return setFiles([])
+    let current = true
+    const timer = setTimeout(() => { api<Identity[]>(`/staff/files?q=${encodeURIComponent(wanted)}`).then((f) => { if (current) setFiles(f) }).catch(() => { if (current) setFiles([]) }) }, 250)
+    return () => { current = false; clearTimeout(timer) }
+  }, [wanted])
+  return files
+}
+
+/** Reception's view of a patient: who they are, never their health. */
+function Identify({ ticket, onClose, onSaved }: { ticket: Ticket; onClose: () => void; onSaved: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [person, setPerson] = useState<Identity | null>(null)
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const matches = useFiles(text).filter((m) => m.id !== person?.id)
+  useEffect(() => { dialog.current?.showModal(); api<Identity>(`/staff/tickets/${ticket.id}/file`).then(setPerson).catch((e) => setError(e.message)) }, [ticket.id])
+  const run = async (work: Promise<unknown>) => { setError(''); try { await work; onSaved() } catch (e) { setError((e as Error).message) } }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const f = Object.fromEntries(new FormData(e.currentTarget))
+    void run(api(`/staff/files/${person!.id}`, { name: person!.name, ...f, born: f.born || null, sex: f.sex || null }, 'PUT'))
+  }
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="who-title">
+      <h2 id="who-title">{ticket.patientName}, {ticket.token}</h2>
+      {error && <p className="error" role="alert">{error}</p>}
+      {person && <form onSubmit={submit}>
+        <p>Hospital number {person.number}{person.hasApp && '. They use the patient app.'}</p>
+        {!person.hasApp && <label>Name<input name="name" required minLength={2} maxLength={80} defaultValue={person.name} /></label>}
+        <label>Phone<input name="phone" type="tel" defaultValue={person.phone ?? ''} /></label>
+        <label>Date of birth<input name="born" type="date" defaultValue={person.born ?? ''} /></label>
+        <label>Sex<select name="sex" defaultValue={person.sex ?? ''}><option value="">Not recorded</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></label>
+        {!person.hasApp && <details><summary>They’ve been here before</summary>
+          <label>Find their older file<input value={text} onChange={(e) => setText(e.target.value)} placeholder="Name, phone or H-000012" autoComplete="off" /></label>
+          <div className="matches">{matches.map((m) => <button key={m.id} type="button" onClick={() => run(api(`/staff/tickets/${ticket.id}/file`, { fileId: m.id }))}><strong>{m.name}</strong><small>{describe(m)}</small></button>)}</div>
+          <small>Check their date of birth first. Today’s visit moves to the file you choose.</small></details>}
+        <div className="dialog-actions"><button type="button" onClick={() => dialog.current?.close()}>Cancel</button><button className="primary">Save details</button></div>
+      </form>}
+    </dialog>
+  )
+}
+
+function Finish({ ticket, here, doctor, onClose, onFinish }: { ticket: Ticket; here: number; doctor: boolean; onClose: () => void; onFinish: (route: number[], advice?: string) => Promise<void> }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [departments, setDepartments] = useState<Department[]>([])
   const [advice, setAdvice] = useState('')
   const [route, setRoute] = useState<number[]>(ticket.route)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { dialog.current?.showModal(); api<Department[]>('/departments').then(setDepartments).catch((e) => setError(e.message)) }, [])
+  useEffect(() => { dialog.current?.showModal(); api<Department[]>('/departments').then(async (d) => {
+    setDepartments(d)
+    if (!doctor || !ticket.fileId || ticket.route.length) return
+    // Ordered tests and medicines already say where the patient goes next.
+    const file = await api<PatientFile>(`/care/files/${ticket.fileId}`)
+    const stop = (kind: string) => d.find((x) => x.kind === kind)?.queues[0]?.id
+    const wanted = [file.orders?.some((o) => o.ticketId === ticket.id && o.status === 'ordered') && stop('lab'), file.prescriptions?.some((p) => p.ticketId === ticket.id && p.status === 'ordered') && stop('pharmacy')].filter((x) => typeof x === 'number')
+    setRoute((r) => r.length ? r : wanted)
+  }).catch((e) => setError(e.message)) }, [])
   const all = departments.flatMap((d) => d.queues.map((q) => ({ ...q, department: d.name, color: d.color })))
   const stops = route.map((id) => all.find((q) => q.id === id)).filter((q) => q !== undefined)
   return (

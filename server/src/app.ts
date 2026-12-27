@@ -15,6 +15,7 @@ import { announce, background, broadcast, disconnectUser, notify, refreshPatient
 import * as booking from './appointments.ts'
 import { assertKiosk, hospitalBody, hospitalInfo, kioskCode, newKioskCode, saveHospital } from './hospital.ts'
 import { addPerson, findPerson, listPeople, removePerson } from './people.ts'
+import { recordRoutes } from './records-routes.ts'
 import { resetPassword, sendResetCode } from './reset.ts'
 import { serveSites } from './static.ts'
 import { email, id, name, password, phone, day, time } from './validate.ts'
@@ -171,6 +172,8 @@ export function createApp(demo = config.demo) {
     res.json(await booking.myAppointments(req.user.id, b.member_id))
   })
 
+  recordRoutes(app)
+
   // ---- Staff ----
   const staff = requireRole('reception', 'staff', 'admin')
   app.get('/api/staff/queues', staff, async (req, res) => {
@@ -196,7 +199,7 @@ export function createApp(demo = config.demo) {
     res.json(row)
   })
   app.post('/api/staff/queues/:id/walk-in', requireRole('reception', 'admin'), async (req, res) => {
-    const body = z.object({ name, phone, priorityReason: z.string().trim().max(120).optional().transform((v) => v || undefined) }).parse(req.body)
+    const body = z.object({ name, phone, fileId: id.optional(), priorityReason: z.string().trim().max(120).optional().transform((v) => v || undefined) }).parse(req.body)
     const queueId = id.parse(req.params.id)
     const change = await queue.addWalkIn(req.user, queueId, body)
     await announce(change)
@@ -347,6 +350,8 @@ export function createApp(demo = config.demo) {
     one_patient_per_counter: 'Finish with the current patient first.',
     one_booking_per_slot: 'Someone has just booked that time. Choose another.',
     one_booking_per_patient_day: 'This person already has an appointment here that day.',
+    one_note_per_name: 'That’s already in the file.',
+    one_file_per_person: 'This person already has a file.',
     users_email_key: 'That email already has an account.',
     departments_name_key: 'A department with that name already exists.',
     queues_prefix_key: 'Another queue already uses that token prefix.',

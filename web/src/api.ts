@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { io } from 'socket.io-client'
 
-export type User = { id: number; name: string; role: 'patient' | 'reception' | 'staff' | 'admin' }
+export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'staff' | 'admin' }
 export type QueueRef = { id: number; name: string; prefix: string; departmentId: number; department: string; color: string }
 export type Ticket = {
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped'; counterId: number | null
   priority: boolean; priorityReason: string | null; checkedIn: boolean; joinedAt: string; startedAt: string | null
-  patientName: string; phone: string | null; route: number[]; code: string; slot: string | null
+  patientName: string; fileId: number | null; phone: string | null; route: number[]; code: string; slot: string | null
 }
+export type Kind = 'clinic' | 'lab' | 'pharmacy'
 export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
 export type Appointment = { id: number; day: string; time: string; lateMinutes: number; lapsed: boolean; today: boolean; patientName: string; phone: string | null }
 export type Board = {
-  bookable: boolean; appointments: Appointment[]; moveTo: { id: number; name: string; waiting: number }[]
+  kind: Kind; bookable: boolean; appointments: Appointment[]; moveTo: { id: number; name: string; waiting: number }[]
   arrival: Arrival | null
   id: number; name: string; detail: string; status: 'open' | 'paused' | 'closed'; dailyLimit: number
   department: string; location: string; color: string; counters: { id: number; name: string }[]; tickets: Ticket[]
@@ -19,7 +20,7 @@ export type Board = {
 }
 export type Found = { kind: 'ticket' | 'appointment'; id: number; queueId: number; name: string; phone: string | null; status: string; label: string; day: string | null; queue: string; color: string }
 export type Department = {
-  id: number; name: string; location: string; color: string; selfJoin: boolean
+  id: number; name: string; location: string; color: string; selfJoin: boolean; kind: Kind
   queues: {
     id: number; name: string; detail: string; status: string; waiting: number; full: boolean; hours: 'open' | 'off' | 'finished'
     wait: { low: number; high: number }; arrival: Arrival | null; nextSlot: { day: string; time: string; today: boolean } | null
@@ -29,6 +30,24 @@ export type Display = {
   id: number; name: string; location: string; color: string; next: string[]
   rooms: { id: number; room: string; queueId: number; queue: string; status: string; token: string | null; ticketStatus: string | null; calledAt: string | null }[]
 }
+
+export type Note = { id: number; kind: 'allergy' | 'condition' | 'medicine'; name: string; detail: string; by: string | null }
+export type Vitals = { id: number; at: string; day: string; temperature: number | null; systolic: number | null; diastolic: number | null; pulse: number | null; oxygen: number | null; weight: number | null; by: string | null }
+export type Consultation = { id: number; visitId: number; day: string; complaint: string; notes: string; diagnosis: string; advice: string | null; queue: string; department: string }
+export type Prescription = {
+  id: number; visitId: number; ticketId: number; day: string; today: boolean; medicine: string; dose: string; howOften: string; days: number | null; note: string
+  allergyReason: string | null; status: 'ordered' | 'given' | 'not_given'; handledNote: string; queue: string
+}
+export type Result = { name: string; value: string; unit: string; usual: string; outside: boolean }
+export type Order = { id: number; visitId: number; ticketId: number; day: string; today: boolean; test: string; name: string; status: 'ordered' | 'done'; results: Result[] | null; note: string; corrected: boolean; queue: string }
+/** Parts the reader may not see are null. */
+export type PatientFile = {
+  patient: { id: number; number: string; name: string; born: string | null; age: number | null; sex: string | null; bloodGroup: string | null }
+  can: (Kind | 'nurse')[]; ticketId: number | null; notes: Note[]
+  vitals: Vitals[] | null; consultations: Consultation[] | null; prescriptions: Prescription[] | null; orders: Order[] | null
+}
+export type TestInfo = { key: string; name: string; lines: { name: string; unit?: string; low?: number; high?: number; options?: string[] }[] }
+export type Identity = { id: number; number: string; name: string; phone: string | null; born: string | null; sex: string | null; hasApp: boolean; lastVisit?: string | null }
 
 const KEY = 'wayline.token'
 export const getToken = () => localStorage.getItem(KEY)

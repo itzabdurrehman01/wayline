@@ -5,9 +5,9 @@
 import { arrive } from './appointments.ts'
 import type { User } from './auth.ts'
 import { pool } from './db.ts'
-import { SAMPLE_NAMES } from './demo.ts'
+import { addSample, sampleConsultation, sampleDispense, sampleResults } from './demo-care.ts'
 import { HttpError } from './errors.ts'
-import { act, addWalkIn, callNext } from './queue.ts'
+import { act, callNext } from './queue.ts'
 import { announce, watching } from './realtime.ts'
 
 const PLAYED = ['B', 'C', 'L', 'P']
@@ -39,19 +39,23 @@ export async function step(actor: User) {
     else if (r.status === 'serving' && r.seconds > (r.prefix < 'D' ? 22 : 14) + (r.ticketId % 9)) moves.push(async () => {
       const lab = queueId('L'), pharmacy = queueId('P')
       const route = r.prefix >= 'D' ? undefined : pick([[lab, pharmacy], [lab, pharmacy], [pharmacy], [lab]]).filter((id) => id !== undefined)
-      await announce(await act(actor, r.ticketId, 'complete', route))
+      let advice: string | undefined
+      if (route) advice = await sampleConsultation(actor, r.ticketId, r.prefix, route.includes(lab!), route.includes(pharmacy!))
+      else if (r.prefix === 'L') await sampleResults(actor, r.ticketId)
+      else if (r.prefix === 'P') await sampleDispense(actor, r.ticketId)
+      await announce(await act(actor, r.ticketId, 'complete', route, advice))
     })
     else if (!r.status && r.waiting) moves.push(async () => announce(await callNext(actor, r.queueId, r.roomId), 'called'))
   }
   for (const prefix of ['B', 'C']) {
     const queue = rooms.find((r) => r.prefix === prefix)
-    if (queue && queue.waiting < 5 && Math.random() < (queue.waiting < 2 ? 0.9 : 0.25)) moves.push(async () => announce(await addWalkIn(actor, queue.queueId, { name: pick(SAMPLE_NAMES) })))
+    if (queue && queue.waiting < 5 && Math.random() < (queue.waiting < 2 ? 0.9 : 0.25)) moves.push(async () => announce(await addSample(actor, queue.queueId)))
   }
   // The visitor's own doctor always has a few people waiting.
   const { rows: [mine] } = await pool.query(
     `SELECT q.id FROM queues q WHERE q.prefix = 'A' AND q.archived_at IS NULL AND q.status = 'open'
      AND (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'waiting') < 3`)
-  if (mine) moves.push(async () => announce(await addWalkIn(actor, mine.id, { name: pick(SAMPLE_NAMES) })))
+  if (mine) moves.push(async () => announce(await addSample(actor, mine.id)))
   // Guests who joined, never checked in and closed the page shouldn't hold a place all day.
   const { rows: gone } = await pool.query(
     `SELECT t.id FROM tickets t JOIN users u ON u.id = t.patient_id WHERE t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NULL

@@ -32,19 +32,19 @@ Wayline starts from one problem: patients wait for hours without knowing when th
 
 **Finished when:** a visitor without a phone takes a slip at the kiosk, reception finds them by name and moves them to another doctor, and they still get called in the right order.
 
-### Phase 2: Patient record and consultation
+### Phase 2: Patient record and consultation (live)
 
-| Feature | Why a hospital needs it | Size |
-|---|---|---|
-| Patient file with a hospital number | One record across visits, not a new name every time | M |
-| Allergies, conditions, current medicines | The doctor sees dangers before prescribing | M |
-| Nurse station: temperature, blood pressure, pulse, weight | Taken while waiting, on the doctor's screen before the patient sits down | M |
-| Consultation notes and diagnosis | The doctor writes once, and the next doctor can read it | M |
-| Prescriptions sent to the pharmacy | Medicine is being prepared before the patient arrives | L |
-| Lab orders and results | The lab sees what to test, and the patient gets results in the app | L |
-| Follow-up booking | "Come back in two weeks" booked before leaving the room | S |
-| Printed prescription and visit summary | Needed for outside pharmacies and employers | S |
-| Record of who opened each file | Privacy: every view is logged | M |
+| Feature | Why a hospital needs it | Size | Status |
+|---|---|---|---|
+| Patient file with a hospital number | One record across visits, not a new name every time | M | Live |
+| Allergies, conditions, current medicines | The doctor sees dangers before prescribing | M | Live |
+| Nurse station: temperature, blood pressure, pulse, weight | Taken while waiting, on the doctor's screen before the patient sits down | M | Live |
+| Consultation notes and diagnosis | The doctor writes once, and the next doctor can read it | M | Live |
+| Prescriptions sent to the pharmacy | Medicine is being prepared before the patient arrives | L | Live |
+| Lab orders and results | The lab sees what to test, and the patient gets results in the app | L | Live |
+| Follow-up booking | "Come back in two weeks" booked before leaving the room | S | Live |
+| Printed prescription and visit summary | Needed for outside pharmacies and employers | S | Live |
+| Record of who opened each file | Privacy: every view is logged | M | Live |
 
 **New data:** patients, allergies, vitals, consultations, prescriptions and their items, lab orders, lab results, file views.
 **Finished when:** one patient goes from nurse to doctor to lab to pharmacy, and nobody asks them the same question twice.

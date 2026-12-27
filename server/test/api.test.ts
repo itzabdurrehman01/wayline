@@ -48,7 +48,7 @@ before(async () => {
   await seed()
   await new Promise<void>((r) => server.listen(0, r))
   base = `http://localhost:${(server.address() as AddressInfo).port}`
-  for (const who of ['admin', 'reception', 'doctor', 'lab', 'pharmacy', 'patient']) {
+  for (const who of ['admin', 'reception', 'nurse', 'doctor', 'lab', 'pharmacy', 'patient']) {
     const res = await call(null, 'POST', '/api/auth/login', { email: `${who}@demo.test`, password: DEMO_PASSWORD })
     assert.equal(res.status, 200)
     tokens[who] = res.body.token
@@ -59,7 +59,7 @@ before(async () => {
   }
 })
 beforeEach(async () => {
-  await pool.query('TRUNCATE visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions RESTART IDENTITY')
+  await pool.query('TRUNCATE visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions, patient_files, health_notes, vitals, consultations, prescriptions, lab_orders, file_views RESTART IDENTITY')
   await pool.query(`UPDATE queues SET status = 'open', daily_limit = 40, arrived_on = NULL, late_on = NULL, late_minutes = 0, book_from = '00:00', book_to = '23:59', slot_minutes = 30`)
   await pool.query('DELETE FROM queue_hours')
 })
@@ -690,4 +690,135 @@ test('a hospital notice ends after its last day', async () => {
   await save('2020-01-01')
   assert.equal(await shown(), '')
   assert.equal((await call('reception', 'PUT', '/api/admin/hospital', { name: 'X' })).status, 403)
+})
+
+/** A walk-in the doctor is seeing now. */
+async function seeing(name = 'Ora Case', body: object = {}) {
+  await call('reception', 'POST', `/api/staff/queues/${queues.A}/walk-in`, { name, ...body })
+  await callNext('doctor', 'A')
+  const t = active((await call('doctor', 'GET', `/api/staff/queues/${queues.A}`)).body)
+  await call('doctor', 'POST', `/api/staff/tickets/${t.id}/start`)
+  return { ticket: t.id as number, file: t.fileId as number }
+}
+const openFile = (who: string, file: number) => call(who, 'GET', `/api/care/files/${file}`)
+const medicine = { medicine: 'Paracetamol 500 mg', dose: '1 tablet', howOften: 'Twice a day', days: 5 }
+
+test('one patient goes from nurse to doctor to lab to pharmacy on one file', async () => {
+  await call('reception', 'POST', `/api/staff/queues/${queues.A}/walk-in`, { name: 'Ora Case' })
+  const { patients } = (await call('nurse', 'GET', '/api/care/waiting')).body
+  const file = patients[0].fileId
+  assert.equal((await call('nurse', 'POST', `/api/care/files/${file}/vitals`, { temperature: 37.2, systolic: 120, diastolic: 80 })).status, 200)
+  assert.equal((await call('nurse', 'POST', `/api/care/files/${file}/vitals`, { systolic: 80, diastolic: 120 })).status, 400)
+  assert.equal((await call('nurse', 'POST', `/api/care/files/${file}/notes`, { kind: 'allergy', name: 'Penicillin' })).status, 200)
+  assert.equal((await openFile('nurse', file)).body.consultations, null)
+
+  await callNext('doctor', 'A')
+  const ticket = active((await call('doctor', 'GET', `/api/staff/queues/${queues.A}`)).body).id
+  assert.equal((await call('doctor', 'PUT', `/api/care/tickets/${ticket}/consultation`, { diagnosis: 'Too early' })).status, 409) // not started
+  await call('doctor', 'POST', `/api/staff/tickets/${ticket}/start`)
+  const seen = (await openFile('doctor', file)).body
+  assert.equal(seen.vitals[0].temperature, 37.2)
+  assert.equal(seen.ticketId, ticket)
+  assert.equal((await call('doctor', 'PUT', `/api/care/tickets/${ticket}/consultation`, { notes: 'Working note', diagnosis: 'Throat infection' })).status, 200)
+  assert.equal((await call('doctor', 'POST', `/api/care/tickets/${ticket}/tests`, { tests: ['blood-count', 'sugar'] })).status, 200)
+  assert.equal((await call('doctor', 'POST', `/api/care/tickets/${ticket}/prescriptions`, medicine)).body.saved, true)
+  assert.equal((await openFile('lab', file)).status, 403) // not sent there yet
+  await call('doctor', 'POST', `/api/staff/tickets/${ticket}/complete`, { route: [queues.L, queues.P] })
+  assert.equal((await call('doctor', 'PUT', `/api/care/tickets/${ticket}/consultation`, { diagnosis: 'Changed' })).status, 409)
+
+  const coming = (await call('pharmacy', 'GET', `/api/care/queues/${queues.P}`)).body.coming
+  assert.deepEqual(coming.map((c: any) => [c.name, c.items]), [['Ora Case', ['Paracetamol 500 mg, 1 tablet']]]) // can be prepared before they arrive
+  const lab = (await openFile('lab', file)).body
+  assert.deepEqual([lab.consultations, lab.prescriptions, lab.vitals], [null, null, null])
+  const count = lab.orders.find((o: any) => o.test === 'blood-count').id
+  const save = (values: object, correct = false) => call('lab', 'POST', `/api/care/tests/${count}/result`, { values, correct })
+  assert.equal((await save({ Haemoglobin: '9' })).status, 400)
+  const both = await Promise.all([1, 2].map(() => save({ Haemoglobin: '9', 'White cells': '7', Platelets: '250' })))
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409])
+  assert.equal((await save({ Haemoglobin: '13', 'White cells': '7', Platelets: '250' }, true)).status, 200)
+  const results = (await call('doctor', 'GET', `/api/care/queues/${queues.A}`)).body.results[0]
+  assert.deepEqual([results.done, results.total, results.outside], [1, 2, false])
+  assert.equal((await openFile('doctor', file)).body.orders.find((o: any) => o.test === 'blood-count').corrections, 1)
+
+  const pharmacy = (await openFile('pharmacy', file)).body
+  assert.deepEqual([pharmacy.consultations, pharmacy.orders], [null, null])
+  const give = () => call('pharmacy', 'POST', `/api/care/prescriptions/${pharmacy.prescriptions[0].id}/handled`, { given: true })
+  assert.deepEqual((await Promise.all([give(), give()])).map((r) => r.status).sort(), [200, 409])
+})
+
+test('files open only for people treating the patient, and every opening is recorded', async () => {
+  const { file } = await seeing()
+  for (const who of ['admin', 'reception', 'patient']) assert.equal((await openFile(who, file)).status, 403)
+  for (const who of ['lab', 'pharmacy']) assert.equal((await openFile(who, file)).status, 403)
+  await openFile('doctor', file); await openFile('doctor', file)
+  await openFile('nurse', file)
+  const views = (await call('admin', 'GET', '/api/admin/file-views')).body
+  assert.deepEqual(views.map((v: any) => v.who).sort(), ['Dr. Sana Malik', 'Nour Aziz'])
+  assert.equal(JSON.stringify(views).includes('Ora Case'), false)
+  await pool.query(`UPDATE visits SET day = current_date - 1`)
+  assert.equal((await openFile('doctor', file)).status, 403) // yesterday's patient
+  assert.equal((await call('nurse', 'POST', `/api/staff/queues/${queues.A}/call-next`, { counterId: rooms.A })).status, 403)
+})
+
+test('an allergy stops a prescription until the doctor gives a reason', async () => {
+  const { ticket, file } = await seeing()
+  await call('doctor', 'POST', `/api/care/files/${file}/notes`, { kind: 'allergy', name: 'Penicillin' })
+  assert.equal((await call('doctor', 'POST', `/api/care/files/${file}/notes`, { kind: 'allergy', name: 'penicillin' })).status, 409)
+  const prescribe = (body: object) => call('doctor', 'POST', `/api/care/tickets/${ticket}/prescriptions`, { ...medicine, ...body })
+  const warned = (await prescribe({ medicine: 'Amoxicillin 500 mg' })).body // the same family
+  assert.deepEqual([warned.saved, warned.warning], [false, 'Ora Case is allergic to Penicillin.'])
+  assert.equal((await openFile('doctor', file)).body.prescriptions.length, 0)
+  assert.equal((await prescribe({ medicine: 'Amoxicillin 500 mg', allergyReason: 'Tolerated last year' })).body.saved, true)
+  const [p] = (await openFile('doctor', file)).body.prescriptions
+  assert.equal(p.allergyReason, 'Tolerated last year')
+  assert.equal((await call('doctor', 'DELETE', `/api/care/prescriptions/${p.id}`)).status, 200)
+  assert.equal((await openFile('doctor', file)).body.prescriptions.length, 0)
+})
+
+test('returning patients keep one file, and a kiosk visit can be joined to it', async () => {
+  const { ticket, file } = await seeing('Rana Return')
+  await call('doctor', 'PUT', `/api/care/tickets/${ticket}/consultation`, { diagnosis: 'Asthma' })
+  const again = () => call('reception', 'POST', `/api/staff/queues/${queues.B}/walk-in`, { name: 'x x', fileId: file })
+  assert.equal((await again()).status, 409) // still with the doctor
+  await call('doctor', 'POST', `/api/staff/tickets/${ticket}/complete`)
+  assert.equal((await again()).status, 201)
+  await pool.query(`UPDATE tickets SET status = 'done'`)
+
+  const { code } = (await call('reception', 'GET', '/api/staff/kiosk')).body
+  await call(null, 'POST', `/api/kiosk/${code}`, { queueId: queues.A, name: 'R Return' })
+  const t = (await call('doctor', 'GET', `/api/staff/queues/${queues.A}`)).body.tickets[0]
+  assert.notEqual(t.fileId, file)
+  await call('nurse', 'POST', `/api/care/files/${t.fileId}/vitals`, { pulse: 70 })
+  const [found] = (await call('reception', 'GET', '/api/staff/files?q=rana')).body
+  assert.deepEqual([found.id, Object.keys(found).includes('bloodGroup')], [file, false])
+  assert.equal((await call('doctor', 'GET', '/api/staff/files?q=rana')).status, 403)
+  assert.equal((await call('reception', 'POST', `/api/staff/tickets/${t.id}/file`, { fileId: file })).status, 200)
+  const joined = (await openFile('doctor', file)).body
+  assert.deepEqual([joined.vitals[0].pulse, joined.consultations[0].diagnosis], [70, 'Asthma'])
+  assert.equal((await pool.query('SELECT count(*) FROM patient_files')).rows[0].count, 1)
+})
+
+test('patients see their own record and who opened it, but not working notes', async () => {
+  const child = (await call('patient', 'POST', '/api/my/people', { name: 'Sam Sample' })).body.id
+  await call('patient', 'POST', '/api/my/health/notes', { memberId: child, kind: 'allergy', name: 'Peanuts' })
+  const { code } = (await call('reception', 'GET', `/api/staff/queues/${queues.A}/qr`)).body
+  await call('patient', 'POST', '/api/my/scan', { code, memberId: child })
+  await callNext('doctor', 'A')
+  const t = active((await call('doctor', 'GET', `/api/staff/queues/${queues.A}`)).body)
+  await call('doctor', 'POST', `/api/staff/tickets/${t.id}/start`)
+  assert.equal((await openFile('doctor', t.fileId)).body.notes[0].name, 'Peanuts')
+  await call('doctor', 'PUT', `/api/care/tickets/${t.id}/consultation`, { notes: 'Worried parent', diagnosis: 'Eczema' })
+  await call('doctor', 'POST', `/api/care/files/${t.fileId}/notes`, { kind: 'condition', name: 'Eczema' })
+  const last = (await slotsOf('A')).at(-1)!, slot = { day: last.day, time: last.times[0] }
+  assert.equal((await call('doctor', 'POST', `/api/care/tickets/${t.id}/follow-up`, slot)).status, 200)
+  assert.equal((await call('patient', 'GET', `/api/my/appointments?member=${child}`)).body.length, 1)
+
+  const health = (await call('patient', 'GET', `/api/my/health?member=${child}`)).body
+  assert.equal(health.diagnoses[0].diagnosis, 'Eczema')
+  assert.equal(health.opened[0].name, 'Dr. Sana Malik')
+  assert.equal(JSON.stringify(health).includes('Worried'), false)
+  const remove = (name: string) => call('patient', 'DELETE', `/api/my/health/notes/${health.notes.find((n: any) => n.name === name).id}?member=${child}`)
+  assert.equal((await remove('Eczema')).status, 409) // the hospital's, not theirs
+  assert.equal((await remove('Peanuts')).body.notes.length, 1)
+  assert.deepEqual((await call('patient', 'GET', '/api/my/health')).body.notes, []) // the parent's own file is separate
 })

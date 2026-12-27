@@ -4,6 +4,7 @@
 import type { User } from './auth.ts'
 import { pool, tx, type Db } from './db.ts'
 import { HttpError } from './errors.ts'
+import { fileFor, returning } from './files.ts'
 import { insertTicket, lockQueue, log, type Change } from './queue.ts'
 
 /** Minutes after the booked time before the slot is given up. */
@@ -39,7 +40,7 @@ async function assertFree(db: Db, queueId: number, w: When) {
   if (!rowCount) throw new HttpError(409, 'That time isn’t free any more. Choose another.')
 }
 
-type Person = { patientId: number | null; memberId?: number | null; name: string; phone?: string | null }
+type Person = { patientId: number | null; memberId?: number | null; fileId?: number; name: string; phone?: string | null }
 export const book = (actor: User, queueId: number, person: Person, w: When): Promise<Change> => tx(async (db) => {
   await lockQueue(db, queueId)
   await assertFree(db, queueId, w)
@@ -49,8 +50,8 @@ export const book = (actor: User, queueId: number, person: Person, w: When): Pro
     const { rows: [{ count }] } = await db.query(`SELECT count(*) FROM appointments WHERE patient_id = $1 AND member_id IS NOT DISTINCT FROM $2 AND status = 'booked' AND day >= current_date`, [person.patientId, person.memberId ?? null])
     if (count >= MOST_BOOKINGS) throw new HttpError(409, `Each person can have ${MOST_BOOKINGS} appointments at a time. Cancel one to book another.`)
   }
-  await db.query('INSERT INTO appointments (queue_id, patient_id, patient_name, phone, day, at, member_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-    [queueId, person.patientId, person.name, person.phone ?? null, w.day, w.time, person.memberId ?? null])
+  await db.query('INSERT INTO appointments (queue_id, patient_id, patient_name, phone, day, at, member_id, file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+    [queueId, person.patientId, person.name, person.phone ?? null, w.day, w.time, person.memberId ?? null, person.fileId ?? null])
   await log(db, actor.id, queueId, null, 'booked', `${w.day} ${w.time}`)
   return { queueIds: [queueId] }
 })
@@ -95,9 +96,10 @@ export const arrive = (actor: User, id: number): Promise<Change> => tx(async (db
   await lockQueue(db, booking.queue_id)
   const { rows: [a] } = await db.query(
     `UPDATE appointments a SET status = 'arrived' WHERE id = $1 AND status = 'booked' AND day = current_date
-     RETURNING patient_id, member_id, patient_name, phone, CASE WHEN NOT ${LAPSED} THEN ${DUE}::timestamptz END AS slot`, [id])
+     RETURNING patient_id, member_id, file_id, patient_name, phone, CASE WHEN NOT ${LAPSED} THEN ${DUE}::timestamptz END AS slot`, [id])
   if (!a) throw new HttpError(409, 'You can check in only on the day of the appointment.')
-  const { rows: [visit] } = await db.query('INSERT INTO visits (patient_id, patient_name, phone, member_id) VALUES ($1, $2, $3, $4) RETURNING id', [a.patient_id, a.patient_name, a.phone, a.member_id])
+  const fileId = a.file_id ? (await returning(db, a.file_id)).id : await fileFor(db, { ownerId: a.patient_id, memberId: a.member_id, name: a.patient_name, phone: a.phone })
+  const { rows: [visit] } = await db.query('INSERT INTO visits (patient_id, patient_name, phone, member_id, file_id) VALUES ($1, $2, $3, $4, $5) RETURNING id', [a.patient_id, a.patient_name, a.phone, a.member_id, fileId])
   const ticketId = await insertTicket(db, { visitId: visit.id, patientId: a.patient_id, memberId: a.member_id, queueId: booking.queue_id, checkedIn: true, slotAt: a.slot })
   await log(db, actor.id, booking.queue_id, ticketId, 'booking_arrived', booking.time)
   return { queueIds: [booking.queue_id], ticketId }

@@ -5,6 +5,7 @@ import type { User } from './auth.ts'
 import { pool, tx, type Db } from './db.ts'
 import { arrive, FREE, queueAppointments } from './appointments.ts'
 import { HttpError } from './errors.ts'
+import { fileFor, returning } from './files.ts'
 import type { Person } from './people.ts'
 
 type Queue = { id: number; department_id: number; name: string; status: string; daily_limit: number; prefix: string; self_join: boolean; archived_at: Date | null }
@@ -74,14 +75,15 @@ export const joinQueue = (user: User, queueId: number, person: Person, checkedIn
     `SELECT to_char(at, 'HH24:MI') AS time FROM appointments WHERE patient_id = $1 AND queue_id = $2 AND day = current_date AND status = 'booked' AND member_id IS NOT DISTINCT FROM $3`, [user.id, queueId, person.memberId])
   if (booked) throw new HttpError(409, `${person.memberId ? `${person.name} already has` : 'You already have'} an appointment here today at ${booked.time}. Check in for it when you arrive.`)
   const { rows: [visit] } = await db.query(
-    'INSERT INTO visits (patient_id, patient_name, phone, member_id) VALUES ($1, $2, $3, $4) RETURNING id', [user.id, person.name, user.phone, person.memberId])
+    'INSERT INTO visits (patient_id, patient_name, phone, member_id, file_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+    [user.id, person.name, user.phone, person.memberId, await fileFor(db, { ownerId: user.id, memberId: person.memberId, name: person.name, phone: user.phone })])
   const ticketId = await insertTicket(db, { visitId: visit.id, patientId: user.id, memberId: person.memberId, queueId, checkedIn })
   await log(db, user.id, queueId, ticketId, 'joined')
   return { queueIds: [queueId], ticketId }
 })
 
 /** Without an actor it's the kiosk, which follows the same rules as joining by phone. */
-export const addWalkIn = (actor: User | null, queueId: number, p: { name: string; phone?: string; priorityReason?: string }): Promise<Change> =>
+export const addWalkIn = (actor: User | null, queueId: number, p: { name: string; phone?: string; priorityReason?: string; fileId?: number }): Promise<Change> =>
   tx(async (db) => {
     const queue = await lockQueue(db, queueId)
     await assertAccepting(db, queue)
@@ -89,10 +91,18 @@ export const addWalkIn = (actor: User | null, queueId: number, p: { name: string
       if (!queue.self_join) throw new HttpError(403, 'You need a referral for this department.')
       await assertHours(db, queue)
     }
+    // Someone who has been here before keeps their file, and their app account if they have one.
+    const known = p.fileId ? await returning(db, p.fileId) : null
+    if (known) {
+      const { rows: [booked] } = await db.query(
+        `SELECT to_char(at, 'HH24:MI') AS time FROM appointments WHERE queue_id = $1 AND day = current_date AND status = 'booked' AND (file_id = $2 OR (patient_id = $3 AND member_id IS NOT DISTINCT FROM $4))`, [queueId, known.id, known.owner_id, known.member_id])
+      if (booked) throw new HttpError(409, `${known.name} has an appointment here today at ${booked.time}. Check them in for it instead.`)
+    }
     const { rows: [visit] } = await db.query(
-      'INSERT INTO visits (patient_name, phone) VALUES ($1, $2) RETURNING id', [p.name, p.phone ?? null])
+      'INSERT INTO visits (patient_name, phone, patient_id, member_id, file_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+      [known?.name ?? p.name, p.phone ?? known?.phone ?? null, known?.owner_id ?? null, known?.member_id ?? null, known?.id ?? await fileFor(db, { ownerId: null, name: p.name, phone: p.phone })])
     const ticketId = await insertTicket(db, {
-      visitId: visit.id, patientId: null, queueId, checkedIn: true, priorityReason: p.priorityReason,
+      visitId: visit.id, patientId: known?.owner_id ?? null, memberId: known?.member_id, queueId, checkedIn: true, priorityReason: p.priorityReason,
     })
     await log(db, actor?.id ?? null, queueId, ticketId, actor ? 'walk_in' : 'kiosk', p.priorityReason)
     return { queueIds: [queueId], ticketId }
@@ -268,7 +278,7 @@ export function estimateWait(ahead: number, pace: { minutes: number; counters: n
 
 export async function listDepartments() {
   const { rows } = await pool.query(`
-    SELECT d.id AS department_id, d.name AS department, d.location, d.color, d.self_join,
+    SELECT d.id AS department_id, d.name AS department, d.location, d.color, d.self_join, d.kind,
            q.id, q.name, q.detail, q.prefix, q.status, p.minutes, p.counters, p.busy, o.hours, o.opens, o.closes, o.arrived, o.late, o.starts_in,
            (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'waiting') AS waiting,
            q.daily_limit <= (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status <> 'cancelled')
@@ -280,7 +290,7 @@ export async function listDepartments() {
   const departments = new Map<number, any>()
   for (const r of rows) {
     if (!departments.has(r.department_id)) departments.set(r.department_id, {
-      id: r.department_id, name: r.department, location: r.location, color: r.color, selfJoin: r.self_join, queues: [],
+      id: r.department_id, name: r.department, location: r.location, color: r.color, selfJoin: r.self_join, kind: r.kind, queues: [],
     })
     if (r.id) departments.get(r.department_id).queues.push({
       id: r.id, name: r.name, detail: r.detail, prefix: r.prefix, status: r.status, full: r.full, hours: r.hours, arrival: toArrival(r),
@@ -294,7 +304,7 @@ const label = (prefix: string, number: number) => `${prefix}-${String(number).pa
 
 export async function queueBoard(queueId: number) {
   const { rows: [queue] } = await pool.query(
-    `SELECT q.id, q.name, q.detail, q.prefix, q.status, q.daily_limit AS "dailyLimit", d.name AS department, d.location, d.color,
+    `SELECT q.id, q.name, q.detail, q.prefix, q.status, q.daily_limit AS "dailyLimit", d.kind, d.name AS department, d.location, d.color,
             q.book_from IS NOT NULL AS bookable, d.self_join, o.arrived, o.late, o.opens, o.closes
      FROM queues q JOIN departments d ON d.id = q.department_id JOIN (${TODAY}) o ON o.queue_id = q.id WHERE q.id = $1 AND q.archived_at IS NULL`, [queueId])
   if (!queue) throw new HttpError(404, 'That queue doesn’t exist.')
@@ -302,7 +312,7 @@ export async function queueBoard(queueId: number) {
   const { rows: tickets } = await pool.query(
     `SELECT t.id, t.number, t.status, t.counter_id AS "counterId", t.priority, t.priority_reason AS "priorityReason",
             t.checked_in_at IS NOT NULL AS "checkedIn", t.joined_at AS "joinedAt", t.started_at AS "startedAt",
-            v.patient_name AS "patientName", v.phone, v.route, v.code, to_char(t.slot_at, 'HH24:MI') AS slot
+            v.patient_name AS "patientName", v.file_id AS "fileId", v.phone, v.route, v.code, to_char(t.slot_at, 'HH24:MI') AS slot
      FROM tickets t JOIN visits v ON v.id = t.visit_id
      WHERE t.queue_id = $1 AND t.day = current_date AND t.status IN ('waiting', 'called', 'serving', 'skipped')
      ORDER BY ${LINE_ORDER}`, [queueId])

@@ -148,3 +148,14 @@ export function Activity({ ids }: { ids: number[] }) {
     </section>
   )
 }
+
+/** Opening a patient's file always leaves a line here. Numbers only: running a hospital doesn't need names. */
+export function FileViews() {
+  const { data, error } = useLive<{ id: number; at: string; who: string; number: string }[]>('/admin/file-views', [])
+  return (
+    <section className="activity"><h2>Who opened patient files</h2>
+      {!data ? <p>{error || 'Loading…'}</p> : !data.length ? <p>No files have been opened yet.</p> :
+        <ol tabIndex={0} aria-label="Latest 50 openings">{data.map((v) => <li key={v.id}><span><strong>{v.who}</strong> opened {v.number}</span><time dateTime={v.at}>{new Date(v.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time></li>)}</ol>}
+    </section>
+  )
+}

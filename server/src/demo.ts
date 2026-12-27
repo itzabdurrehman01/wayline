@@ -5,13 +5,9 @@ import { book, freeSlots } from './appointments.ts'
 import { hashPassword, type User } from './auth.ts'
 import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
-import { addWalkIn } from './queue.ts'
+import { addSample, SAMPLE_NAMES } from './demo-care.ts'
 
-export const DEMO_ROLES = ['patient', 'reception', 'doctor', 'lab', 'pharmacy', 'admin'] as const
-export const SAMPLE_NAMES = [
-  'Tomas Berg', 'Ines Costa', 'Hugo Lind', 'Mara Quist', 'Noel Abara', 'Yuki Sato', 'Priya Nair', 'Bilal Aziz',
-  'Clara Voss', 'Idris Kone', 'Lucia Prieto', 'Owen Hart', 'Zara Iqbal', 'Mateo Silva', 'Anya Petrov', 'Hana Kim',
-]
+export const DEMO_ROLES = ['patient', 'reception', 'nurse', 'doctor', 'lab', 'pharmacy', 'admin'] as const
 
 async function staffUser(role: string): Promise<{ user: User; version: number }> {
   const { rows: [row] } = await pool.query(
@@ -40,9 +36,8 @@ async function tidy(actor: User) {
   const { rows: [q] } = await pool.query(
     `SELECT q.id, (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NOT NULL) AS waiting
      FROM queues q WHERE q.prefix = 'A' AND q.archived_at IS NULL AND q.status = 'open'`)
-  const first = randomInt(SAMPLE_NAMES.length)
   for (let n = q ? q.waiting : 3; n < 3; n++) {
-    await addWalkIn(actor, q.id, { name: SAMPLE_NAMES[(first + n) % SAMPLE_NAMES.length] })
+    await addSample(actor, q.id)
       .catch((e) => { if (!(e instanceof HttpError)) throw e }) // full for today
   }
 
@@ -59,7 +54,9 @@ async function tidy(actor: User) {
     const names = SAMPLE_NAMES.filter((n) => !known.some((k) => k.name === n))
     for (let n = d.booked; n < 4 && free.length && names.length; n++) {
       const [slot] = free.splice(randomInt(Math.min(free.length, 10)), 1)
-      await book(actor, d.id, { patientId: null, name: names.splice(randomInt(names.length), 1)[0] }, slot)
+      const name = names.splice(randomInt(names.length), 1)[0]
+      const { rows: [file] } = await pool.query('SELECT id FROM patient_files WHERE owner_id IS NULL AND name = $1 ORDER BY id LIMIT 1', [name])
+      await book(actor, d.id, { patientId: null, name, fileId: file?.id }, slot)
         .catch((e) => { if (!(e instanceof HttpError) && e.code !== '23505') throw e }) // another visitor took it
     }
   }
