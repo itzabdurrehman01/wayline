@@ -145,11 +145,12 @@ test('administrators write notices, and staff notices stay inside', async () => 
 })
 
 test('Clerk opens existing accounts, makes new patients, and never makes staff', async () => {
-  const real = { ...clerk }, enter = (token: string, portal: string) => call(null, 'POST', '/api/auth/clerk', { token: token.padEnd(30, '.'), portal })
+  const was = config.demo, real = { ...clerk }, enter = (token: string, portal: string) => call(null, 'POST', '/api/auth/clerk', { token: token.padEnd(30, '.'), portal })
   assert.equal((await enter('nurse', 'nurse')).status, 404) // no keys set
   const people: Record<string, { id: string; name: string; email: string }> = {
     nurse: { id: 'user_nurse', name: 'Shazia Parveen', email: 'nurse@demo.test' }, someone: { id: 'user_new', name: 'Rabia Khatoon', email: 'rabia@example.test' },
     patient: { id: 'user_pat', name: 'Pat Sample', email: 'patient@demo.test' }, thief: { id: 'user_other', name: 'Someone Else', email: 'nurse@demo.test' },
+    unnamed: { id: 'user_unnamed', name: '', email: 'private.address@example.test' }, visitor: { id: 'user_visitor', name: 'Real Person', email: 'real.person@example.test' },
   }
   clerk.on = () => true
   clerk.whoIs = async (token) => people[token.replace(/\.+$/, '')]
@@ -163,6 +164,12 @@ test('Clerk opens existing accounts, makes new patients, and never makes staff',
     const made = await enter('someone', 'patient')
     assert.deepEqual([made.status, made.body.user.role], [200, 'patient'])
     assert.equal((await enter('someone', 'patient')).body.user.id, made.body.user.id)
+    // Other people see the name, so it never comes from the address, and in the public demo it isn't the real one.
+    assert.equal(made.body.user.name, 'Rabia Khatoon')
+    assert.match((await enter('unnamed', 'patient')).body.user.name, /^Guest \d{4}$/)
+    config.demo = true
+    assert.match((await enter('visitor', 'patient')).body.user.name, /^Guest \d{4}$/)
+    config.demo = was
     // Someone may have registered with this address without owning it, so their password and login end.
     assert.equal((await enter('patient', 'patient')).status, 200)
     assert.equal((await call('patient', 'GET', '/api/my/visit')).status, 401)
@@ -171,7 +178,7 @@ test('Clerk opens existing accounts, makes new patients, and never makes staff',
     const second = await enter('nurse', 'nurse')
     assert.deepEqual([!!second.body.needsCode, second.body.token], [true, undefined])
   } finally {
-    Object.assign(clerk, real)
+    Object.assign(clerk, real); config.demo = was
     await pool.query(`UPDATE users SET totp_on_at = NULL, clerk_id = NULL`)
   }
   assert.equal(clerkHost(`pk_test_${Buffer.from('calm-otter-1.clerk.accounts.dev$').toString('base64')}`), 'https://calm-otter-1.clerk.accounts.dev')
