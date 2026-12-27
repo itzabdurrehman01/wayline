@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type RefObject } from 'react'
-import { api, type Department, type User, setToken } from './api.ts'
+import { api, dayName, type Department, type User, setToken } from './api.ts'
 import { useTheme } from './theme.ts'
 
 export const lineStyle = (color?: string) => ({ '--line': color }) as CSSProperties
@@ -47,8 +47,13 @@ export const DEMO_ROLES = [
   { role: 'lab', name: 'Laboratory', does: 'See what was ordered and enter results', color: '#b3246b' },
   { role: 'pharmacy', name: 'Pharmacy', does: 'Prepare medicines before patients arrive', color: '#1a7a4c' },
   { role: 'cashier', name: 'Cashier', does: 'Take payments, then count the drawer', color: '#b3246b' },
-  { role: 'admin', name: 'Administrator', does: 'Watch the hospital, its waits and its money', color: '#10262b' },
+  { role: 'support', name: 'Support team', does: 'Clean beds, repair machines, follow ambulances', color: '#8a6100' },
+  { role: 'admin', name: 'Administrator', does: 'Plan the rota, watch the waits and the money', color: '#10262b' },
 ]
+
+export type ToCall = { id: number; name: string; phone: string; day: string; time: string; queue: string }
+/** Cancelled patients whom only a phone call reaches. */
+export const CallList = ({ people }: { people: ToCall[] }) => <ul className="call-list">{people.map((p) => <li key={p.id}><span><strong>{p.name}</strong>{dayName(p.day)} at {p.time}, {p.queue}</span>{p.phone ? <a href={`tel:${p.phone}`}>{p.phone}</a> : <em>No phone number</em>}</li>)}</ul>
 
 export const waitText = (w: { low: number; high: number }) => w.low < 5 ? `up to ${w.high} min` : w.low >= w.high ? `${w.high} min` : `${w.low} to ${w.high} min`
 

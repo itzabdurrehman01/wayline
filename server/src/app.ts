@@ -15,6 +15,7 @@ import { announce, background, broadcast, disconnectUser, refreshPatient } from 
 import * as booking from './appointments.ts'
 import { calendarFor, calendarPath } from './calendar.ts'
 import { wardRoutes } from './ward-routes.ts'
+import { houseRoutes } from './house-routes.ts'
 import { confirmPhone, sendPhoneCode } from './phones.ts'
 import { assertKiosk, hospitalBody, hospitalInfo, kioskCode, newKioskCode, saveHospital } from './hospital.ts'
 import { addPerson, findPerson, listPeople, removePerson } from './people.ts'
@@ -236,6 +237,7 @@ export function createApp(demo = config.demo) {
   recordRoutes(app)
   billingRoutes(app, demo)
   wardRoutes(app)
+  houseRoutes(app)
 
   // ---- Staff ----
   const staff = requireRole('reception', 'staff', 'admin')
@@ -369,7 +371,7 @@ export function createApp(demo = config.demo) {
       background(tellBooking(b.id, 'cancelled'))
       refreshPatient(b.patient_id)
     }
-    res.json({ saved: !inTheWay, inTheWay, toCall: cancelled.filter((b) => !b.patient_id && !b.texts).length })
+    res.json({ saved: !inTheWay, inTheWay, toCall: await booking.toPhone(cancelled) })
   })
   app.delete('/api/admin/days/:queueId/:day', admin, async (req, res) => {
     const queueId = id.parse(req.params.queueId)
@@ -417,6 +419,14 @@ export function createApp(demo = config.demo) {
     one_ward_per_name: 'A ward with that name already exists.',
     one_bed_per_name: 'Each bed needs a different name.',
     one_theatre_thing_per_name: 'That’s already on the list.',
+    one_medicine_per_name: 'That medicine is already on the list.',
+    one_supplier_per_name: 'That supplier is already on the list.',
+    one_equipment_per_name: 'Equipment with that name is already on the list. Add a number to tell them apart.',
+    one_ambulance_per_name: 'An ambulance with that name already exists.',
+    one_call_per_ambulance: 'That ambulance is already out.',
+    blood_bags_number_key: 'A bag with that number is already recorded.',
+    one_blood_request_per_person: 'Blood has already been asked for. Cancel that request first.',
+    one_swap_per_shift: 'You’ve already asked someone to take this shift.',
     one_note_per_name: 'That’s already in the file.',
     one_file_per_person: 'This person already has a file.',
     users_email_key: 'That email already has an account.',
@@ -428,7 +438,7 @@ export function createApp(demo = config.demo) {
     if (err instanceof HttpError) return void res.status(err.status).json({ error: err.message })
     if (err instanceof z.ZodError) return void res.status(400).json({ error: err.issues[0].message })
     if (err.code === '23505') return void res.status(409).json({ error: CONFLICTS[err.constraint] ?? 'That already exists.' })
-    if (err.code === '23P01') return void res.status(409).json({ error: 'Someone has just booked that time. Choose another.' })
+    if (err.code === '23P01') return void res.status(409).json({ error: err.constraint === 'one_shift_at_a_time' ? 'This person already works at that time.' : err.constraint === 'one_leave_at_a_time' ? 'You’ve already asked for some of these days.' : 'Someone has just booked that time. Choose another.' })
     if (err.code === '23503') return void res.status(400).json({ error: 'That refers to something that doesn’t exist.' })
     if (err.status >= 400 && err.status < 500) return void res.status(err.status).json({ error: 'The request couldn’t be read.' })
     console.error(err)

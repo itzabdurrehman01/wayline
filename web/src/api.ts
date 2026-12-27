@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { io } from 'socket.io-client'
 
-export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'admin' }
+export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support' | 'admin' }
 export type QueueRef = { id: number; name: string; prefix: string; departmentId: number; department: string; color: string }
 export type Ticket = {
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped'; counterId: number | null
@@ -37,6 +37,7 @@ export type Consultation = { id: number; visitId: number; day: string; complaint
 export type Prescription = {
   id: number; visitId: number; ticketId: number; day: string; today: boolean; medicine: string; dose: string; howOften: string; days: number | null; note: string
   allergyReason: string | null; status: 'ordered' | 'given' | 'not_given'; handledNote: string; queue: string
+  packs: number; inStock: number | null // packs left, or null when this medicine isn't counted
 }
 export type Result = { name: string; value: string; unit: string; usual: string; outside: boolean }
 export type Order = { id: number; visitId: number; ticketId: number; day: string; today: boolean; test: string; name: string; status: 'ordered' | 'done'; results: Result[] | null; note: string; corrected: boolean; queue: string }
@@ -52,6 +53,8 @@ export type Identity = { id: number; number: string; name: string; phone: string
 
 /** The live channel for wards and theatres. No queue has this number. */
 export const WARDS = 0
+/** The live channel for stock, the rota, equipment, blood and ambulances. */
+export const HOUSE = -1
 
 const KEY = 'wayline.token'
 export const getToken = () => localStorage.getItem(KEY)

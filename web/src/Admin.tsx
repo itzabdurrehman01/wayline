@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link } from 'react-router'
 import { api, dayName, useLive } from './api.ts'
 import { HospitalMap, MapKey } from './HospitalMap.tsx'
+import { CallList, type ToCall } from './ui.tsx'
 import { Activity, FileViews } from './Insights.tsx'
 
 type Overview = { queues: { id: number; name: string; department: string; color: string; status: string; waiting: number; served: number; noShows: number; averageWait: number | null }[] }
@@ -10,13 +11,13 @@ type Hours = { weekday: number; opens: string; closes: string }
 type Booking = { from: string; to: string; minutes: number }
 type Day = { queueId: number; day: string; opens: string | null; closes: string | null; note: string }
 type Room = { id?: number; name: string }
-type Queue = { id: number; departmentId: number; name: string; detail: string; prefix: string; dailyLimit: number; minutes: number; rooms: Room[]; hours: Hours[]; booking: Booking | null }
-type Person = { id: number; name: string; email: string; role: 'admin' | 'reception' | 'nurse' | 'cashier' | 'staff'; queueIds: number[] }
+type Queue = { id: number; departmentId: number; name: string; detail: string; prefix: string; dailyLimit: number; minutes: number; rooms: Room[]; hours: Hours[]; booking: Booking | null; rota: boolean }
+type Person = { id: number; name: string; email: string; role: 'admin' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support'; queueIds: number[] }
 type Setup = { departments: Dept[]; queues: Queue[]; people: Person[]; days: Day[]; hospital: Details }
 type Details = { name: string; address: string; phone: string; emergency: string; notice: string; noticeUntil: string | null }
 type Editing = { kind: 'department'; item?: Dept } | { kind: 'queue'; item?: Queue } | { kind: 'person'; item?: Person } | { kind: 'day' } | { kind: 'hospital' }
 
-const ROLES = { staff: 'Queue staff', nurse: 'Nurse', cashier: 'Cashier', reception: 'Reception', admin: 'Administrator' }
+const ROLES = { staff: 'Queue staff', nurse: 'Nurse', cashier: 'Cashier', reception: 'Reception', support: 'Support team', admin: 'Administrator' }
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const WEEK = [1, 2, 3, 4, 5, 6, 0] // shown Monday first
 
@@ -189,6 +190,7 @@ function QueueForm({ item, departments, ...p }: FormProps & { item?: Queue; depa
   const [rooms, setRooms] = useState<Room[]>(item?.rooms ?? [{ name: '' }])
   const [hours, setHours] = useState<Hours[]>(item?.hours ?? [])
   const [booking, setBooking] = useState<Booking | null>(item?.booking ?? null)
+  const [rota, setRota] = useState(item?.rota ?? false)
   const setRoom = (i: number, name: string) => setRooms((all) => all.map((r, j) => j === i ? { ...r, name } : r))
   const setDay = (day: number, change: Partial<Hours>) => setHours((all) => all.map((h) => h.weekday === day ? { ...h, ...change } : h))
   const toggle = (day: number, on: boolean) => setHours((all) => on
@@ -198,7 +200,7 @@ function QueueForm({ item, departments, ...p }: FormProps & { item?: Queue; depa
     <Editor {...p} noun="queue" name={item?.name} path="queues" id={item?.id} warning="Past visits keep its name. Its check-in poster stops working."
       read={(f) => ({
         departmentId: Number(f.get('departmentId')), name: f.get('name'), detail: f.get('detail'), prefix: f.get('prefix'),
-        dailyLimit: Number(f.get('dailyLimit')), minutes: Number(f.get('minutes')), rooms, hours, booking,
+        dailyLimit: Number(f.get('dailyLimit')), minutes: Number(f.get('minutes')), rooms, hours, booking, rota,
       })}>
       <label>Department<select name="departmentId" defaultValue={item?.departmentId}>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
       <label>Doctor or service<input name="name" required minLength={2} defaultValue={item?.name} /></label>
@@ -216,8 +218,9 @@ function QueueForm({ item, departments, ...p }: FormProps & { item?: Queue; depa
         <button type="button" onClick={() => setRooms((all) => [...all, { name: '' }])}>Add room</button>
       </fieldset>
       <fieldset><legend>Weekly hours</legend>
-        <small>Patients can join until closing time. Leave every day unticked if there are no set hours.</small>
-        {WEEK.map((day) => {
+        <label className="check"><input type="checkbox" checked={rota} onChange={(e) => setRota(e.target.checked)} /><span>Follow the rota<small>Patients can join and book only while someone is on shift.</small></span></label>
+        {!rota && <small>Patients can join until closing time. Leave every day unticked if there are no set hours.</small>}
+        {!rota && WEEK.map((day) => {
           const h = hours.find((x) => x.weekday === day)
           return (
             <div className="hours" key={day}>
@@ -281,7 +284,7 @@ function DayForm({ queues, onClose, onSaved }: FormProps & { queues: Queue[] }) 
   const dialog = useRef<HTMLDialogElement>(null)
   const [off, setOff] = useState(true)
   const [inTheWay, setInTheWay] = useState(0)
-  const [toCall, setToCall] = useState(0)
+  const [toCall, setToCall] = useState<ToCall[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -290,19 +293,19 @@ function DayForm({ queues, onClose, onSaved }: FormProps & { queues: Queue[] }) 
     const f = new FormData(e.currentTarget), who = f.get('who')
     setBusy(true); setError('')
     try {
-      const res = await api<{ saved: boolean; inTheWay: number; toCall: number }>('/admin/days', {
+      const res = await api<{ saved: boolean; inTheWay: number; toCall: ToCall[] }>('/admin/days', {
         queueIds: who === 'all' ? queues.map((q) => q.id) : [Number(who)], day: f.get('day'), note: f.get('note'),
         opens: off ? null : f.get('opens'), closes: off ? null : f.get('closes'), cancelBooked: inTheWay > 0,
       })
       if (!res.saved) setInTheWay(res.inTheWay)
-      else if (res.toCall) setToCall(res.toCall)
+      else if (res.toCall.length) setToCall(res.toCall)
       else return onSaved()
     } catch (err) { setError((err as Error).message) }
     setBusy(false)
   }
   return (
-    <dialog ref={dialog} onClose={toCall ? onSaved : onClose} aria-labelledby="day-title">
-      {toCall ? <><h2 id="day-title">Saved</h2><p>{toCall} cancelled {toCall === 1 ? 'appointment was' : 'appointments were'} booked at reception, so {toCall === 1 ? 'that patient needs' : 'those patients need'} a phone call. People who booked in the app have been told.</p>
+    <dialog ref={dialog} onClose={toCall.length ? onSaved : onClose} aria-labelledby="day-title">
+      {toCall.length ? <><h2 id="day-title">Saved. Now phone {toCall.length === 1 ? 'this patient' : 'these patients'}</h2><p>They booked at reception, so no message reaches them. Everyone else has been told.</p><CallList people={toCall} />
         <div className="dialog-actions"><button className="primary" onClick={() => dialog.current?.close()}>Done</button></div></>
       : <form onSubmit={submit} onChange={() => setInTheWay(0)}>
         <h2 id="day-title">Change a day</h2>

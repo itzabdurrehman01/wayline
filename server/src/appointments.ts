@@ -24,7 +24,7 @@ export const FREE = `
   FROM generate_series(0, ${DAYS_AHEAD - 1}) n, LATERAL day_hours(q.id, current_date + n) h,
        LATERAL generate_series(current_date + n + q.book_from, current_date + n + q.book_to - make_interval(mins => q.slot_minutes), make_interval(mins => q.slot_minutes)) s
   WHERE h.working AND (h.opens IS NULL OR (s::time >= h.opens AND s::time < h.closes))
-    AND s > localtimestamp + interval '15 minutes' AND (n > 0 OR q.status = 'open')
+    AND s > localtimestamp + interval '15 minutes' AND (n > 0 OR q.status = 'open') AND covered(q.id, s::timestamptz)
     AND NOT EXISTS (SELECT 1 FROM appointments b WHERE b.queue_id = q.id AND b.day = s::date AND b.at = s::time AND b.status <> 'cancelled')`
 
 export async function freeSlots(queueId: number) {
@@ -57,6 +57,14 @@ export const book = (actor: User, queueId: number, person: Person, w: When): Pro
 })
 
 export type Booking = { texts: boolean; id: number; queue_id: number; patient_id: number | null; member_id: number | null; patient_name: string; day: string; time: string; queue: string }
+/** Cancelled patients that no app, email or text reaches, so someone must phone them. */
+export async function toPhone(cancelled: Booking[]) {
+  const ids = cancelled.filter((b) => !b.patient_id && !b.texts).map((b) => b.id)
+  if (!ids.length) return []
+  const { rows } = await pool.query(
+    `SELECT a.id, a.patient_name AS name, coalesce(a.phone, '') AS phone, a.day, to_char(a.at, 'HH24:MI') AS time, q.name AS queue FROM appointments a JOIN queues q ON q.id = a.queue_id WHERE a.id = ANY($1) ORDER BY a.day, a.at`, [ids])
+  return rows
+}
 export async function getBooking(id: number): Promise<Booking> {
   const { rows: [a] } = await pool.query(
     `SELECT a.id, a.queue_id, a.patient_id, a.member_id, a.patient_name, a.texts, a.day, to_char(a.at, 'HH24:MI') AS time, q.name AS queue

@@ -5,9 +5,11 @@ import { book, freeSlots } from './appointments.ts'
 import { hashPassword, type User } from './auth.ts'
 import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
+import { autopilotUser } from './autopilot.ts'
 import { addSample, SAMPLE_NAMES } from './demo-care.ts'
+import { tidyHouse } from './demo-house.ts'
 
-export const DEMO_ROLES = ['patient', 'reception', 'nurse', 'doctor', 'emergency', 'lab', 'pharmacy', 'cashier', 'admin'] as const
+export const DEMO_ROLES = ['patient', 'reception', 'nurse', 'doctor', 'emergency', 'lab', 'pharmacy', 'cashier', 'support', 'admin'] as const
 
 async function staffUser(role: string): Promise<{ user: User; version: number }> {
   const { rows: [row] } = await pool.query(
@@ -29,6 +31,7 @@ export async function demoUser(role: (typeof DEMO_ROLES)[number]): Promise<{ use
 
 /** Reopens queues an earlier visitor left closed, and makes sure the doctor is in and someone is waiting. */
 async function tidy(actor: User) {
+  await tidyHouse(await autopilotUser())
   await pool.query(
     `UPDATE queues q SET status = 'open' WHERE status <> 'open'
      AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.queue_id = q.id AND a.action = 'status' AND a.at > now() - interval '30 minutes')`)

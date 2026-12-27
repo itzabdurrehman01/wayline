@@ -23,6 +23,11 @@ Patients join a doctor's queue from their phone, see their place change live, an
 - **Emergency** is always open. A nurse sorts people into five levels, each with a target time, and the sickest are called first.
 - **Wards** have a live bed map. Doctors admit, order medicines and write the discharge summary, which the patient reads in the app. Nurses see what is due or late, record each dose and task, and print a handover sheet.
 - **Operating theatres** are booked by the hour, with the surgeon and equipment.
+- **Medicine stock** is counted by batch. The pharmacy sees what is low or about to expire, prints orders for suppliers and records deliveries. Handing out a medicine takes packs from the batch that expires first.
+- **The staff rota** decides when patients can join and book. Staff ask for leave and swap shifts, and an administrator approves.
+- **Equipment, repairs and cleaning** share one job list. When a machine is out of order, doctors and theatres see it before they plan with it.
+- **The blood bank** counts bags by group and expiry date, keeps them for a patient, offers only groups that match, and warns when a test disagrees with the patient's file.
+- **Ambulances** are followed from the call to the door, so emergency knows who is coming and when. On arrival the patient joins the emergency queue.
 - **Visitors** get a printed pass at reception, within each ward's visiting hours and limits.
 - **Bills build themselves** from finished consultations, test results, medicines handed over, operations and nights on a ward. Cashiers take cash or card, give discounts and refunds with a reason, split a bill with an insurer, print it, and count the drawer at the end. Patients see their bill in the app.
 - **English and Urdu,** right to left, in the patient app, the kiosk, printed tokens and tracking pages, side by side on waiting-room screens. The app also has larger text and a simpler home screen. The Urdu is a draft that a fluent speaker still has to check.
@@ -39,7 +44,7 @@ Patients join a doctor's queue from their phone, see their place change live, an
 | Part | Who uses it | Built with |
 |---|---|---|
 | `mobile/` | Patients | React Native, Expo |
-| `web/` | Reception, nurses, doctors, lab, pharmacy, cashiers, administrators, waiting-room screens | React, Vite |
+| `web/` | Reception, nurses, doctors, lab, pharmacy, cashiers, support team, administrators, waiting-room screens | React, Vite |
 | `server/` | Both | Node.js, Express, PostgreSQL, Socket.IO |
 
 ## Run it
@@ -66,7 +71,7 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **Live, but private.** Sockets only announce "queue 3 changed". Each screen then fetches what its user may see, which also makes reconnecting simple. Waiting-room screens never receive names.
 - **Fair order.** Priority patients come first, with a recorded reason. Then come booked patients whose time has arrived, then walk-ins in token order. One rule in SQL decides this for every screen. People who haven't arrived keep their place but aren't called.
 - **Honest appointments.** Each slot has one booking, enforced by a unique index. Booked places are kept when walk-ins fill the day. Coming over 15 minutes late loses the slot unless the patient said so first.
-- **Days off.** Changing a day warns about bookings in the way, then cancels them and tells those patients.
+- **Days off.** Changing a day warns about bookings in the way, then cancels them, tells those patients, and lists anyone who needs a phone call. Taking a doctor's shift off the rota does the same.
 - **Wait estimates.** People ahead × the average of the last 20 consultations ÷ rooms, shown as a range.
 - **Moving a line** locks both queues in the same order every time, so two moves in opposite directions can't block each other.
 - **The kiosk** has no login. Its address holds a secret that can only add patients, and administrators can replace it.
@@ -75,6 +80,8 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **No clashes in theatre.** A database exclusion constraint refuses any overlap of theatre, surgeon, equipment or patient, including 30 minutes for cleaning.
 - **Doses are never recorded twice.** Each planned time takes one answer: given, or not given with a reason. Medicines given only when needed have a minimum gap.
 - **Emergency patients see no wait estimate.** The order can change at any moment, so the app says so and tells them to speak up if they feel worse.
+- **Stock can't go below zero.** Taking packs locks the medicine, so two pharmacists can't hand out the last one twice. Expired batches are never given, and every change is stored with a name.
+- **Blood matching compares groups only.** It doesn't replace the laboratory's crossmatch, and when the tested group differs from the patient's file, the lab must confirm a second sample.
 - **Allergy check.** Prescribing something that matches a recorded allergy, or its family (amoxicillin for a penicillin allergy), needs a written reason. It compares names only and isn't a drug-interaction checker.
 - **Records hang on the visit.** When reception finds that a new file belongs to a returning patient, moving the visit moves its readings, notes and results with it.
 - **Results keep their history.** A corrected result keeps the earlier one, and two people can't save the same result or hand out the same medicine twice.
@@ -91,7 +98,7 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 
 ## Tests
 
-With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks. Others follow one patient from nurse to pharmacy, check what each role can open, take the same payment from two desks at once, give one bed to two patients, book two surgeons into one theatre, match a day's cash to the cent, and check that names never reach public pages.
+With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks. Others follow one patient from nurse to pharmacy, check what each role can open, take the same payment from two desks at once, give one bed to two patients, hand out the last pack twice, book two surgeons into one theatre, match a day's cash to the cent, and check that names never reach public pages.
 
 ## Managing the hospital
 
@@ -114,6 +121,8 @@ The whole system builds into one container with a password-free public demo. [DE
 ## Not built yet
 
 - Lab tests ordered from a ward, and charges for each ward medicine
+- Taking ward doses out of the medicine stock, and sending orders to suppliers. Orders are printed or saved as a PDF
+- A public page for calling an ambulance. Staff enter the calls
 - Video visits, which need an account with a video service
 - Short-lived login tokens with refresh
 - Push alerts while the app is closed. The code is in place, but needs `npx eas-cli@latest init`, Firebase and Apple credentials, and a development build (remote push doesn't work in Expo Go on Android)
@@ -122,6 +131,6 @@ The whole system builds into one container with a password-free public demo. [DE
 
 ## Hospital roadmap
 
-[PLAN.md](PLAN.md) lists seven phases. Stock, people and equipment are next, then running it for real.
+[PLAN.md](PLAN.md) lists seven phases. Six are built. Running it for real is next.
 
 Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands.

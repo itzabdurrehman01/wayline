@@ -1,6 +1,7 @@
 import type { Express, Request } from 'express'
 import { z } from 'zod'
 import { requireRole } from './auth.ts'
+import { HOUSE } from './duty.ts'
 import { pool } from './db.ts'
 import { findPerson } from './people.ts'
 import { background, broadcast, refreshPatient } from './realtime.ts'
@@ -14,7 +15,7 @@ import { day, id } from './validate.ts'
 
 export function wardRoutes(app: Express) {
   const care = requireRole('nurse', 'staff'), doctor = requireRole('staff'), admin = requireRole('admin')
-  const changed = () => broadcast({ queueIds: [wards.WARDS] })
+  const changed = () => broadcast({ queueIds: [wards.WARDS, HOUSE] })
   const owner = async (stayId: number) => (await pool.query('SELECT f.owner_id FROM stays s JOIN patient_files f ON f.id = s.file_id WHERE s.id = $1', [stayId])).rows[0]?.owner_id ?? null
 
   // ---- Emergency ----

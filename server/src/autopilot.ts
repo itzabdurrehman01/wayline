@@ -6,8 +6,10 @@ import { arrive } from './appointments.ts'
 import type { User } from './auth.ts'
 import { pool } from './db.ts'
 import { addSample, sampleConsultation, sampleDispense, sampleResults } from './demo-care.ts'
+import { fillHouse, houseStep } from './demo-house.ts'
 import { fillWards, triageStep, wardStep } from './demo-wards.ts'
 import { pay } from './billing.ts'
+import { HOUSE } from './duty.ts'
 import { HttpError } from './errors.ts'
 import { act, callNext } from './queue.ts'
 import { announce, broadcast, watching } from './realtime.ts'
@@ -50,8 +52,13 @@ export async function step(actor: User) {
     // Emergency bays empty slowly, so there are always people to assess.
     else if (!r.status && r.waiting && (r.prefix !== 'E' || r.waiting > 3)) moves.push(async () => announce(await callNext(actor, r.queueId, r.roomId), 'called'))
   }
-  if (Math.random() < 0.25) moves.push(async () => { if (await wardStep(actor)) await broadcast({ queueIds: [0] }) })
+  if (Math.random() < 0.25) moves.push(async () => { if (await wardStep(actor)) await broadcast({ queueIds: [0, HOUSE] }) })
   if (Math.random() < 0.5) moves.push(async () => announce(await triageStep(actor)))
+  if (Math.random() < 0.3) moves.push(async () => {
+    const { changed, arrived } = await houseStep(actor)
+    if (arrived) await announce(arrived)
+    if (changed) await broadcast({ queueIds: [HOUSE] })
+  })
   for (const prefix of ['B', 'C', 'E']) {
     const queue = rooms.find((r) => r.prefix === prefix)
     if (queue && queue.waiting < 5 && Math.random() < (queue.waiting < 2 ? 0.9 : 0.25)) moves.push(async () => announce(await addSample(actor, queue.queueId)))
@@ -88,6 +95,7 @@ export async function startAutopilot() {
   // Doctors here see a day's patients in minutes, so the usual limits would close them.
   await pool.query(`UPDATE queues SET daily_limit = 990 WHERE archived_at IS NULL`)
   await fillWards(actor).catch((e) => console.error('Sample wards not filled:', e.message))
+  await fillHouse(actor).catch((e) => console.error('Sample stock and rota not filled:', e.message))
   let busy = false
   return setInterval(async () => {
     if (busy || !watching()) return

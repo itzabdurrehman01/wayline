@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { api, dayName, useLive, WARDS, type User } from './api.ts'
+import { api, dayName, HOUSE, useLive, WARDS, type User } from './api.ts'
 import { Confirm } from './Console.tsx'
 import { Dialog } from './Wards.tsx'
 
-type Thing = { id: number; name: string }
-type Operation = { id: number; what: string; status: 'booked' | 'done'; theatreId: number; startsAt: string; endsAt: string; from: string; to: string; name: string; number: string; surgeon: string; mine: boolean; started: boolean; equipment: string[] }
+type Thing = { id: number; name: string; broken?: boolean }
+type Operation = { id: number; what: string; status: 'booked' | 'done'; theatreId: number; startsAt: string; endsAt: string; from: string; to: string; name: string; number: string; surgeon: string; mine: boolean; started: boolean; equipment: string[]; broken: string[] }
 type Plan = { operations: Operation[]; theatres: Thing[]; equipment: Thing[]; surgeons: Thing[]; patients: (Thing & { number: string })[]; turnaround: number }
 
 const HOUR = 80 // pixels. Half an hour is still tall enough for a button.
@@ -15,7 +15,7 @@ const shift = (day: string, by: number) => { const d = new Date(`${day}T12:00`);
 /** One day, a column for each theatre. The pale tail under an operation is the time to clean. */
 export function DayInTheatre({ user }: { user: User }) {
   const [day, setDay] = useState(() => localDay(new Date()))
-  const { data, error, reload } = useLive<Plan>(`/care/theatres?day=${day}`, [WARDS])
+  const { data, error, reload } = useLive<Plan>(`/care/theatres?day=${day}`, [WARDS, HOUSE])
   const [booking, setBooking] = useState(false)
   const [ending, setEnding] = useState<{ o: Operation; done: boolean } | null>(null)
   const [problem, setProblem] = useState('')
@@ -38,7 +38,7 @@ export function DayInTheatre({ user }: { user: User }) {
         {data.theatres.map((t) => <ol key={t.id} aria-label={t.name} style={{ height: (last - first) * HOUR, backgroundSize: `100% ${HOUR}px` }}>
           {data.operations.filter((o) => o.theatreId === t.id).map((o) => { const top = (hours(o.from) - first) * HOUR; return (
             <li key={o.id} className={`${o.status}${long(o) < 0.75 ? ' short' : ''}`} title={`${o.what}, ${o.name}, ${o.surgeon}`} style={{ top, height: Math.max(HOUR / 2, long(o) * HOUR), '--clean': o.status === 'booked' ? `${data.turnaround / 60 * HOUR}px` : '0px' } as React.CSSProperties}>
-              <div><strong>{o.from} to {o.to}, {o.what}{o.status === 'done' && ' (done)'}</strong><span>{o.name}, {o.number}</span><span>{[o.surgeon, ...o.equipment].join(', ')}</span></div>
+              <div>{o.broken.length > 0 && <b>{o.broken.join(', ')} out of order</b>}<strong>{o.from} to {o.to}, {o.what}{o.status === 'done' && ' (done)'}</strong><span>{o.name}, {o.number}</span><span>{[o.surgeon, ...o.equipment].join(', ')}</span></div>
               {o.status === 'booked' && o.mine && user.role === 'staff' && <span className="acts"><button aria-label={`Cancel ${o.what} for ${o.name}`} onClick={() => setEnding({ o, done: false })}>Cancel</button>{o.started && <button aria-label={`${o.what} for ${o.name} is done`} onClick={() => setEnding({ o, done: true })}>Done</button>}</span>}
             </li>) })}
           {!data.operations.some((o) => o.theatreId === t.id) && <li className="empty">Free all day</li>}
@@ -54,7 +54,7 @@ export function DayInTheatre({ user }: { user: User }) {
         <div className="row-form"><label>Day<input name="day" type="date" required defaultValue={day} /></label><label>Starts<input name="time" type="time" required defaultValue="09:00" /></label><label>Minutes<input name="minutes" type="number" min={15} max={720} step={5} required defaultValue={60} /></label></div>
         <label>Theatre<select name="theatre">{data.theatres.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <label>Surgeon<select name="surgeon" defaultValue={user.id}>{data.surgeons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-        {data.equipment.length > 0 && <fieldset><legend>Equipment</legend>{data.equipment.map((e) => <label key={e.id} className="check"><input type="checkbox" name="equipment" value={e.id} />{e.name}</label>)}</fieldset>}
+        {data.equipment.length > 0 && <fieldset><legend>Equipment</legend>{data.equipment.map((e) => <label key={e.id} className="check"><input type="checkbox" name="equipment" value={e.id} /><span>{e.name}{e.broken && <small>Out of order now. It can’t be used today.</small>}</span></label>)}</fieldset>}
         <small>{data.turnaround} minutes are kept free afterwards to clean the theatre and equipment.</small>
       </Dialog>}
       {ending && <Confirm title={ending.done ? `Is ${ending.o.name}’s operation finished?` : `Cancel ${ending.o.name}’s operation?`} text={ending.done ? 'The theatre is free again after cleaning, and the operation goes on the bill.' : `${ending.o.what}, ${ending.o.from}. The theatre, surgeon and equipment become free.`}

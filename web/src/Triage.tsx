@@ -30,7 +30,7 @@ export function TriageForm({ ticket, onClose, onSaved }: { ticket: Who; onClose:
   )
 }
 
-type Waiting = Who & { fileId: number; joinedAt: string; color: string; reason: string | null; measuredAt: string | null }
+type Waiting = Who & { fileId: number; joinedAt: string; color: string; reason: string | null; ambulance: string | null; measuredAt: string | null }
 export function EmergencyList({ queueIds }: { queueIds: number[] }) {
   const { data, error, reload } = useLive<{ patients: Waiting[] }>(queueIds.length ? '/care/emergency' : null, queueIds)
   const [assessing, setAssessing] = useState<Waiting | null>(null)
@@ -46,7 +46,7 @@ export function EmergencyList({ queueIds }: { queueIds: number[] }) {
       <ol>{data?.patients.map((p) => {
         const late = overdue(p.level, p.joinedAt, now)
         return <li key={p.id} style={lineStyle(p.color)}><b>{p.token}</b>
-          <span><strong>{p.name}</strong><Level level={p.level} /> {p.reason}<small>{late ? <em>{p.level ? `${late} min past the time to be seen` : 'Needs assessing now'}</em> : `Here for ${Math.max(0, Math.floor((now - Date.parse(p.joinedAt)) / 60_000))} min`}</small></span>
+          <span><strong>{p.name}</strong><Level level={p.level} /> {p.reason ?? (p.ambulance && `By ambulance: ${p.ambulance}`)}<small>{late ? <em>{p.level ? `${late} min past the time to be seen` : 'Needs assessing now'}</em> : `Here for ${Math.max(0, Math.floor((now - Date.parse(p.joinedAt)) / 60_000))} min`}</small></span>
           <span className="acts"><Link className="button" to={`/patient/${p.fileId}`}>{p.measuredAt ? 'Open file' : 'Take readings'}</Link><button className={p.level ? '' : 'primary'} aria-label={`Assess ${p.name}`} onClick={() => setAssessing(p)}>{p.level ? 'Reassess' : 'Assess'}</button></span></li>
       })}</ol>
       {assessing && <TriageForm ticket={assessing} onClose={() => setAssessing(null)} onSaved={() => { setAssessing(null); void reload() }} />}

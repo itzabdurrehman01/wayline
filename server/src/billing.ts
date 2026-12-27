@@ -28,7 +28,7 @@ export async function chargeVisit(db: Db, visitId: number) {
        SELECT 'consultation' AS kind, 'ticket:' || t.id AS source, 'Consultation, ' || q.name AS name, q.id::text AS ref, t.finished_at AS at, 1 AS quantity
          FROM tickets t JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id WHERE t.visit_id = $1 AND t.status = 'done' AND d.kind = 'clinic'
        UNION ALL SELECT 'test', 'test:' || id, test, test, done_at, 1 FROM lab_orders WHERE visit_id = $1 AND status = 'done'
-       UNION ALL SELECT 'medicine', 'medicine:' || id, medicine, lower(medicine), handled_at, 1 FROM prescriptions WHERE visit_id = $1 AND status = 'given'
+       UNION ALL SELECT 'medicine', 'medicine:' || id, medicine, lower(medicine), handled_at, packs FROM prescriptions WHERE visit_id = $1 AND status = 'given'
        UNION ALL SELECT 'other', 'operation:' || o.id, o.what, lower(o.what), o.ends_at, 1 FROM operations o JOIN stays s ON s.id = o.stay_id WHERE s.visit_id = $1 AND o.status = 'done'
        -- Nights on each ward. Someone who leaves the day they came is charged one night, on the last ward.
        UNION ALL SELECT 'bed', 'bed:' || n.stay || ':' || n.ward_id, 'Nights on ' || n.name, n.ward_id::text, n.left_at, CASE WHEN n.total = 0 THEN 1 ELSE n.nights END FROM (

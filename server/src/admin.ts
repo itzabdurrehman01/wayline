@@ -19,11 +19,12 @@ export const queueBody = z.object({
   rooms: z.array(z.object({ id: id.optional(), name: z.string().trim().min(1, 'Enter a name for each room.').max(40) })).min(1, 'Add at least one room.').max(20),
   hours: z.array(z.object({ weekday: z.number().int().min(0).max(6), opens: time, closes: time })
     .refine((h) => h.closes > h.opens, 'Closing time must be after opening time.')).max(7).default([]),
+  rota: z.boolean().default(false), // hours come from the rota instead of `hours`
   booking: z.object({ from: time, to: time, minutes: z.number().int().min(5).max(240) })
     .refine((b) => b.to > b.from, 'The last appointment must be after the first.').nullable().default(null),
 })
 export const staffBody = z.object({
-  name, email, role: z.enum(['reception', 'nurse', 'cashier', 'staff', 'admin']), queueIds: z.array(id).max(50),
+  name, email, role: z.enum(['reception', 'nurse', 'cashier', 'staff', 'support', 'admin']), queueIds: z.array(id).max(50),
   password: password.optional().or(z.literal('').transform(() => undefined)),
 })
 
@@ -33,7 +34,7 @@ export async function readSetup() {
   const { rows: departments } = await pool.query(
     `SELECT id, name, location, color, self_join AS "selfJoin", kind, emergency FROM departments WHERE archived_at IS NULL ORDER BY id`)
   const { rows: queues } = await pool.query(
-    `SELECT q.id, q.department_id AS "departmentId", q.name, q.detail, q.prefix, q.daily_limit AS "dailyLimit", q.default_minutes AS minutes,
+    `SELECT q.id, q.department_id AS "departmentId", q.name, q.detail, q.prefix, q.daily_limit AS "dailyLimit", q.default_minutes AS minutes, q.rota,
        CASE WHEN q.book_from IS NOT NULL THEN json_build_object('from', to_char(q.book_from, 'HH24:MI'), 'to', to_char(q.book_to, 'HH24:MI'), 'minutes', q.slot_minutes) END AS booking,
        (SELECT coalesce(json_agg(json_build_object('id', c.id, 'name', c.name) ORDER BY c.id), '[]') FROM counters c WHERE c.queue_id = q.id AND c.archived_at IS NULL) AS rooms,
        (SELECT coalesce(json_agg(json_build_object('weekday', h.weekday, 'opens', to_char(h.opens, 'HH24:MI'), 'closes', to_char(h.closes, 'HH24:MI')) ORDER BY h.weekday), '[]')
@@ -84,12 +85,12 @@ async function saveRooms(db: pg.PoolClient, queueId: number, rooms: { id?: numbe
 export const saveQueue = (queueId: number | null, b: z.infer<typeof queueBody>): Promise<number> => tx(async (db) => {
   const { rowCount: department } = await db.query('SELECT 1 FROM departments WHERE id = $1 AND archived_at IS NULL FOR SHARE', [b.departmentId])
   need(department, 'department')
-  const values = [b.departmentId, b.name, b.detail, b.prefix, b.dailyLimit, b.minutes, b.booking?.from ?? null, b.booking?.to ?? null, b.booking?.minutes ?? 30]
+  const values = [b.departmentId, b.name, b.detail, b.prefix, b.dailyLimit, b.minutes, b.booking?.from ?? null, b.booking?.to ?? null, b.booking?.minutes ?? 30, b.rota]
   const { rows, rowCount } = queueId === null
-    ? await db.query(`INSERT INTO queues (department_id, name, detail, prefix, daily_limit, default_minutes, book_from, book_to, slot_minutes, qr_token) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+    ? await db.query(`INSERT INTO queues (department_id, name, detail, prefix, daily_limit, default_minutes, book_from, book_to, slot_minutes, rota, qr_token) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
         [...values, randomBytes(16).toString('hex')])
     : await db.query(`UPDATE queues SET department_id = $1, name = $2, detail = $3, prefix = $4, daily_limit = $5, default_minutes = $6,
-        book_from = $7, book_to = $8, slot_minutes = $9 WHERE id = $10 AND archived_at IS NULL RETURNING id`, [...values, queueId])
+        book_from = $7, book_to = $8, slot_minutes = $9, rota = $10 WHERE id = $11 AND archived_at IS NULL RETURNING id`, [...values, queueId])
   need(rowCount, 'queue')
   const saved: number = rows[0].id
   await saveRooms(db, saved, b.rooms)
@@ -104,9 +105,20 @@ export const removeQueue = (queueId: number) => tx(async (db) => {
   if (count) throw new HttpError(409, `${count} ${count === 1 ? 'patient is' : 'patients are'} still in this queue. Close it to new patients and finish with them first.`)
   const { rows: [{ booked }] } = await db.query(`SELECT count(*) AS booked FROM appointments WHERE queue_id = $1 AND status = 'booked' AND day >= current_date`, [queueId])
   if (booked) throw new HttpError(409, `${booked} ${booked === 1 ? 'appointment is' : 'appointments are'} booked here. Cancel them on the queue’s page first.`)
+  await db.query('DELETE FROM work_shifts WHERE queue_id = $1 AND starts_at > now()', [queueId])
   await db.query('UPDATE queues SET archived_at = now() WHERE id = $1', [queueId])
   await db.query('DELETE FROM staff_queues WHERE queue_id = $1', [queueId])
 })
+
+/** After someone's work changes, shifts they can no longer do are left open for a colleague. */
+async function freeShifts(db: pg.PoolClient, userId: number) {
+  const { rows } = await db.query(
+    `UPDATE work_shifts s SET user_id = NULL, changed_at = now() FROM users u WHERE u.id = $1 AND s.user_id = u.id AND s.starts_at > now()
+       AND (NOT u.active OR u.role <> s.role OR (s.queue_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM staff_queues x WHERE x.user_id = u.id AND x.queue_id = s.queue_id)))
+     RETURNING (SELECT q.rota FROM queues q WHERE q.id = s.queue_id) AS follows`, [userId])
+  // Patients may be booked in these hours, and only the rota can tell them.
+  if (rows.some((r) => r.follows)) throw new HttpError(409, 'They still have shifts that patients can book into. Give those to someone else on the rota first.')
+}
 
 /** `signedOut` is true when the change must end the person's open sessions. */
 export async function saveStaff(actor: User, userId: number | null, b: z.infer<typeof staffBody>): Promise<{ id: number; signedOut: boolean }> {
@@ -124,6 +136,7 @@ export async function saveStaff(actor: User, userId: number | null, b: z.infer<t
     const saved: number = rows[0].id
     await db.query('DELETE FROM staff_queues WHERE user_id = $1', [saved])
     if (b.role === 'staff') await db.query('INSERT INTO staff_queues SELECT $1, id FROM queues WHERE id = ANY($2) AND archived_at IS NULL', [saved, b.queueIds])
+    await freeShifts(db, saved)
     return { id: saved, signedOut: userId !== null && !!hash }
   })
 }
@@ -131,8 +144,11 @@ export async function saveStaff(actor: User, userId: number | null, b: z.infer<t
 export async function removeStaff(actor: User, userId: number) {
   if (userId === actor.id) throw new HttpError(409, 'You can’t remove your own account. Ask another administrator.')
   // The address is freed so the person can be added again, or join as a patient.
-  const { rowCount } = await pool.query(
-    `UPDATE users SET active = false, token_version = token_version + 1, email = 'removed-' || id || ':' || email
-     WHERE id = $1 AND active AND role <> 'patient'`, [userId])
-  need(rowCount, 'staff member')
+  await tx(async (db) => {
+    const { rowCount } = await db.query(
+      `UPDATE users SET active = false, token_version = token_version + 1, email = 'removed-' || id || ':' || email
+       WHERE id = $1 AND active AND role <> 'patient'`, [userId])
+    need(rowCount, 'staff member')
+    await freeShifts(db, userId)
+  })
 }

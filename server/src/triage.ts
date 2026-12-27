@@ -26,7 +26,7 @@ export const triage = (user: User, ticketId: number, t: z.infer<typeof triageBod
 export async function emergencyList() {
   const { rows } = await pool.query(
     `SELECT t.id, v.file_id AS "fileId", v.patient_name AS name, q.prefix || '-' || lpad(t.number::text, 3, '0') AS token, t.level, t.joined_at AS "joinedAt", d.color,
-            (SELECT reason FROM triages x WHERE x.ticket_id = t.id ORDER BY id DESC LIMIT 1) AS reason, (SELECT max(at) FROM vitals r WHERE r.visit_id = v.id) AS "measuredAt"
+            (SELECT reason FROM triages x WHERE x.ticket_id = t.id ORDER BY id DESC LIMIT 1) AS reason, (SELECT concat_ws('. ', c.problem, nullif(c.condition, '')) FROM ambulance_calls c WHERE c.ticket_id = t.id) AS ambulance, (SELECT max(at) FROM vitals r WHERE r.visit_id = v.id) AS "measuredAt"
      FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id
      WHERE d.emergency AND t.day = current_date AND t.status IN ('waiting', 'skipped') ORDER BY t.level NULLS FIRST, t.joined_at`)
   return { patients: rows, targets: TARGETS }

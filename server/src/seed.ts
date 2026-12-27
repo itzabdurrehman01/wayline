@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { hashPassword } from './auth.ts'
 import { migrate, pool, tx, type Db } from './db.ts'
+import { seedHouse } from './demo-house.ts'
 import { seedWards } from './demo-wards.ts'
 import { seedHistory } from './history.ts'
 import { TESTS } from './tests.ts'
@@ -79,6 +80,7 @@ export async function seed() {
       await seedPrices(db)
       await seedUrdu(db)
       await seedWards(db, hash)
+      await seedHouse(db, hash)
       return false
     }
     for (const d of DEPARTMENTS) {
@@ -100,6 +102,7 @@ export async function seed() {
     await seedPrices(db)
     await seedUrdu(db)
     await seedWards(db, hash)
+    await seedHouse(db, hash)
     return true
   })
 }

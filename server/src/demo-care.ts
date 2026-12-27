@@ -1,9 +1,10 @@
 // Demo only. Gives the invented patients believable records, written the way
 // the autopilot's doctors, nurse, lab and pharmacy would write them.
 import type { User } from './auth.ts'
-import { pool } from './db.ts'
+import { pool, tx } from './db.ts'
 import { addWalkIn, type Change } from './queue.ts'
 import { HttpError } from './errors.ts'
+import { takeStock } from './stock.ts'
 import { readResults, TESTS } from './tests.ts'
 
 export const SAMPLE_NAMES = [
@@ -74,5 +75,13 @@ export async function sampleResults(actor: User, ticketId: number) {
     await pool.query(`UPDATE lab_orders SET status = 'done', results = $2, done_by = $3, done_at = now() WHERE id = $1 AND status = 'ordered'`, [o.id, JSON.stringify(readResults(o.test, values)), actor.id])
   }
 }
-export const sampleDispense = (actor: User, ticketId: number) => pool.query(
-  `UPDATE prescriptions p SET status = 'given', handled_by = $2, handled_at = now() FROM tickets t WHERE t.id = $1 AND p.visit_id = t.visit_id AND p.status = 'ordered'`, [ticketId, actor.id])
+export async function sampleDispense(actor: User, ticketId: number) {
+  const { rows } = await pool.query(`SELECT p.id, p.medicine FROM prescriptions p JOIN tickets t ON p.visit_id = t.visit_id WHERE t.id = $1 AND p.status = 'ordered'`, [ticketId])
+  for (const p of rows) {
+    const handle = (status: string, note: string) => tx(async (db) => {
+      const { rowCount } = await db.query(`UPDATE prescriptions SET status = $2, handled_by = $3, handled_at = now(), handled_note = $4 WHERE id = $1 AND status = 'ordered'`, [p.id, status, actor.id, note])
+      if (rowCount && status === 'given') await takeStock(db, actor, p.medicine, 1, p.id)
+    })
+    await handle('given', '').catch((e) => { if (!(e instanceof HttpError)) throw e; return handle('not_given', 'Out of stock today') })
+  }
+}

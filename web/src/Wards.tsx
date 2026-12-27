@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { api, dayName, useLive, WARDS, type User } from './api.ts'
+import { PatientBlood } from './Blood.tsx'
 import { Confirm } from './Console.tsx'
 import { Record as PatientRecord, type Send } from './Record.tsx'
 import { useDemo, useHospital } from './ui.tsx'
@@ -18,7 +19,7 @@ const fields = (form: HTMLFormElement) => Object.fromEntries(new FormData(form))
 const lateBy = (at: string) => Math.floor((Date.now() - Date.parse(at)) / 60_000)
 
 /** Sends a change, reloads, and keeps what went wrong for the page to show. */
-function useSend(reload: () => Promise<void>) {
+export function useSend(reload: () => Promise<void>) {
   const [problem, setProblem] = useState('')
   const send: Send = async (path, body, method) => {
     setProblem('')
@@ -195,6 +196,7 @@ export function StayPage({ user }: { user: User }) {
             {s.doses.length > 0 && <details><summary>Doses recorded ({s.doses.length})</summary><ul className="earlier">{s.doses.map((d) => <li key={d.id}>{when(d.at)}: {d.medicine}, {d.given ? 'given' : 'not given'}{d.dueAt && ` (due ${when(d.dueAt)})`}{d.note && `, ${d.note.toLowerCase()}`}. {d.by}</li>)}</ul></details>}
           </section>
           {(s.operations.length > 0 || s.mine) && <section><h2>Operations</h2>{s.operations.length ? <ul className="items">{s.operations.map((o) => <li key={o.id}><span><strong>{o.what}</strong>{when(o.startsAt)} to {clock(o.endsAt)}, {o.theatre}, {o.surgeon}</span><span className="muted">{o.status === 'done' ? 'Done' : 'Booked'}</span></li>)}</ul> : <p>None booked.</p>}{active && <Link className="button" to="/theatres">Open the theatre plan</Link>}</section>}
+          {active && <PatientBlood fileId={s.fileId} user={user} />}
         </div>
         <section><h2>Notes</h2>
           {active && <form className="stack" onSubmit={async (e) => { e.preventDefault(); const form = e.currentTarget, f = fields(form); if (await send(`/care/stays/${s.id}/notes`, { text: f.text, handover: f.handover === 'on' })) form.reset() }}>

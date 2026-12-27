@@ -98,8 +98,8 @@ export function recordRoutes(app: Express) {
     res.json(nothing)
   })
   app.post('/api/care/prescriptions/:id/handled', doctor, async (req, res) => {
-    const body = z.object({ given: z.boolean(), note }).parse(req.body)
-    await refresh(await records.dispense(req.user, id.parse(req.params.id), body.given, body.note))
+    const body = z.object({ given: z.boolean(), note, packs: z.number().int().min(1, 'Enter at least 1 pack.').max(50).default(1) }).parse(req.body)
+    await refresh(await records.dispense(req.user, id.parse(req.params.id), body.given, body.note, body.packs))
     res.json(nothing)
   })
 

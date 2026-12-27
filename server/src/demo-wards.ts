@@ -81,7 +81,7 @@ export async function wardStep(autopilot: User): Promise<boolean> {
   const { rows: [n] } = await pool.query(`SELECT (SELECT count(*) FROM stays WHERE status IN ('waiting', 'in')) AS stays, (SELECT count(*) FROM wards WHERE archived_at IS NULL) AS wards`)
   if (!n.wards) return false
   const nurse = { ...autopilot, role: 'nurse' as const }
-  const clean = await one(`SELECT id FROM beds WHERE state = 'cleaning' AND archived_at IS NULL AND changed_at < now() - interval '4 minutes' LIMIT 1`)
+  const clean = await one(`SELECT id FROM beds WHERE state = 'cleaning' AND archived_at IS NULL AND changed_at < now() - interval '12 minutes' LIMIT 1`)
   if (clean) return setBed(clean.id, 'ready').then(() => true)
   if (n.stays < LEAST) return admitSample().then(() => true)
   // Anything a visitor asked for is done after a few minutes, so nobody waits for ever.

@@ -9,6 +9,7 @@ import { HttpError } from './errors.ts'
 import { fileFor, NUMBER } from './files.ts'
 import type { Person } from './people.ts'
 import type { Change } from './queue.ts'
+import { IN_STOCK, takeStock } from './stock.ts'
 import { allergyClash, readResults, TESTS } from './tests.ts'
 
 type Kind = 'clinic' | 'nurse' | 'lab' | 'pharmacy'
@@ -48,13 +49,16 @@ function need(scope: Set<Kind>, ...kinds: Kind[]) {
   if (!kinds.some((k) => scope.has(k))) throw new HttpError(403, 'Your role can’t change this part of the file.')
 }
 
+/** Doctors and nurses treating this patient now. */
+export const assertClinic = async (user: User, fileId: number) => need(await access(pool, user, fileId), 'clinic', 'nurse')
+
 const PERSON = `f.id, ${NUMBER} AS number, f.name, f.born, date_part('year', age(f.born))::int AS age, f.sex, f.blood_group AS "bloodGroup"`
 const by = (column: string) => `(SELECT name FROM users u WHERE u.id = ${column})`
 const NOTES = `SELECT n.id, n.kind, n.name, n.detail, ${by('n.added_by')} AS by, n.added_by = $2 AS mine FROM health_notes n WHERE n.file_id = $1 AND n.removed_at IS NULL ORDER BY n.id`
 const VITALS = `SELECT r.id, r.at, r.at::date AS day, r.temperature, r.systolic, r.diastolic, r.pulse, r.oxygen, r.weight, ${by('r.by_id')} AS by FROM vitals r JOIN visits v ON v.id = r.visit_id WHERE v.file_id = $1 ORDER BY r.id DESC LIMIT 12`
 const CONSULTATIONS = `SELECT c.ticket_id AS id, c.visit_id AS "visitId", v.day, c.complaint, c.notes, c.diagnosis, t.advice, q.name AS queue, d.name AS department
   FROM consultations c JOIN visits v ON v.id = c.visit_id JOIN tickets t ON t.id = c.ticket_id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id WHERE v.file_id = $1 ORDER BY c.ticket_id DESC LIMIT 30`
-const PRESCRIPTIONS = `SELECT p.id, p.visit_id AS "visitId", p.ticket_id AS "ticketId", v.day, v.day = current_date AS today, p.medicine, p.dose, p.how_often AS "howOften", p.days, p.note, p.allergy_reason AS "allergyReason", p.status, p.handled_note AS "handledNote", q.name AS queue
+const PRESCRIPTIONS = `SELECT p.id, p.visit_id AS "visitId", p.ticket_id AS "ticketId", v.day, v.day = current_date AS today, p.medicine, p.dose, p.how_often AS "howOften", p.days, p.note, p.allergy_reason AS "allergyReason", p.status, p.packs, CASE WHEN p.status = 'ordered' THEN ${IN_STOCK} END AS "inStock", p.handled_note AS "handledNote", q.name AS queue
   FROM prescriptions p JOIN visits v ON v.id = p.visit_id JOIN tickets t ON t.id = p.ticket_id JOIN queues q ON q.id = t.queue_id WHERE v.file_id = $1 AND p.status <> 'cancelled' ORDER BY p.visit_id DESC, p.id LIMIT 60`
 const ORDERS = `SELECT o.id, o.visit_id AS "visitId", o.ticket_id AS "ticketId", v.day, v.day = current_date AS today, o.test, o.status, o.results, o.note, o.done_at AS "doneAt", o.corrected_at IS NOT NULL AS corrected, jsonb_array_length(o.before) AS corrections, q.name AS queue
   FROM lab_orders o JOIN visits v ON v.id = o.visit_id JOIN tickets t ON t.id = o.ticket_id JOIN queues q ON q.id = t.queue_id WHERE v.file_id = $1 AND o.status <> 'cancelled' ORDER BY o.visit_id DESC, o.id LIMIT 60`
@@ -97,7 +101,7 @@ export const readHealth = async (user: User, person: Person) => {
     patient: patient[0], notes, vitals, opened,
     stays: await all(`SELECT s.id, s.admitted_at::date AS "from", s.left_at::date AS "to", h.diagnosis, h.treatment, h.medicines, h.advice, u.name AS doctor FROM discharge_summaries h JOIN stays s ON s.id = h.stay_id JOIN users u ON u.id = h.by_id WHERE s.file_id = $1 ORDER BY s.id DESC`),
     diagnoses: consultations.filter((c) => c.diagnosis).map((c) => ({ id: c.id, day: c.day, queue: c.queue, diagnosis: c.diagnosis })),
-    prescriptions: prescriptions.map(({ allergyReason, ...p }) => p), orders: named(orders as { test: string }[]),
+    prescriptions: prescriptions.map(({ allergyReason, inStock, packs, ...p }) => p), orders: named(orders as { test: string }[]),
   }
 }
 export const ownFile = (user: User, person: Person) => fileFor(pool, { ownerId: user.id, memberId: person.memberId, name: person.name, phone: user.phone })
@@ -199,15 +203,16 @@ export async function saveResult(user: User, orderId: number, values: Record<str
   })
 }
 
-export async function dispense(user: User, id: number, given: boolean, note: string): Promise<Handled> {
+export async function dispense(user: User, id: number, given: boolean, note: string, packs = 1): Promise<Handled> {
   const { rows: [p] } = await pool.query('SELECT v.file_id FROM prescriptions p JOIN visits v ON v.id = p.visit_id WHERE p.id = $1', [id])
   if (!p) throw new HttpError(404, 'That prescription no longer exists.')
   need(await access(pool, user, p.file_id), 'pharmacy')
   if (!given && !note) throw new HttpError(400, 'Say why it wasn’t given.')
   return tx(async (db) => {
     const { rows: [done] } = await db.query(
-    `UPDATE prescriptions SET status = $2, handled_by = $3, handled_at = now(), handled_note = $4 WHERE id = $1 AND status = 'ordered' RETURNING visit_id AS visit, ${HANDLED}`, [id, given ? 'given' : 'not_given', user.id, note])
+    `UPDATE prescriptions SET status = $2, handled_by = $3, handled_at = now(), handled_note = $4, packs = $5 WHERE id = $1 AND status = 'ordered' RETURNING visit_id AS visit, medicine, ${HANDLED}`, [id, given ? 'given' : 'not_given', user.id, note, packs])
     if (!done) throw new HttpError(409, 'This medicine has already been handled. The file is now up to date.')
+    if (given) await takeStock(db, user, done.medicine, packs, id)
     await chargeVisit(db, done.visit)
     return done
   })

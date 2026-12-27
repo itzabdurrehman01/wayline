@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
-import { api, dayName, useLive, WARDS, type Consultation, type Department, type Order, type PatientFile, type Prescription, type TestInfo, type User, type Vitals } from './api.ts'
+import { api, dayName, HOUSE, useLive, WARDS, type Consultation, type Department, type Order, type PatientFile, type Prescription, type TestInfo, type User, type Vitals } from './api.ts'
+import { OnTheWay } from './Ambulances.tsx'
+import { PatientBlood } from './Blood.tsx'
 import { EmergencyList } from './Triage.tsx'
 import { Level, lineStyle, useDemo, useHospital } from './ui.tsx'
+import { useOutages } from './Upkeep.tsx'
 import { AskForBed } from './Wards.tsx'
 
 const longDay = (day: string) => dayName(day, { day: 'numeric', month: 'long', year: 'numeric' })
@@ -18,7 +21,7 @@ function useTests() {
 
 /** One patient's file. The server sends only the parts this person's work needs. */
 export function Record({ fileId, watch: queues, onStay }: { fileId: number; watch: number[]; onStay?: boolean }) {
-  const watch = [WARDS, ...queues]
+  const watch = [WARDS, HOUSE, ...queues]
   const { data: file, error, reload } = useLive<PatientFile>(`/care/files/${fileId}`, watch)
   const [problem, setProblem] = useState('')
   const demo = useDemo()
@@ -113,14 +116,14 @@ function Consulting({ file, ticketId, send }: { file: PatientFile; ticketId: num
       {medicines.length > 0 && <ul className="items">{medicines.map((m) => <li key={m.id}><MedicineText p={m} /><button className="plain" onClick={() => send(`/care/prescriptions/${m.id}`, undefined, 'DELETE')} aria-label={`Remove ${m.medicine}`}>Remove</button></li>)}</ul>}
       <Prescribe ticketId={ticketId} send={send} />
       <OrderTests ticketId={ticketId} orders={orders} send={send} />
-      {!file.stayId && <AskForBed ticketId={ticketId} send={send} />}
+      {!file.stayId && <><PatientBlood fileId={file.patient.id} user={{ role: 'staff' }} /><AskForBed ticketId={ticketId} send={send} /></>}
       <FollowUp ticketId={ticketId} />
     </section>
   )
 }
 
 const MedicineText = ({ p }: { p: Prescription }) => (
-  <span><strong>{p.medicine}</strong>{[p.dose, p.howOften.toLowerCase(), p.days && `for ${p.days} days`].filter(Boolean).join(', ')}{p.note && `. ${p.note}`}{p.allergyReason && <em>Given despite an allergy: {p.allergyReason}</em>}</span>
+  <span><strong>{p.medicine}</strong>{[p.dose, p.howOften.toLowerCase(), p.days && `for ${p.days} days`].filter(Boolean).join(', ')}{p.note && `. ${p.note}`}{p.allergyReason && <em>Given despite an allergy: {p.allergyReason}</em>}{p.status === 'ordered' && p.inStock === 0 && <em>Our pharmacy has none left</em>}</span>
 )
 
 function Prescribe({ ticketId, send }: { ticketId: number; send: Send }) {
@@ -147,8 +150,10 @@ function Prescribe({ ticketId, send }: { ticketId: number; send: Send }) {
 
 function OrderTests({ ticketId, orders, send }: { ticketId: number; orders: Order[]; send: Send }) {
   const tests = useTests()
+  const out = useOutages().filter((o) => o.tests.length)
   return <>
     <h3>Tests</h3>
+    {out.map((o) => <p key={o.id} className="notice-line"><strong>{o.name} is out of order.</strong> Delayed: {tests.filter((t) => o.tests.includes(t.key)).map((t) => t.name).join(', ')}.</p>)}
     <div className="tests">{tests.map((t) => {
       const order = orders.find((o) => o.test === t.key)
       return <button key={t.key} type="button" aria-pressed={!!order} disabled={order?.status === 'done'}
@@ -322,7 +327,9 @@ function Dispensing({ list, send }: { list: Prescription[]; send: Send }) {
       {!today.length && <p>The doctor hasn’t prescribed anything in Wayline.</p>}
       {today.map((p) => (
         <div key={p.id} className="work"><div className="medicine"><MedicineText p={p} />
-          {p.status !== 'ordered' ? <span className="muted">{GIVEN[p.status]}{p.handledNote && `: ${p.handledNote}`}</span> : refusing !== p.id && <span className="acts"><button onClick={() => setRefusing(p.id)}>Can’t give it</button><button className="primary" onClick={() => send(`/care/prescriptions/${p.id}/handled`, { given: true })}>Given</button></span>}</div>
+          {p.status !== 'ordered' ? <span className="muted">{GIVEN[p.status]}{p.handledNote && `: ${p.handledNote}`}</span> : refusing !== p.id && <span className="acts"><button onClick={() => setRefusing(p.id)}>Can’t give it</button></span>}</div>
+          {p.status === 'ordered' && refusing !== p.id && <form className="row-form give" onSubmit={(e) => { e.preventDefault(); void send(`/care/prescriptions/${p.id}/handled`, { given: true, packs: Number(fields(e.currentTarget).packs) }) }}>
+            {p.inStock !== null && <span className={p.inStock ? 'muted' : 'error'}>{p.inStock ? `${p.inStock} in stock` : 'Out of stock'}</span>}<label>Packs<input name="packs" type="number" min={1} max={50} required defaultValue={1} /></label><button className="primary" disabled={p.inStock === 0} aria-label={`${p.medicine} was given`}>Given</button></form>}
           {refusing === p.id && p.status === 'ordered' && <form className="row-form" onSubmit={async (e) => { e.preventDefault(); if (await send(`/care/prescriptions/${p.id}/handled`, { given: false, ...fields(e.currentTarget) })) setRefusing(null) }}>
             <label>Why not?<input name="note" required maxLength={300} placeholder="Out of stock" autoFocus /></label><button className="primary">Save</button><button type="button" onClick={() => setRefusing(null)}>Cancel</button></form>}
         </div>
@@ -356,7 +363,7 @@ export function NurseStation({ departments }: { departments: Department[] | null
     <li key={p.fileId} style={lineStyle(p.color)}><b>{p.token}</b><span><strong>{p.name}</strong>{p.queue}{p.priority && <em>Priority</em>}</span><Link className={`button${p.measuredAt ? '' : ' primary'}`} to={`/patient/${p.fileId}`}>{p.measuredAt ? 'Open file' : 'Take readings'}</Link></li>
   )
   return (
-    <div className="nurse"><h1>Nurse station</h1>{emergency}<h2>Before the doctor</h2><p>{todo.length ? `${todo.length} waiting for readings before they see the doctor.` : 'Everyone waiting has been measured.'}</p>
+    <div className="nurse"><h1>Nurse station</h1><OnTheWay />{emergency}<h2>Before the doctor</h2><p>{todo.length ? `${todo.length} waiting for readings before they see the doctor.` : 'Everyone waiting has been measured.'}</p>
       <ol>{todo.map(row)}</ol>{done.length > 0 && <><h2>Ready for the doctor</h2><ol>{done.map(row)}</ol></>}</div>
   )
 }

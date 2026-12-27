@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
+import { OnTheWay } from './Ambulances.tsx'
 import { api, dayName, useLive, type Appointment, type Arrival, type Board, type Department, type Identity, type PatientFile, type Ticket, type User } from './api.ts'
 import { QueueWork, Record } from './Record.tsx'
 import { printSlip, Slip, type SlipData } from './Slip.tsx'
@@ -66,6 +67,7 @@ export function Console({ user, id, focus, embedded }: Props) {
       {board.arrival && !embedded && <Presence arrival={board.arrival} busy={busy} onSet={(body) => run(`/staff/queues/${id}/arrival`, body)} />}
       {(problem || error) && <p className="error" role="alert">{problem || error}</p>}
 
+      {board.emergency && user.role === 'staff' && <OnTheWay />}
       <section className="sign" aria-live="polite">
         <div className="sign-room">
           {board.counters.length > 1

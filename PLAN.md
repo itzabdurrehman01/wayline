@@ -91,17 +91,19 @@ Wayline starts from one problem: patients wait for hours without knowing when th
 
 **Not included:** lab tests ordered from a ward, charges for each ward medicine, and sending the letter to the usual doctor by email. Staff print it, and the patient reads it in the app.
 
-### Phase 6: Stock, people and equipment
+### Phase 6: Stock, people and equipment (live)
 
-| Feature | Why a hospital needs it | Size |
-|---|---|---|
-| Medicine stock with batches and expiry dates | Warns before running out or expiring | L |
-| Purchase orders and suppliers | Reorder at the right level | M |
-| Staff rota, leave and shift swaps | Doctors' hours feed straight into bookings | L |
-| Equipment list with service dates | A broken scanner is known before the patient arrives | M |
-| Blood bank by group and expiry | Finding a match in an emergency | M |
-| Ambulance requests and status | Emergency knows who is coming | M |
-| Cleaning and repair requests | A bed or room is free sooner | S |
+| Feature | Why a hospital needs it | Size | Status |
+|---|---|---|---|
+| Medicine stock with batches and expiry dates | Warns before running out or expiring | L | Live |
+| Purchase orders and suppliers | Reorder at the right level | M | Live |
+| Staff rota, leave and shift swaps | Doctors' hours feed straight into bookings | L | Live |
+| Equipment list with service dates | A broken scanner is known before the patient arrives | M | Live |
+| Blood bank by group and expiry | Finding a match in an emergency | M | Live |
+| Ambulance requests and status | Emergency knows who is coming | M | Live |
+| Cleaning and repair requests | A bed or room is free sooner | S | Live |
+
+**Not included:** taking ward doses out of stock, sending orders to suppliers, and a public page for calling an ambulance.
 
 ### Phase 7: Running it for real
 
