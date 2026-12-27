@@ -1,11 +1,14 @@
+import QRCode from 'qrcode'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link } from 'react-router'
 import { api, useLive, type Arrival, type Board, type Department, type Ticket, type User } from './api.ts'
 
 const since = (iso: string, now: number) => Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000))
 
-export function Console({ user }: { user: User }) {
-  const id = Number(useParams().id)
+type Props = { user: User; id: number; focus?: number; embedded?: boolean }
+
+/** `focus` marks one ticket. `embedded` leaves out what the tour doesn't need. */
+export function Console({ user, id, focus, embedded }: Props) {
   const { data: board, setData, error, reload } = useLive<Board>(`/staff/queues/${id}`, [id])
   const [roomId, setRoomId] = useState<number | null>(() => Number(localStorage.getItem(`wayline.room.${id}`)) || null)
   const [problem, setProblem] = useState('')
@@ -13,6 +16,16 @@ export function Console({ user }: { user: User }) {
   const [sending, setSending] = useState<Ticket | null>(null)
   const [now, setNow] = useState(Date.now)
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(t) }, [])
+
+  // N, S and F press the main button, unless someone is typing or a dialog is open.
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector('dialog[open]') || (e.target as HTMLElement).closest('input, select, textarea')) return
+      document.querySelector<HTMLButtonElement>(`.sign-actions [data-key="${e.key.toLowerCase()}"]`)?.click()
+    }
+    window.addEventListener('keydown', press)
+    return () => window.removeEventListener('keydown', press)
+  }, [])
 
   if (!board) return <p>{error || 'Loading…'}</p>
   const room = board.counters.find((c) => c.id === roomId) ?? board.counters[0]
@@ -30,17 +43,17 @@ export function Console({ user }: { user: User }) {
   const act = (t: Ticket, action: string, body?: unknown) => run(`/staff/tickets/${t.id}/${action}`, body)
 
   return (
-    <div className="console" style={{ '--line': board.color } as React.CSSProperties}>
+    <div className={`console${embedded ? ' embedded' : ''}`} style={{ '--line': board.color } as React.CSSProperties}>
       <div className="title">
-        <div><h1>{board.name}</h1><p>{board.department}, {board.location.toLowerCase()}</p></div>
-        <Link to={`/queue/${id}/poster`} className="button">Check-in poster</Link>
+        <div>{embedded ? <h2>{board.name}</h2> : <h1>{board.name}</h1>}<p>{board.department}, {board.location.toLowerCase()}</p></div>
+        {!embedded && <Link to={`/queue/${id}/poster`} className="button">Check-in poster</Link>}
         <label className="inline">Queue is
           <select value={board.status} disabled={busy} onChange={(e) => run(`/staff/queues/${id}/status`, { status: e.target.value })}>
             <option value="open">Open</option><option value="paused">Paused</option><option value="closed">Closed to new patients</option>
           </select>
         </label>
       </div>
-      {board.arrival && <Presence arrival={board.arrival} busy={busy} onSet={(body) => run(`/staff/queues/${id}/arrival`, body)} />}
+      {board.arrival && !embedded && <Presence arrival={board.arrival} busy={busy} onSet={(body) => run(`/staff/queues/${id}/arrival`, body)} />}
       {(problem || error) && <p className="error" role="alert">{problem || error}</p>}
 
       <section className="sign" aria-live="polite">
@@ -53,7 +66,7 @@ export function Console({ user }: { user: User }) {
         </div>
         {current ? (
           <>
-            <div className="sign-token">{current.token}</div>
+            <div className="sign-token" key={current.id}>{current.token}</div>
             <div className="sign-person">
               <strong>{current.patientName}</strong>
               <span>{current.status === 'called' ? 'Called, on the way to you' : `With you for ${since(current.startedAt!, now)} min`}</span>
@@ -61,18 +74,18 @@ export function Console({ user }: { user: User }) {
             </div>
             <div className="sign-actions">
               {current.status === 'called' ? <>
-                <button className="go" disabled={busy} onClick={() => act(current, 'start')}>Start</button>
+                <button className="go" disabled={busy} data-key="s" onClick={() => act(current, 'start')}>Start<kbd>S</kbd></button>
                 <button disabled={busy} onClick={() => act(current, 'recall')}>Call again</button>
                 <button disabled={busy} onClick={() => act(current, 'skip')}>Skip for now</button>
                 <button disabled={busy} onClick={() => act(current, 'no-show')}>No-show</button>
-              </> : <button className="go" disabled={busy} onClick={() => setSending(current)}>Finish</button>}
+              </> : <button className="go" disabled={busy} data-key="f" onClick={() => setSending(current)}>Finish<kbd>F</kbd></button>}
             </div>
           </>
         ) : (
           <>
             <div className="sign-person"><strong>{ready ? `${ready} ready to be seen` : 'Nobody is ready yet'}</strong>
               <span>{ready ? 'Call the next patient when your room is free.' : 'Patients appear here once they check in.'}</span></div>
-            <div className="sign-actions"><button className="go" disabled={busy || !ready || !room} onClick={() => run(`/staff/queues/${id}/call-next`, { counterId: room.id })}>Call next patient</button></div>
+            <div className="sign-actions"><button className="go" disabled={busy || !ready || !room} data-key="n" onClick={() => run(`/staff/queues/${id}/call-next`, { counterId: room.id })}>Call next patient<kbd>N</kbd></button></div>
           </>
         )}
       </section>
@@ -83,7 +96,7 @@ export function Console({ user }: { user: User }) {
           {waiting.length === 0 && <p>The queue is empty.</p>}
           <ol className="line">
             {waiting.map((t) => (
-              <li key={t.id} className={t.checkedIn ? '' : 'away'}>
+              <li key={t.id} className={`${t.checkedIn ? '' : 'away'}${t.id === focus ? ' focus' : ''}`}>
                 <b>{t.token}</b>
                 <span>{t.patientName}{t.priority && <em>Priority: {t.priorityReason}</em>}</span>
                 <span className="muted">{t.checkedIn ? `${since(t.joinedAt, now)} min` : 'Not here yet'}</span>
@@ -102,7 +115,7 @@ export function Console({ user }: { user: User }) {
             </ol>
           </>}
         </section>
-        <aside>
+        {!embedded && <aside>
           {user.role !== 'staff' && <WalkIn queueId={id} onAdded={setData} />}
           <h2>Today</h2>
           <dl>
@@ -110,7 +123,7 @@ export function Console({ user }: { user: User }) {
             <div><dt>No-shows</dt><dd>{board.today.noShows}</dd></div>
             <div><dt>Average wait</dt><dd>{board.today.averageWait === null ? 'None yet' : `${board.today.averageWait} min`}</dd></div>
           </dl>
-        </aside>
+        </aside>}
       </div>
       {sending && <Finish ticket={sending} here={id} onClose={() => setSending(null)}
         onFinish={async (route) => { if (await act(sending, 'complete', { route })) setSending(null); else setSending(null) }} />}
@@ -135,14 +148,15 @@ function Presence({ arrival, busy, onSet }: { arrival: Arrival; busy: boolean; o
 }
 
 function WalkIn({ queueId, onAdded }: { queueId: number; onAdded: (b: Board) => void }) {
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const [message, setMessage] = useState<{ ok: boolean; text: string; link?: string; image?: string } | null>(null)
   const [priority, setPriority] = useState(false)
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
     try {
-      const { token, board } = await api<{ token: string; board: Board }>(`/staff/queues/${queueId}/walk-in`, Object.fromEntries(new FormData(form)))
-      setMessage({ ok: true, text: `Added. Their token is ${token}.` })
+      const { token, code, board } = await api<{ token: string; code: string; board: Board }>(`/staff/queues/${queueId}/walk-in`, Object.fromEntries(new FormData(form)))
+      const link = `${location.origin}/track/${code}`
+      setMessage({ ok: true, text: `Added. Their token is ${token}.`, link, image: await QRCode.toDataURL(link, { width: 320, margin: 1 }) })
       form.reset(); setPriority(false); onAdded(board)
     } catch (err) { setMessage({ ok: false, text: (err as Error).message }) }
   }
@@ -155,6 +169,7 @@ function WalkIn({ queueId, onAdded }: { queueId: number; onAdded: (b: Board) => 
       {priority && <label>Reason<input name="priorityReason" required placeholder="Emergency, elderly, disability" /></label>}
       <button className="primary">Add patient</button>
       {message && <p className={message.ok ? 'ok' : 'error'} role="status">{message.text}</p>}
+      {message?.link && <div className="follow"><img src={message.image} alt="QR code to follow this token" /><p>No app? They can scan this to follow their place on any phone. <a href={message.link} target="_blank">Open it here</a></p></div>}
     </form>
   )
 }

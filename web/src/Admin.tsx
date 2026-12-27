@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { api, useLive } from './api.ts'
+import { HospitalMap, MapKey } from './HospitalMap.tsx'
+import { Activity } from './Insights.tsx'
 
 type Overview = { queues: { id: number; name: string; department: string; color: string; status: string; waiting: number; served: number; noShows: number; averageWait: number | null }[] }
 type Dept = { id: number; name: string; location: string; color: string; selfJoin: boolean }
@@ -24,31 +27,45 @@ function describeHours(hours: Hours[]) {
   return [...groups].map(([time, days]) => `${days.length === 7 ? 'Every day' : days.join(', ')} ${time}`).join('; ')
 }
 
-export function Admin({ onChange }: { onChange: () => void }) {
+export function Overview() {
   const [ids, setIds] = useState<number[]>([])
-  const { data, error, reload } = useLive<Overview>('/admin/overview', ids)
-  const { data: setup, error: setupError, reload: reloadSetup } = useLive<Setup>('/admin/setup', [])
-  const [editing, setEditing] = useState<Editing | null>(null)
+  const { data, error } = useLive<Overview>('/admin/overview', ids)
   useEffect(() => { if (data) setIds(data.queues.map((q) => q.id)) }, [data])
-  if (!data || !setup) return <p>{error || setupError || 'Loading…'}</p>
+  if (!data) return <p>{error || 'Loading…'}</p>
+  const total = (key: 'waiting' | 'served' | 'noShows') => data.queues.reduce((n, q) => n + q[key], 0)
+  return (
+    <div className="admin">
+      <div className="title"><div><h1>Hospital overview</h1><p>{total('waiting')} waiting now, {total('served')} seen and {total('noShows')} no-shows today</p></div><MapKey /></div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <HospitalMap />
+      <div className="overview">
+        <section><h2>Queues today</h2><div className="scroll"><table>
+          <thead><tr><th>Queue</th><th>Status</th><th>Waiting</th><th>Seen</th><th>No-shows</th><th>Average wait</th></tr></thead>
+          <tbody>{data.queues.map((q) => (
+            <tr key={q.id} style={{ '--line': q.color } as React.CSSProperties}>
+              <th scope="row"><Link to={`/queue/${q.id}`}>{q.name}</Link><small>{q.department}</small></th>
+              <td>{q.status === 'open' ? 'Open' : q.status === 'paused' ? 'Paused' : 'Closed'}</td>
+              <td>{q.waiting}</td><td>{q.served}</td><td>{q.noShows}</td><td>{q.averageWait === null ? 'None yet' : `${q.averageWait} min`}</td>
+            </tr>
+          ))}</tbody>
+        </table></div></section>
+        <Activity ids={ids} />
+      </div>
+    </div>
+  )
+}
+
+export function Setup({ onChange }: { onChange: () => void }) {
+  const { data: setup, error, reload } = useLive<Setup>('/admin/setup', [])
+  const [editing, setEditing] = useState<Editing | null>(null)
+  if (!setup) return <p>{error || 'Loading…'}</p>
   const close = () => setEditing(null)
-  const saved = () => { close(); void reload(); void reloadSetup(); onChange() }
+  const saved = () => { close(); void reload(); onChange() }
   const queueName = (id: number) => setup.queues.find((q) => q.id === id)?.name
   return (
     <div className="admin">
-      <h1>Hospital overview</h1>
-      {(error || setupError) && <p className="error" role="alert">{error || setupError}</p>}
-      <div className="scroll"><table>
-        <thead><tr><th>Queue</th><th>Status</th><th>Waiting</th><th>Seen</th><th>No-shows</th><th>Average wait</th></tr></thead>
-        <tbody>{data.queues.map((q) => (
-          <tr key={q.id} style={{ '--line': q.color } as React.CSSProperties}>
-            <th scope="row">{q.name}<small>{q.department}</small></th>
-            <td>{q.status === 'open' ? 'Open' : q.status === 'paused' ? 'Paused' : 'Closed'}</td>
-            <td>{q.waiting}</td><td>{q.served}</td><td>{q.noShows}</td><td>{q.averageWait === null ? 'None yet' : `${q.averageWait} min`}</td>
-          </tr>
-        ))}</tbody>
-      </table></div>
-
+      <h1>Departments and staff</h1>
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="heading"><h2>Departments</h2><button onClick={() => setEditing({ kind: 'department' })}>Add department</button></div>
       <div className="scroll"><table>
         <thead><tr><th>Name</th><th>Location</th><th>Joining</th><th /></tr></thead>

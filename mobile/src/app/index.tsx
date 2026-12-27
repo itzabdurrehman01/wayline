@@ -2,6 +2,7 @@ import { router } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { Rate, ShareVisit } from '../components/AfterVisit'
 import { Journey } from '../components/Journey'
 import { Body, Bold, Button, C, ErrorText, F, Title } from '../components/ui'
 import { arrivalText, waitText, type Department, type Step } from '../lib/api'
@@ -27,6 +28,7 @@ export default function Home() {
           <View style={{ gap: 14 }}>
             <Title>{visit.active ? 'Your visit' : 'Today’s visit is finished'}</Title>
             <Journey visit={visit} />
+            {visit.active ? <ShareVisit visit={visit} /> : <Rate visit={visit} />}
           </View>
         )}
         {visit !== undefined && !visit?.active && <Join />}

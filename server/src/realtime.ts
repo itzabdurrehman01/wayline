@@ -24,6 +24,9 @@ export function startRealtime(server: HttpServer) {
   return io
 }
 
+/** Whether anyone has a page open. */
+export const watching = () => (io?.engine.clientsCount ?? 0) > 0
+
 /** Drops a user's live connections after a password change or removal. */
 export const disconnectUser = (userId: number) => { io?.in(`user:${userId}`).disconnectSockets(true) }
 
@@ -55,3 +58,14 @@ export async function broadcast({ queueIds }: Change) {
 
 // A slow phone network must not hold up the staff member's click.
 export const background = (work: Promise<unknown>) => { work.catch((err) => console.error('Background task failed:', err.message)) }
+
+/** Tells every screen about a change, and the patient if they're being called. */
+export async function announce(change: Change, action?: string) {
+  await broadcast(change)
+  if ((action === 'called' || action === 'recall') && change.ticketId) {
+    const { rows: [t] } = await pool.query(
+      `SELECT t.patient_id, q.prefix, t.number, c.name AS room FROM tickets t JOIN queues q ON q.id = t.queue_id
+       JOIN counters c ON c.id = t.counter_id WHERE t.id = $1`, [change.ticketId])
+    if (t?.patient_id) background(notify(t.patient_id, 'It’s your turn', `Token ${t.prefix}-${String(t.number).padStart(3, '0')}, please go to ${t.room}.`))
+  }
+}

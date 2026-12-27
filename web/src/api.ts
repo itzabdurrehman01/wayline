@@ -6,7 +6,7 @@ export type QueueRef = { id: number; name: string; prefix: string; departmentId:
 export type Ticket = {
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped'; counterId: number | null
   priority: boolean; priorityReason: string | null; checkedIn: boolean; joinedAt: string; startedAt: string | null
-  patientName: string; phone: string | null; route: number[]
+  patientName: string; phone: string | null; route: number[]; code: string
 }
 export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
 export type Board = {

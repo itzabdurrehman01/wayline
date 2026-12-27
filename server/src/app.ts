@@ -10,20 +10,11 @@ import { pool } from './db.ts'
 import { DEMO_ROLES, demoUser } from './demo.ts'
 import { HttpError } from './errors.ts'
 import * as queue from './queue.ts'
-import { background, broadcast, disconnectUser, notify } from './realtime.ts'
+import { readInsights, recentActivity } from './insights.ts'
+import { announce, background, broadcast, disconnectUser, notify } from './realtime.ts'
 import { resetPassword, sendResetCode } from './reset.ts'
 import { serveSites } from './static.ts'
 import { email, id, name, password, phone } from './validate.ts'
-
-async function announce(change: queue.Change, action?: string) {
-  await broadcast(change)
-  if ((action === 'called' || action === 'recall') && change.ticketId) {
-    const { rows: [t] } = await pool.query(
-      `SELECT t.patient_id, q.prefix, t.number, c.name AS room FROM tickets t JOIN queues q ON q.id = t.queue_id
-       JOIN counters c ON c.id = t.counter_id WHERE t.id = $1`, [change.ticketId])
-    if (t?.patient_id) background(notify(t.patient_id, 'It’s your turn', `Token ${t.prefix}-${String(t.number).padStart(3, '0')}, please go to ${t.room}.`))
-  }
-}
 
 // 15-minute limits per visitor.
 const limitBy = (limit: number, error: string, skipSuccessfulRequests = false) => rateLimit({
@@ -92,6 +83,14 @@ export function createApp(demo = config.demo) {
   app.get('/api/departments', async (_req, res) => { res.json(await queue.listDepartments()) })
   app.get('/api/display/:id', async (req, res) => { res.json(await queue.displayBoard(id.parse(req.params.id))) })
 
+  app.get('/api/map', async (_req, res) => { res.json(await queue.hospitalMap()) })
+  const code = z.string().regex(/^[0-9a-f]{32}$/, 'That link isn’t valid.')
+  app.get('/api/track/:code', async (req, res) => { res.json(await queue.trackVisit(code.parse(req.params.code))) })
+  app.post('/api/track/:code/feedback', async (req, res) => {
+    const { rating } = z.object({ rating: z.number().int().min(1).max(5) }).parse(req.body)
+    res.json(await queue.rateVisit(code.parse(req.params.code), rating))
+  })
+
   // ---- Patients ----
   const patient = requireRole('patient')
   app.get('/api/my/visit', patient, async (req, res) => { res.json(await queue.currentVisit(req.user.id)) })
@@ -148,7 +147,8 @@ export function createApp(demo = config.demo) {
     const change = await queue.addWalkIn(req.user, queueId, body)
     await announce(change)
     const board = await queue.queueBoard(queueId)
-    res.status(201).json({ token: board.tickets.find((t: { id: number }) => t.id === change.ticketId)?.token, board })
+    const ticket = board.tickets.find((t: { id: number }) => t.id === change.ticketId)
+    res.status(201).json({ token: ticket?.token, code: ticket?.code, board })
   })
   app.post('/api/staff/queues/:id/call-next', async (req, res) => {
     const { counterId } = z.object({ counterId: id }).parse(req.body)
@@ -206,6 +206,11 @@ export function createApp(demo = config.demo) {
        WHERE q.archived_at IS NULL GROUP BY q.id, d.id ORDER BY d.id, q.id`)
     res.json({ queues })
   })
+  app.get('/api/admin/insights', admin, async (req, res) => {
+    const days = z.coerce.number().refine((n) => [7, 30, 90].includes(n), 'Choose 7, 30 or 90 days.').parse(req.query.days ?? 30)
+    res.json(await readInsights(days))
+  })
+  app.get('/api/admin/activity', admin, async (_req, res) => { res.json(await recentActivity()) })
   app.get('/api/admin/setup', admin, async (_req, res) => { res.json(await setup.readSetup()) })
   app.post('/api/admin/departments', admin, async (req, res) => { res.status(201).json({ id: await setup.saveDepartment(null, setup.departmentBody.parse(req.body)) }) })
   app.put('/api/admin/departments/:id', admin, async (req, res) => { res.json({ id: await setup.saveDepartment(id.parse(req.params.id), setup.departmentBody.parse(req.body)) }) })

@@ -1,14 +1,22 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
-import { Admin } from './Admin.tsx'
-import { api, getToken, setToken, useOnline, type QueueRef, type User } from './api.ts'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from 'react-router'
+import { Overview, Setup } from './Admin.tsx'
+import { api, getToken, setToken, useLive, useOnline, type Department, type QueueRef, type User } from './api.ts'
 import { Console } from './Console.tsx'
 import { Display } from './Display.tsx'
+import { Insights } from './Insights.tsx'
+import { Landing } from './Landing.tsx'
 import { Poster } from './Poster.tsx'
+import { Tour } from './Tour.tsx'
+import { Track } from './Track.tsx'
+import { Brand, DEMO_ROLES, enterDemo, lineStyle, ThemeButton } from './ui.tsx'
 
 export function App() {
   return (
     <Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/tour" element={<Tour />} />
+      <Route path="/track/:code" element={<Track />} />
       <Route path="/display/:id" element={<Display />} />
       <Route path="*" element={<Staff />} />
     </Routes>
@@ -31,27 +39,20 @@ function Staff() {
   return <Shell user={user} onLogout={() => { setToken(null); setUser(null) }} />
 }
 
-const DEMO_ROLES = [['reception', 'Reception'], ['doctor', 'Doctor'], ['lab', 'Laboratory'], ['pharmacy', 'Pharmacy'], ['admin', 'Administrator']]
-
 function DemoRoles({ onLogin }: { onLogin: (u: User) => void }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function enter(role: string) {
     setBusy(true); setError('')
-    try {
-      const res = await api<{ token: string; user: User }>('/auth/demo', { role })
-      setToken(res.token)
-      onLogin(res.user)
-    } catch (e) { setError((e as Error).message); setBusy(false) }
+    try { onLogin(await enterDemo(role)) } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   return (
     <div className="demo">
-      <h1>Wayline</h1>
-      <p>A live queue for a whole hospital. This is a public demo: the people are invented, so please don’t enter real details.</p>
-      <a className="button primary" href="/app" target="_blank">Open the patient app</a>
-      <p>Join a queue there, then come back and call yourself in as staff:</p>
-      {DEMO_ROLES.map(([role, label]) => <button key={role} disabled={busy} onClick={() => enter(role)}>{label}</button>)}
+      <h1>Who are you today?</h1>
+      <p>This is a public demo with invented people, so there’s no password.</p>
+      {DEMO_ROLES.map((r) => <button key={r.role} disabled={busy} onClick={() => enter(r.role)}>{r.name}</button>)}
       {error && <p className="error" role="alert">{error}</p>}
+      <Link to="/">Back to the start</Link>
     </div>
   )
 }
@@ -114,32 +115,74 @@ function Login({ onLogin, initialError }: { onLogin: (u: User) => void; initialE
 }
 
 const PatientNotice = ({ onLeave }: { onLeave: () => void }) => (
-  <main className="center"><div><h1>This site is for staff</h1><p>Use the Wayline app on your phone to join a queue.</p><button onClick={onLeave}>Log out</button></div></main>
+  <main className="center"><div><h1>This part is for staff</h1><p>Use the patient app to join a queue.</p><a className="button primary" href="/app/">Open the patient app</a> <button onClick={onLeave}>Log out</button></div></main>
 )
+
+type Jump = { to: string; name: string; group: string }
+
+/** Ctrl+K: type part of a name to go straight there. */
+function QuickJump({ places, onClose }: { places: Jump[]; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const navigate = useNavigate()
+  const [text, setText] = useState('')
+  const [at, setAt] = useState(0)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  const found = places.filter((p) => `${p.name} ${p.group}`.toLowerCase().includes(text.trim().toLowerCase()))
+  const go = (p?: Jump) => { if (p) { dialog.current?.close(); navigate(p.to) } }
+  return (
+    <dialog ref={dialog} className="jump" onClose={onClose} aria-label="Go to">
+      <input autoFocus placeholder="Go to a queue or page" role="combobox" aria-expanded="true" aria-controls="places" aria-activedescendant={found[at] && `place-${at}`} value={text}
+        onChange={(e) => { setText(e.target.value); setAt(0) }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (found.length) setAt((n) => (n + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length) }
+          if (e.key === 'Enter') { e.preventDefault(); go(found[at]) }
+        }} />
+      <ul id="places" role="listbox">{found.map((p, i) => <li key={p.to} id={`place-${i}`} role="option" aria-selected={i === at} onClick={() => go(p)} onPointerMove={() => setAt(i)}><span>{p.name}</span><small>{p.group}</small></li>)}</ul>
+      {!found.length && <p>Nothing matches “{text}”.</p>}
+    </dialog>
+  )
+}
+
+function QueuePage({ user }: { user: User }) {
+  const id = Number(useParams().id)
+  return <Console key={id} user={user} id={id} />
+}
 
 function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [queues, setQueues] = useState<QueueRef[] | null>(null)
   const [error, setError] = useState('')
+  const [jumping, setJumping] = useState(false)
   const online = useOnline()
-  const { pathname } = useLocation()
+  const { data: live } = useLive<Department[]>('/departments', queues?.map((q) => q.id) ?? [])
   const load = () => api<QueueRef[]>('/staff/queues').then(setQueues).catch((e) => setError(e.message))
   useEffect(() => { void load() }, [])
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) setJumping(true) } }
+    window.addEventListener('keydown', press)
+    return () => window.removeEventListener('keydown', press)
+  }, [])
   if (!queues) return <p className="center">{error || 'Loading…'}</p>
   const departments = [...new Map(queues.map((q) => [q.departmentId, q])).values()]
   const home = user.role === 'admin' ? '/admin' : queues[0] ? `/queue/${queues[0].id}` : null
+  const waiting = (id: number) => live?.flatMap((d) => d.queues).find((q) => q.id === id)?.waiting
+  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/setup', 'Departments and staff']] : []
+  const places = [...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: q.department })),
+    ...queues.map((q) => ({ to: `/queue/${q.id}/poster`, name: `${q.name} poster`, group: 'Check-in posters' })), ...departments.map((d) => ({ to: `/display/${d.departmentId}`, name: `${d.department} screen`, group: 'Waiting-room screens' }))]
   return (
     <div className="shell">
       <header className="top">
-        <Link to="/" className="brand">Wayline</Link>
+        <Link to="/" aria-label="Wayline home"><Brand /></Link>
+        <button className="search" onClick={() => setJumping(true)}>Go to…<kbd>Ctrl K</kbd></button>
         <span className="who">{user.name}</span>
+        <ThemeButton />
         <button onClick={onLogout}>Log out</button>
       </header>
       <nav aria-label="Queues">
-        {user.role === 'admin' && <NavLink to="/admin">Hospital overview</NavLink>}
+        {pages.length > 0 && <section style={lineStyle('var(--ink)')}><h2>Administration</h2>{pages.map(([to, name]) => <NavLink key={to} to={to} end>{name}</NavLink>)}</section>}
         {departments.map((d) => (
-          <section key={d.departmentId} style={{ '--line': d.color } as React.CSSProperties}>
+          <section key={d.departmentId} style={lineStyle(d.color)}>
             <h2>{d.department}</h2>
-            {queues.filter((q) => q.departmentId === d.departmentId).map((q) => <NavLink key={q.id} to={`/queue/${q.id}`}>{q.name}</NavLink>)}
+            {queues.filter((q) => q.departmentId === d.departmentId).map((q) => <NavLink key={q.id} to={`/queue/${q.id}`}>{q.name}{!!waiting(q.id) && <span className="count" aria-label={`${waiting(q.id)} waiting`}>{waiting(q.id)}</span>}</NavLink>)}
             <a href={`/display/${d.departmentId}`} target="_blank" className="quiet">Waiting-room screen</a>
           </section>
         ))}
@@ -147,12 +190,17 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
       <main>
         {!online && <p className="offline" role="alert">Connection lost. This page may be out of date until it reconnects.</p>}
         <Routes>
-          <Route path="/queue/:id" element={<Console key={pathname} user={user} />} />
+          <Route path="/queue/:id" element={<QueuePage user={user} />} />
           <Route path="/queue/:id/poster" element={<Poster />} />
-          {user.role === 'admin' && <Route path="/admin" element={<Admin onChange={load} />} />}
+          {user.role === 'admin' && <>
+            <Route path="/admin" element={<Overview />} />
+            <Route path="/admin/insights" element={<Insights />} />
+            <Route path="/admin/setup" element={<Setup onChange={load} />} />
+          </>}
           <Route path="*" element={home ? <Navigate to={home} replace /> : <p>No queues are assigned to you yet. Ask an administrator to add you to one.</p>} />
         </Routes>
       </main>
+      {jumping && <QuickJump places={places} onClose={() => setJumping(false)} />}
     </div>
   )
 }

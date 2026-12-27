@@ -17,7 +17,7 @@ export type Step = Stop & {
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped' | 'done' | 'no_show' | 'cancelled'
   checkedIn: boolean; queueStatus: string; room: string | null; ahead: number | null; wait: Wait | null
 }
-export type Visit = { id: number; steps: Step[]; active: Step | null; planned: Stop[] }
+export type Visit = { id: number; code: string; rating: number | null; steps: Step[]; active: Step | null; planned: Stop[] }
 export type Department = {
   id: number; name: string; location: string; color: string; selfJoin: boolean
   queues: { id: number; name: string; detail: string; status: string; full: boolean; waiting: number; wait: Wait; hours: 'open' | 'off' | 'finished'; arrival: Arrival | null }[]

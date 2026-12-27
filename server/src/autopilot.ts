@@ -1,0 +1,75 @@
+// Demo only. Plays the staff of every queue except the visitor's doctor, so the
+// hospital is alive on arrival and a referred guest really is called by the lab.
+// It works only while someone has the site open, and leaves a queue alone for
+// three minutes after a visitor touches it.
+import type { User } from './auth.ts'
+import { pool } from './db.ts'
+import { SAMPLE_NAMES } from './demo.ts'
+import { HttpError } from './errors.ts'
+import { act, addWalkIn, callNext } from './queue.ts'
+import { announce, watching } from './realtime.ts'
+
+const PLAYED = ['B', 'C', 'L', 'P']
+const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)]
+
+export async function autopilotUser(): Promise<User> {
+  // Not active, so nobody can ever log in as it.
+  await pool.query(
+    `INSERT INTO users (name, email, password_hash, role, active) VALUES ('Autopilot', 'autopilot@demo.invalid', 'none', 'staff', false) ON CONFLICT (email) DO NOTHING`)
+  const { rows: [user] } = await pool.query(`SELECT id, name, email, phone, role FROM users WHERE email = 'autopilot@demo.invalid'`)
+  return user
+}
+
+/** One round: at most two moves, so visitors can follow what happens. */
+export async function step(actor: User) {
+  const { rows: rooms } = await pool.query(
+    `SELECT q.id AS "queueId", q.prefix, c.id AS "roomId", t.id AS "ticketId", t.status,
+            extract(epoch FROM now() - coalesce(t.started_at, t.called_at))::int AS seconds,
+            (SELECT count(*)::int FROM tickets w WHERE w.queue_id = q.id AND w.day = current_date AND w.status = 'waiting' AND w.checked_in_at IS NOT NULL) AS waiting
+     FROM queues q JOIN counters c ON c.queue_id = q.id AND c.archived_at IS NULL
+     LEFT JOIN tickets t ON t.counter_id = c.id AND t.day = current_date AND t.status IN ('called', 'serving')
+     WHERE q.prefix = ANY($1) AND q.archived_at IS NULL AND q.status = 'open'
+       AND NOT EXISTS (SELECT 1 FROM audit_log a JOIN users u ON u.id = a.actor_id WHERE a.queue_id = q.id AND a.at > now() - interval '3 minutes'
+                       AND a.actor_id <> $2 AND u.role <> 'patient' AND a.action NOT IN ('referred', 'walk_in'))`, [PLAYED, actor.id])
+  const queueId = (prefix: string) => rooms.find((r) => r.prefix === prefix)?.queueId as number | undefined
+  const moves: (() => Promise<void>)[] = []
+  for (const r of rooms) {
+    if (r.status === 'called' && r.seconds > 5) moves.push(async () => announce(await act(actor, r.ticketId, 'start')))
+    else if (r.status === 'serving' && r.seconds > (r.prefix < 'D' ? 22 : 14) + (r.ticketId % 9)) moves.push(async () => {
+      const lab = queueId('L'), pharmacy = queueId('P')
+      const route = r.prefix >= 'D' ? undefined : pick([[lab, pharmacy], [lab, pharmacy], [pharmacy], [lab]]).filter((id) => id !== undefined)
+      await announce(await act(actor, r.ticketId, 'complete', route))
+    })
+    else if (!r.status && r.waiting) moves.push(async () => announce(await callNext(actor, r.queueId, r.roomId), 'called'))
+  }
+  for (const prefix of ['B', 'C']) {
+    const queue = rooms.find((r) => r.prefix === prefix)
+    if (queue && queue.waiting < 5 && Math.random() < (queue.waiting < 2 ? 0.9 : 0.25)) moves.push(async () => announce(await addWalkIn(actor, queue.queueId, { name: pick(SAMPLE_NAMES) })))
+  }
+  // The visitor's own doctor always has a few people waiting.
+  const { rows: [mine] } = await pool.query(
+    `SELECT q.id FROM queues q WHERE q.prefix = 'A' AND q.archived_at IS NULL AND q.status = 'open'
+     AND (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'waiting') < 3`)
+  if (mine) moves.push(async () => announce(await addWalkIn(actor, mine.id, { name: pick(SAMPLE_NAMES) })))
+  // Guests who joined, never checked in and closed the page shouldn't hold a place all day.
+  const { rows: gone } = await pool.query(
+    `SELECT t.id FROM tickets t JOIN users u ON u.id = t.patient_id WHERE t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NULL
+     AND t.joined_at < now() - interval '15 minutes' AND u.email LIKE '%@demo.invalid' LIMIT 2`)
+  for (const t of gone) moves.push(async () => announce(await act(actor, t.id, 'leave')))
+  for (const move of moves.sort(() => Math.random() - 0.5).slice(0, 2)) {
+    // A visitor may get there first, or the queue may be full. Try again next round.
+    await move().catch((e) => { if (!(e instanceof HttpError) && e.code !== '23505') throw e })
+  }
+}
+
+export async function startAutopilot() {
+  const actor = await autopilotUser()
+  // Doctors here see a day's patients in minutes, so the usual limits would close them.
+  await pool.query(`UPDATE queues SET daily_limit = 990 WHERE archived_at IS NULL`)
+  let busy = false
+  return setInterval(async () => {
+    if (busy || !watching()) return
+    busy = true
+    try { await step(actor) } catch (e) { console.error('Autopilot:', (e as Error).message) } finally { busy = false }
+  }, 3000)
+}

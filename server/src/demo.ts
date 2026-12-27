@@ -7,7 +7,10 @@ import { HttpError } from './errors.ts'
 import { addWalkIn } from './queue.ts'
 
 export const DEMO_ROLES = ['patient', 'reception', 'doctor', 'lab', 'pharmacy', 'admin'] as const
-const SAMPLE_NAMES = ['Tomas Berg', 'Ines Costa', 'Hugo Lind', 'Mara Quist', 'Noel Abara', 'Yuki Sato']
+export const SAMPLE_NAMES = [
+  'Tomas Berg', 'Ines Costa', 'Hugo Lind', 'Mara Quist', 'Noel Abara', 'Yuki Sato', 'Priya Nair', 'Bilal Aziz',
+  'Clara Voss', 'Idris Kone', 'Lucia Prieto', 'Owen Hart', 'Zara Iqbal', 'Mateo Silva', 'Anya Petrov', 'Hana Kim',
+]
 
 async function staffUser(role: string): Promise<{ user: User; version: number }> {
   const { rows: [row] } = await pool.query(
@@ -27,11 +30,12 @@ export async function demoUser(role: (typeof DEMO_ROLES)[number]): Promise<{ use
   return { user, version: 0 }
 }
 
-/** Reopens queues an earlier visitor left closed, and makes sure someone is waiting. */
+/** Reopens queues an earlier visitor left closed, and makes sure the doctor is in and someone is waiting. */
 async function tidy(actor: User) {
   await pool.query(
     `UPDATE queues q SET status = 'open' WHERE status <> 'open'
      AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.queue_id = q.id AND a.action = 'status' AND a.at > now() - interval '30 minutes')`)
+  await pool.query(`UPDATE queues SET arrived_on = current_date, late_on = NULL, late_minutes = 0 WHERE prefix = 'A' AND archived_at IS NULL AND arrived_on IS DISTINCT FROM current_date`)
   const { rows: [q] } = await pool.query(
     `SELECT q.id, (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NOT NULL) AS waiting
      FROM queues q WHERE q.prefix = 'A' AND q.archived_at IS NULL AND q.status = 'open'`)

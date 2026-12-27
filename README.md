@@ -2,7 +2,25 @@
 
 Patients join a doctor's queue from their phone, see their place change live, and are told when to go in. When the doctor sends them on for tests or medicine, the same visit moves to the next department's queue by itself.
 
-**[Try the live demo](https://wayline-production-562670aa.up.railway.app)** (no password needed). Open the [patient app](https://wayline-production-562670aa.up.railway.app/app) on your phone and join a queue, then enter as Reception on a computer and call yourself in.
+**[Try the live demo](https://wayline-production-562670aa.up.railway.app)** (no password needed). The [tour](https://wayline-production-562670aa.up.railway.app/tour) shows the patient's phone and the staff desk side by side, and walks you through one visit.
+
+![The home page, with a live map of the hospital](docs/home.jpg)
+
+| Tour: phone and desk together | Insights for administrators | Waiting-room screen |
+|---|---|---|
+| ![Tour](docs/tour.jpg) | ![Insights](docs/insights.jpg) | ![Waiting-room screen](docs/waiting-room.jpg) |
+
+## What it does
+
+- **Patients** join from anywhere, see their place and expected wait, check in by QR code, are told when to go in, follow each next stop, share their progress with family, and rate the visit.
+- **People without the app** get a QR code at reception that opens a private tracking page.
+- **Staff** call, recall, skip, finish and refer patients, with keyboard shortcuts and quick jump (Ctrl+K).
+- **Waiting rooms** get a full-screen board with a chime and spoken announcements.
+- **Administrators** watch a live map of the hospital, study waits, busy hours, no-shows and ratings over 7, 30 or 90 days, download them as CSV, see an activity log, and manage departments, rooms, hours and staff.
+- Light and dark colours, keyboard and screen-reader support, and layouts from phone to TV.
+
+## The parts
+
 
 | Part | Who uses it | Built with |
 |---|---|---|
@@ -34,11 +52,13 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **Live, but private.** Sockets only announce "queue 3 changed". Each screen then fetches what its user may see, which also makes reconnecting simple. Waiting-room screens never receive names.
 - **Fair order.** Priority patients come first, with a recorded reason, then token order. People who haven't arrived keep their place but aren't called.
 - **Wait estimates.** People ahead × the average of the last 20 consultations ÷ rooms, shown as a range.
+- **Tracking links** hold a random code, show tokens but no name, and stop at midnight.
+- **Living demo.** With `DEMO_MODE=true`, an autopilot plays the staff of every queue except one, only while someone is watching, and steps aside where a visitor is working. Past visits are simulated queue by queue and are invented.
 - **Audit log.** Every queue change is stored with who made it and when.
 
 ## Tests
 
-With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks.
+With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks. Others check that names never reach public pages.
 
 ## Managing the hospital
 
@@ -66,6 +86,6 @@ The whole system builds into one container with a password-free public demo. [DE
 
 ## Hospital roadmap
 
-**Next:** appointments in the same queue as walk-ins, "I'm running late", family members on one account, analytics (busy hours, no-shows, time per department), SMS for people without the app, more languages, several branches.
+**Next:** appointments in the same queue as walk-ins, "I'm running late", family members on one account, SMS for people without the app, more languages, several branches.
 
 **Later:** radiology and billing, emergency triage levels, bed and ward status, lab-result alerts, digital prescriptions, online payment. These hold medical or payment data, so they need stronger privacy controls first.

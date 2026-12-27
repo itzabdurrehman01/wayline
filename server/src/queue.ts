@@ -256,7 +256,7 @@ export async function queueBoard(queueId: number) {
   const { rows: tickets } = await pool.query(
     `SELECT t.id, t.number, t.status, t.counter_id AS "counterId", t.priority, t.priority_reason AS "priorityReason",
             t.checked_in_at IS NOT NULL AS "checkedIn", t.joined_at AS "joinedAt", t.started_at AS "startedAt",
-            v.patient_name AS "patientName", v.phone, v.route
+            v.patient_name AS "patientName", v.phone, v.route, v.code
      FROM tickets t JOIN visits v ON v.id = t.visit_id
      WHERE t.queue_id = $1 AND t.day = current_date AND t.status IN ('waiting', 'called', 'serving', 'skipped')
      ORDER BY t.priority DESC, t.number`, [queueId])
@@ -299,11 +299,11 @@ const toStep = ({ visit_id, prefix, minutes, counters, busy, number, ahead, self
   ...t, arrival: toArrival({ self_join, arrived, late, opens, closes }), token: label(prefix, number), ahead, wait: ahead === null ? null : estimateWait(ahead, { minutes, counters, busy, starts_in }),
 })
 
-// Today's latest visit: departments finished, the current one, and those to come.
-export async function currentVisit(patientId: number) {
-  const { rows: [visit] } = await pool.query(
-    'SELECT id, route FROM visits WHERE patient_id = $1 AND day = current_date ORDER BY id DESC LIMIT 1', [patientId])
-  if (!visit) return null
+type VisitRow = { id: number; route: number[]; code: string; rating: number | null }
+const VISIT = 'SELECT v.id, v.route, v.code, f.rating FROM visits v LEFT JOIN feedback f ON f.visit_id = v.id WHERE v.day = current_date AND'
+
+// Departments finished, the current one, and those to come.
+async function visitView(visit: VisitRow) {
   const { rows } = await pool.query(`${TICKET_VIEW} WHERE t.visit_id = $1 ORDER BY t.id`, [visit.id])
   const { rows: planned } = await pool.query(
     `SELECT q.id AS "queueId", q.name AS queue, d.name AS department, d.location, d.color
@@ -311,7 +311,47 @@ export async function currentVisit(patientId: number) {
      WHERE q.archived_at IS NULL ORDER BY r.n`, [visit.route])
   const steps = rows.map(toStep)
   const active = steps.find((s) => ['waiting', 'called', 'serving', 'skipped'].includes(s.status)) ?? null
-  return { id: visit.id, steps, active, planned: active ? planned : [] }
+  return { id: visit.id, code: visit.code, rating: visit.rating, steps, active, planned: active ? planned : [] }
+}
+
+/** The patient's latest visit today. */
+export async function currentVisit(patientId: number) {
+  const { rows: [visit] } = await pool.query(`${VISIT} v.patient_id = $1 ORDER BY v.id DESC LIMIT 1`, [patientId])
+  return visit ? visitView(visit) : null
+}
+
+/** For anyone holding the visit's private link. Never includes a name, and stops at midnight. */
+export async function trackVisit(code: string) {
+  const { rows: [visit] } = await pool.query(`${VISIT} v.code = $1`, [code])
+  if (!visit) throw new HttpError(404, 'This link has ended. Links work only on the day of the visit.')
+  return visitView(visit)
+}
+
+export async function rateVisit(code: string, rating: number) {
+  const visit = await trackVisit(code)
+  if (visit.active || !visit.steps.some((s) => s.status === 'done')) throw new HttpError(409, 'You can rate the visit once it’s finished.')
+  await pool.query('INSERT INTO feedback (visit_id, rating) VALUES ($1, $2) ON CONFLICT (visit_id) DO UPDATE SET rating = $2', [visit.id, rating])
+  return { ...visit, rating }
+}
+
+/** Public, for the live map: every queue as a line, with tokens but no names. */
+export async function hospitalMap() {
+  const { rows: queues } = await pool.query(
+    `SELECT q.id, q.name, q.detail, q.status, d.name AS department, d.id AS "departmentId", d.location, d.color, p.minutes, p.counters, p.busy,
+            (SELECT count(*)::int FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'done') AS served,
+            (SELECT coalesce(json_agg(json_build_object('id', c.id, 'name', c.name) ORDER BY c.id), '[]') FROM counters c WHERE c.queue_id = q.id AND c.archived_at IS NULL) AS rooms
+     FROM queues q JOIN departments d ON d.id = q.department_id JOIN (${PACE}) p ON p.queue_id = q.id WHERE q.archived_at IS NULL ORDER BY d.id, q.id`)
+  const { rows: people } = await pool.query(
+    `SELECT t.visit_id AS visit, t.queue_id AS "queueId", q.prefix, t.number, t.status, t.counter_id AS "roomId", t.checked_in_at IS NOT NULL AS "checkedIn"
+     FROM tickets t JOIN queues q ON q.id = t.queue_id
+     WHERE t.day = current_date AND q.archived_at IS NULL AND t.status IN ('waiting', 'called', 'serving') ORDER BY t.priority DESC, t.number`)
+  return {
+    lines: queues.map(({ minutes, counters, busy, ...q }) => {
+      const waiting = people.filter((p) => p.queueId === q.id && p.status === 'waiting').length
+      return { ...q, waiting, wait: estimateWait(waiting, { minutes, counters, busy }) }
+    }),
+    people: people.map(({ prefix, number, ...p }) => ({ ...p, token: label(prefix, number) })),
+  }
 }
 
 export async function visitHistory(patientId: number) {

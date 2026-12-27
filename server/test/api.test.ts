@@ -15,6 +15,8 @@ const { estimateWait } = await import('../src/queue.ts')
 const { config } = await import('../src/config.ts')
 const { mailer } = await import('../src/mail.ts')
 const { signToken } = await import('../src/auth.ts')
+const { seedHistory } = await import('../src/history.ts')
+const { autopilotUser, step } = await import('../src/autopilot.ts')
 
 const server = createServer(createApp())
 const io = startRealtime(server)
@@ -54,7 +56,7 @@ before(async () => {
   }
 })
 beforeEach(async () => {
-  await pool.query('TRUNCATE visits, tickets, queue_days, audit_log RESTART IDENTITY')
+  await pool.query('TRUNCATE visits, tickets, queue_days, audit_log, feedback RESTART IDENTITY')
   await pool.query(`UPDATE queues SET status = 'open', daily_limit = 40, arrived_on = NULL, late_on = NULL, late_minutes = 0`)
   await pool.query('DELETE FROM queue_hours')
 })
@@ -421,4 +423,82 @@ test('login limits count each visitor separately when the host names them in a h
     config.clientIpHeader = 'x-real-ip'
     assert.deepEqual([await left('203.0.113.1'), await left('203.0.113.1'), await left('203.0.113.2')], [19, 18, 19])
   } finally { config.clientIpHeader = ''; web.close() }
+})
+
+test('a tracking link shows one visit without the name, and takes a rating only when it is over', async () => {
+  const added = (await call('reception', 'POST', `/api/staff/queues/${queues.A}/walk-in`, { name: 'Secret Person' })).body
+  const link = `/api/track/${added.code}`
+  const seen = await call(null, 'GET', link)
+  assert.equal(seen.body.active.token, 'A-001')
+  assert.doesNotMatch(JSON.stringify(seen.body), /Secret/)
+  assert.equal((await call(null, 'POST', `${link}/feedback`, { rating: 5 })).status, 409)
+
+  await callNext('doctor', 'A')
+  const id = seen.body.active.id
+  await call('doctor', 'POST', `/api/staff/tickets/${id}/start`)
+  await call('doctor', 'POST', `/api/staff/tickets/${id}/complete`, { route: [] })
+  assert.equal((await call(null, 'POST', `${link}/feedback`, { rating: 6 })).status, 400)
+  assert.equal((await call(null, 'POST', `${link}/feedback`, { rating: 4 })).body.rating, 4)
+  assert.equal((await call(null, 'POST', `${link}/feedback`, { rating: 5 })).body.rating, 5) // changed their mind
+
+  assert.equal((await call(null, 'GET', `/api/track/${'0'.repeat(32)}`)).status, 404)
+  await pool.query('UPDATE visits SET day = day - 1')
+  assert.equal((await call(null, 'GET', link)).status, 404)
+})
+
+test('the live map shows tokens and rooms but never names', async () => {
+  await walkIn('A', 'Secret Person'); await walkIn('A', 'Other Person')
+  await callNext('doctor', 'A')
+  const { body } = await call(null, 'GET', '/api/map')
+  assert.doesNotMatch(JSON.stringify(body), /Person/)
+  assert.deepEqual(body.people.map((p: any) => [p.token, p.status, p.roomId]), [['A-001', 'called', rooms.A], ['A-002', 'waiting', null]])
+  assert.equal(body.lines.find((l: any) => l.id === queues.A).waiting, 1)
+})
+
+test('insights cover past days, compare with the period before, and are for administrators', async () => {
+  assert.equal((await call('reception', 'GET', '/api/admin/insights')).status, 403)
+  assert.equal((await call('admin', 'GET', '/api/admin/insights?days=8')).status, 400)
+  const empty = (await call('admin', 'GET', '/api/admin/insights?days=7')).body
+  assert.deepEqual([empty.current.seen, empty.current.wait, empty.daily.length], [0, null, 7])
+
+  await walkIn('A', 'Yesterday')
+  await pool.query('UPDATE tickets SET day = day - 1')
+  assert.equal(await seedHistory(40), true, 'works around real tickets from past days')
+  assert.equal(await seedHistory(40), false)
+  const { body } = await call('admin', 'GET', '/api/admin/insights?days=7')
+  const sum = (rows: any[]) => rows.reduce((n, r) => n + r.seen, 0)
+  assert.ok(body.current.seen > 100 && body.previous.seen > 100)
+  assert.equal(sum(body.daily), body.current.seen)
+  assert.ok(sum(body.queues) > body.current.seen, 'someone seen in three departments is one patient')
+  assert.ok(body.current.wait > 0)
+  assert.ok(body.busy.every((b: any) => b.hour >= 7 && b.hour <= 17), 'hours use the hospital’s time zone')
+  assert.equal(body.ratings.reduce((n: number, r: any) => n + r.count, 0), body.current.ratings)
+  assert.equal((await call('admin', 'GET', `/api/staff/queues/${queues.A}`)).body.today.served, 0)
+})
+
+test('activity lists what staff did, newest first', async () => {
+  await walkIn('A', 'One'); await callNext('doctor', 'A')
+  const { body } = await call('admin', 'GET', '/api/admin/activity')
+  assert.deepEqual(body.map((a: any) => [a.action, a.token, a.actor]), [['called', 'A-001', 'Dr. Sana Malik'], ['walk_in', 'A-001', 'Remy Desk']])
+  assert.equal((await call('doctor', 'GET', '/api/admin/activity')).status, 403)
+})
+
+test('the demo autopilot moves patients along, but not where a visitor is working', async () => {
+  const pilot = await autopilotUser()
+  for (const p of ['A', 'B', 'L']) await walkIn(p, 'Someone')
+  await callNext('lab', 'L') // a visitor is running the lab
+  const { rows: [guest] } = await pool.query(`INSERT INTO users (name, email, password_hash, role) VALUES ('Guest', 'guest-x@demo.invalid', 'x', 'patient') RETURNING *`)
+  await fetch(`${base}/api/my/join`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${signToken(guest, 0)}` }, body: JSON.stringify({ queueId: queues.A }) })
+  await pool.query(`UPDATE tickets SET joined_at = joined_at - interval '20 minutes' WHERE patient_id = $1`, [guest.id])
+  const abandoned = async () => (await pool.query('SELECT status FROM tickets WHERE patient_id = $1', [guest.id])).rows[0].status
+  for (let i = 0; i < 12; i++) {
+    await step(pilot)
+    await pool.query(`UPDATE tickets SET called_at = called_at - interval '1 minute', started_at = started_at - interval '1 minute'`)
+  }
+  const state = async (prefix: string) => (await pool.query('SELECT status FROM tickets WHERE queue_id = $1 AND number = 1', [queues[prefix]])).rows[0]?.status
+  assert.equal(await state('A'), 'waiting')
+  assert.equal(await abandoned(), 'cancelled')
+  assert.equal(await state('B'), 'done')
+  assert.equal(await state('L'), 'called')
+  assert.equal((await call(null, 'POST', '/api/auth/login', { email: pilot.email, password: 'none' })).status, 401)
 })

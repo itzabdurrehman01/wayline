@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { hashPassword } from './auth.ts'
 import { migrate, pool, tx } from './db.ts'
+import { seedHistory } from './history.ts'
 
 export const DEMO_PASSWORD = 'demo-pass-123'
 
@@ -56,5 +57,6 @@ export async function seed() {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(await seed() ? 'Demo hospital added.' : 'The database already has data, so nothing was changed.')
+  if (await seedHistory()) console.log('Invented past visits added for insights.')
   await pool.end()
 }
