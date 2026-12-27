@@ -11,7 +11,7 @@ type Hours = { weekday: number; opens: string; closes: string }
 type Booking = { from: string; to: string; minutes: number }
 type Day = { queueId: number; day: string; opens: string | null; closes: string | null; note: string }
 type Room = { id?: number; name: string }
-type Queue = { id: number; departmentId: number; name: string; detail: string; prefix: string; dailyLimit: number; minutes: number; rooms: Room[]; hours: Hours[]; booking: Booking | null; rota: boolean }
+type Queue = { id: number; departmentId: number; name: string; detail: string; prefix: string; dailyLimit: number; minutes: number; rooms: Room[]; hours: Hours[]; booking: Booking | null; rota: boolean; video: boolean }
 type Person = { id: number; name: string; email: string; role: 'admin' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support'; queueIds: number[]; can: Permission[]; twoStep: boolean }
 type Setup = { departments: Dept[]; queues: Queue[]; people: Person[]; days: Day[]; hospital: Details; branches: Branch[]; permissions: PermissionInfo[] }
 type Details = { name: string; address: string; phone: string; emergency: string; notice: string; noticeUntil: string | null; twoStep: boolean }
@@ -117,7 +117,7 @@ export function Setup({ onChange }: { onChange: () => void }) {
         <tbody>{setup.queues.map((q) => (
           <tr key={q.id} style={{ '--line': setup.departments.find((d) => d.id === q.departmentId)?.color } as React.CSSProperties}>
             <th scope="row">{queueName(q.id)}<small>Tokens {q.prefix}, up to {q.dailyLimit} a day</small></th>
-            <td className="wrap">{describeHours(q.hours)}</td><td className="wrap">{q.booking ? `${q.booking.from} to ${q.booking.to}, every ${q.booking.minutes} min` : 'Walk-in only'}</td><td className="wrap">{q.rooms.map((r) => r.name).join(', ')}</td>
+            <td className="wrap">{describeHours(q.hours)}</td><td className="wrap">{q.booking ? `${q.booking.from} to ${q.booking.to}, every ${q.booking.minutes} min${q.video ? ', also by video' : ''}` : 'Walk-in only'}</td><td className="wrap">{q.rooms.map((r) => r.name).join(', ')}</td>
             <td><button aria-label={`Edit ${q.name}`} onClick={() => setEditing({ kind: 'queue', item: q })}>Edit</button></td>
           </tr>
         ))}</tbody>
@@ -212,7 +212,7 @@ function QueueForm({ item, departments, ...p }: FormProps & { item?: Queue; depa
   const [rooms, setRooms] = useState<Room[]>(item?.rooms ?? [{ name: '' }])
   const [hours, setHours] = useState<Hours[]>(item?.hours ?? [])
   const [booking, setBooking] = useState<Booking | null>(item?.booking ?? null)
-  const [rota, setRota] = useState(item?.rota ?? false)
+  const [rota, setRota] = useState(item?.rota ?? false), [video, setVideo] = useState(item?.video ?? false)
   const setRoom = (i: number, name: string) => setRooms((all) => all.map((r, j) => j === i ? { ...r, name } : r))
   const setDay = (day: number, change: Partial<Hours>) => setHours((all) => all.map((h) => h.weekday === day ? { ...h, ...change } : h))
   const toggle = (day: number, on: boolean) => setHours((all) => on
@@ -222,7 +222,7 @@ function QueueForm({ item, departments, ...p }: FormProps & { item?: Queue; depa
     <Editor {...p} noun="queue" name={item?.name} path="queues" id={item?.id} warning="Past visits keep its name. Its check-in poster stops working."
       read={(f) => ({
         departmentId: Number(f.get('departmentId')), name: f.get('name'), detail: f.get('detail'), prefix: f.get('prefix'),
-        dailyLimit: Number(f.get('dailyLimit')), minutes: Number(f.get('minutes')), rooms, hours, booking, rota,
+        dailyLimit: Number(f.get('dailyLimit')), minutes: Number(f.get('minutes')), rooms, hours, booking, rota, video: !!booking && video,
       })}>
       <label>Department<select name="departmentId" defaultValue={item?.departmentId}>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
       <label>Doctor or service<input name="name" required minLength={2} defaultValue={item?.name} /></label>
@@ -256,6 +256,7 @@ function QueueForm({ item, departments, ...p }: FormProps & { item?: Queue; depa
       <fieldset><legend>Appointments</legend>
         <label className="check"><input type="checkbox" checked={!!booking} onChange={(e) => setBooking(e.target.checked ? { from: '09:00', to: '17:00', minutes: 30 } : null)} />Patients can book a time</label>
         {booking && <>
+          <label className="check"><input type="checkbox" checked={video} onChange={(e) => setVideo(e.target.checked)} /><span>Also by video<small>Patients choose when they book. Follow-ups suit it best.</small></span></label>
           <small>One booking for each slot. Make slots longer than a usual visit, so walk-ins are seen in between.</small>
           <div className="row wrap-row"><input type="time" required aria-label="First appointment" value={booking.from} onChange={(e) => setBooking({ ...booking, from: e.target.value })} />to
             <input type="time" required aria-label="Appointments end" value={booking.to} onChange={(e) => setBooking({ ...booking, to: e.target.value })} />every

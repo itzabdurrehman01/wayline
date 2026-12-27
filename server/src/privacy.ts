@@ -102,7 +102,7 @@ export async function closeAccount(user: User, typed: string | null): Promise<{ 
     await db.query('UPDATE patient_files SET owner_id = NULL, member_id = NULL, sharing = false WHERE owner_id = $1', [user.id])
     await db.query(`UPDATE members SET name = 'Removed', archived_at = coalesce(archived_at, now()) WHERE owner_id = $1`, [user.id])
     await db.query(`UPDATE repeat_requests SET status = 'cancelled' WHERE user_id = $1 AND status IN ('asked', 'approved')`, [user.id])
-    for (const table of ['questions', 'push_tokens', 'password_resets', 'phone_checks', 'consents', 'recovery_codes', 'code_tries']) await db.query(`DELETE FROM ${table} WHERE user_id = $1`, [user.id])
+    for (const table of ['questions', 'push_tokens', 'browser_alerts', 'password_resets', 'phone_checks', 'consents', 'recovery_codes', 'code_tries']) await db.query(`DELETE FROM ${table} WHERE user_id = $1`, [user.id])
     await db.query(
       `UPDATE users SET name = 'Closed account', email = 'closed-' || id || '@closed.invalid', phone = NULL, password_hash = $2, active = false, closed_at = now(), token_version = token_version + 1 WHERE id = $1`,
       [user.id, `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`]) // no password matches

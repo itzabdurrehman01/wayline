@@ -8,6 +8,7 @@ const production = process.env.NODE_ENV === 'production'
 if (production && !process.env.JWT_SECRET) throw new Error('Set JWT_SECRET before starting in production.')
 
 const { TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_FROM: from } = process.env
+const { SAFEPAY_KEY: payKey, SAFEPAY_SECRET: paySecret, TURN_URL: turnUrl, TURN_SECRET: turnSecret } = process.env
 const port = Number(process.env.PORT ?? 4000)
 
 export const config = {
@@ -39,6 +40,10 @@ export const config = {
   // Logging in through Clerk is offered only when both keys are set. The JWT key is optional and saves a request.
   clerk: process.env.CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY
     ? { publishableKey: process.env.CLERK_PUBLISHABLE_KEY, secretKey: process.env.CLERK_SECRET_KEY, jwtKey: process.env.CLERK_JWT_KEY || undefined } : null as { publishableKey: string; secretKey: string; jwtKey?: string } | null,
+  // Paying online is offered only when both keys are set. Sandbox unless SAFEPAY_LIVE is true. Without the webhook secret, payments are found by asking.
+  safepay: payKey && paySecret ? { key: payKey, secret: paySecret, webhookSecret: process.env.SAFEPAY_WEBHOOK_SECRET ?? '', live: process.env.SAFEPAY_LIVE === 'true' } : null as { key: string; secret: string; webhookSecret: string; live: boolean } | null,
+  // How the two browsers in a video visit find each other. STUN_URL can be empty inside one hospital's own network.
+  video: { stun: process.env.STUN_URL ?? 'stun:stun.l.google.com:19302', turn: turnUrl && turnSecret ? { url: turnUrl, secret: turnSecret } : null as { url: string; secret: string } | null },
   // The key a bedside monitor gateway sends with its readings.
   monitorKey: process.env.MONITOR_KEY ?? '',
   timeZone: process.env.HOSPITAL_TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone,

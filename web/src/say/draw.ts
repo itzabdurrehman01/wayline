@@ -1,5 +1,6 @@
 // React's own way of drawing, with one step before it: plain words on a page are said in the staff member's language.
 import { Fragment, jsx as draw, jsxs as drawMany } from 'react/jsx-runtime'
+import { Link, NavLink } from 'react-router'
 import { say } from './say.ts'
 
 type Props = Record<string, unknown> & { children?: unknown }
@@ -20,7 +21,7 @@ function sayAll(children: unknown[]) {
   return out
 }
 function spoken(active: () => boolean, type: unknown, props: Props): Props {
-  if (!active() || props.translate === 'no' || (typeof type !== 'string' && type !== Fragment)) return props
+  if (!active() || props.translate === 'no' || (typeof type !== 'string' && type !== Fragment && type !== Link && type !== NavLink)) return props
   const next: Props = { ...props }
   for (const name of SPOKEN) if (typeof next[name] === 'string') next[name] = say(next[name])
   // An option without a value sends its words, so those must not change.

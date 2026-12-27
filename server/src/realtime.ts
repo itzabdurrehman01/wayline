@@ -2,12 +2,16 @@ import type { Server as HttpServer } from 'node:http'
 import { Server } from 'socket.io'
 import { queuesDue, takeReminders } from './appointments.ts'
 import { userFromToken } from './auth.ts'
+import { alertBrowsers } from './browser-alerts.ts'
+import { settleOpen } from './checkout.ts'
 import { config } from './config.ts'
 import { pool } from './db.ts'
 import { pulse, report } from './problems.ts'
 import { takeNearlyUp, type Change } from './queue.ts'
 import { takeVaccineReminders } from './family.ts'
 import { tellBooking, tellTicket, tellUser } from './tell.ts'
+import { touched } from './records.ts'
+import { introduce } from './video.ts'
 
 let io: Server | undefined
 
@@ -17,6 +21,7 @@ export function startRealtime(server: HttpServer) {
   io = new Server(server, { cors: { origin: config.webOrigins } })
   pulse.open = () => io?.engine.clientsCount ?? 0
   io.on('connection', async (socket) => {
+    introduce(io!, socket)
     socket.on('watch', (queueIds: unknown) => {
       if (!Array.isArray(queueIds)) return
       for (const id of queueIds.slice(0, 50)) if (Number.isInteger(id)) socket.join(`queue:${id}`)
@@ -40,6 +45,7 @@ export const disconnectUser = (userId: number) => { io?.in(`user:${userId}`).dis
 
 export async function notify(userId: number, title: string, body: string, about = '') {
   io?.to(`user:${userId}`).emit('notify', { title, body, about })
+  void alertBrowsers(userId, { title, body, about }).catch((e) => report('background', e, 'Browser alerts'))
   const { rows } = await pool.query('SELECT token FROM push_tokens WHERE user_id = $1', [userId])
   if (!rows.length) return
   const res = await fetch('https://exp.host/--/api/v2/push/send', {
@@ -104,7 +110,7 @@ export async function announce(change: Change, action?: string) {
 
 /** Moves booked patients up when their time comes, and sends reminders. */
 export function startClock() {
-  let last = Date.now(), looked = 0
+  let last = Date.now(), looked = 0, settled = 0
   const daytime = async () => (await pool.query(`SELECT date_part('hour', now()) BETWEEN 9 AND 18 AS yes`)).rows[0].yes as boolean
   return setInterval(async () => {
     // The demo's database may sleep while nobody is looking.
@@ -120,6 +126,7 @@ export function startClock() {
         looked = Date.now()
         for (const { owner, ...facts } of await takeVaccineReminders()) background(tellUser(owner, 'vaccine', facts))
       }
+      if (Date.now() - settled > 60_000) { settled = Date.now(); for (const visit of await settleOpen()) { const { queueIds, owner } = await touched({ visit }); await broadcast({ queueIds }); refreshPatient(owner) } }
       pulse.clock = new Date()
     } catch (e) { report('background', e, 'Clock') }
   }, 30_000)

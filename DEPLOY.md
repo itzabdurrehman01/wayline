@@ -57,9 +57,10 @@ Not with the free setup, and not before a privacy and security review for your c
 - Create the first administrator with `npm run create-admin -- "Full Name" name@example.com` in `server/`, with `DATABASE_URL` and `JWT_SECRET` set.
 - Set `SMTP_URL` and `MAIL_FROM`, or password resets and appointment emails with calendar files won't arrive.
 - To offer text messages, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM`, plus `PHONE_COUNTRY` (92 for Pakistan) so local numbers work. Twilio charges for each text, and Urdu texts cost more because fewer letters fit in one. On hosts other than Railway, set `PUBLIC_URL` so links in texts work. Texts are never sent while `DEMO_MODE` is on.
+- For online payment, video relays, phone alerts and Clerk's production keys, follow [docs/SERVICES.md](docs/SERVICES.md).
 - To log in through Clerk, create your own application at [dashboard.clerk.com](https://dashboard.clerk.com), choose email as the way to sign in, and require it to be verified. Put `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in the server's settings, never in the code, and set `PUBLIC_URL`. Staff also need a Wayline account with the same email: `npm run create-admin` makes the first one, and that person adds the rest. In the public demo, Clerk makes patient accounts only.
 - To connect bedside monitors, set `MONITOR_KEY` and have your gateway send readings with it. The engine learned from simulated patients, so it must not guide real care.
-- Have a fluent speaker check the Urdu in `server/src/messages.ts`, `web/src/urdu.ts` and `mobile/src/lib/language.ts`.
+- Have a fluent speaker check the Urdu in `server/src/messages.ts`, `web/src/urdu.ts` `mobile/src/lib/language.ts` and `web/src/say/staff-words.ts`.
 - Require two-step login: turn it on for yourself under your name, then for everyone in **Hospital setup**.
 - Set how many years records are kept in **Records and privacy**. The number comes from your country's law.
 - Set `BACKUP_DIR` and `BACKUP_KEY` (16 characters or more). Each night the server saves an encrypted copy, restores it beside the real database and compares every table. The folder must survive a redeploy and should be on different storage from the database, and the database user must be allowed to create databases. Keep the key in a password manager, not only on the server. The newest 14 are kept.

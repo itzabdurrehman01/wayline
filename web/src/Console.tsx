@@ -1,4 +1,5 @@
 /** @jsxImportSource ./say/page */
+import { VideoCall } from './VideoCall.tsx'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { OnTheWay } from './Ambulances.tsx'
@@ -82,7 +83,7 @@ export function Console({ user, id, focus, embedded }: Props) {
             <div className="sign-token" key={current.id}>{current.token}</div>
             <div className="sign-person">
               <strong>{current.patientName}</strong>
-              <span>{current.status === 'called' ? 'Called, on the way to you' : `With you for ${since(current.startedAt!, now)} min`}</span>
+              <span>{current.status === 'called' ? current.byVideo ? 'Called, joining by video' : 'Called, on the way to you' : `With you for ${since(current.startedAt!, now)} min`}</span>
               {current.level && <span>Level {current.level}</span>}
               {current.priorityReason && <span>Priority: {current.priorityReason}</span>}
             </div>
@@ -104,6 +105,7 @@ export function Console({ user, id, focus, embedded }: Props) {
         )}
       </section>
 
+      {user.role === 'staff' && current?.byVideo && <VideoCall key={current.id} ticketId={current.id} who="staff" name={current.patientName} say={(words) => words} />}
       {user.role === 'staff' && !embedded && current?.status === 'serving' && current.fileId && <Record key={current.fileId} fileId={current.fileId} watch={[id]} />}
 
       <div className="columns">
@@ -116,7 +118,7 @@ export function Console({ user, id, focus, embedded }: Props) {
             {waiting.map((t) => (
               <li key={t.id} className={`${t.checkedIn ? '' : 'away'}${t.id === focus ? ' focus' : ''}`}>
                 <b>{t.token}</b>
-                <span>{t.patientName}{t.slot && <small className="slot">Booked for {t.slot}</small>}{t.priority && <em>Priority: {t.priorityReason}</em>}{board.emergency && <Level level={t.level} />}{board.emergency && overdue(t.level, t.joinedAt, now) > 0 && <em>{t.level ? `${overdue(t.level, t.joinedAt, now)} min past the time to be seen` : 'Needs assessing now'}</em>}</span>
+                <span>{t.patientName}{t.byVideo && <small className="slot">By video</small>}{t.slot && <small className="slot">Booked for {t.slot}</small>}{t.priority && <em>Priority: {t.priorityReason}</em>}{board.emergency && <Level level={t.level} />}{board.emergency && overdue(t.level, t.joinedAt, now) > 0 && <em>{t.level ? `${overdue(t.level, t.joinedAt, now)} min past the time to be seen` : 'Needs assessing now'}</em>}</span>
                 <span className="muted">{t.checkedIn ? `${since(t.joinedAt, now)} min` : 'Not here yet'}</span>
                 <span className="acts">
                   {board.emergency && user.role === 'staff' && <button className={t.level ? 'plain' : ''} aria-label={`Assess ${t.patientName}`} onClick={() => setAssessing(t)}>{t.level ? 'Reassess' : 'Assess'}</button>}

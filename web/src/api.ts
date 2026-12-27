@@ -8,11 +8,11 @@ export type QueueRef = { id: number; name: string; prefix: string; departmentId:
 export type Ticket = {
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped'; counterId: number | null
   priority: boolean; priorityReason: string | null; checkedIn: boolean; joinedAt: string; startedAt: string | null
-  patientName: string; fileId: number | null; phone: string | null; route: number[]; code: string; slot: string | null; level: number | null
+  patientName: string; fileId: number | null; phone: string | null; route: number[]; code: string; slot: string | null; level: number | null; byVideo: boolean
 }
 export type Kind = 'clinic' | 'lab' | 'pharmacy' | 'imaging'
 export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
-export type Appointment = { id: number; day: string; time: string; lateMinutes: number; lapsed: boolean; today: boolean; patientName: string; phone: string | null }
+export type Appointment = { id: number; day: string; time: string; lateMinutes: number; lapsed: boolean; today: boolean; byVideo: boolean; patientName: string; phone: string | null }
 export type Board = {
   kind: Kind; emergency: boolean; bookable: boolean; appointments: Appointment[]; moveTo: { id: number; name: string; waiting: number }[]
   arrival: Arrival | null
@@ -25,7 +25,7 @@ export type Department = {
   id: number; name: string; location: string; color: string; selfJoin: boolean; kind: Kind; emergency: boolean; branchId: number
   queues: {
     id: number; name: string; detail: string; status: string; waiting: number; full: boolean; hours: 'open' | 'off' | 'finished'
-    wait: { low: number; high: number }; arrival: Arrival | null; nextSlot: { day: string; time: string; today: boolean } | null
+    wait: { low: number; high: number }; arrival: Arrival | null; video: boolean; nextSlot: { day: string; time: string; today: boolean } | null
   }[]
 }
 export type Display = {

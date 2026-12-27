@@ -26,7 +26,7 @@ const plain = (c: number) => (c / 100).toFixed(2)
 const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 const clock = (at: string) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const billNumber = (id: number) => String(id).padStart(6, '0')
-const METHODS = { cash: 'Cash', card: 'Card', online: 'Online (test)', transfer: 'Transfer' }
+const METHODS = { cash: 'Cash', card: 'Card', online: 'Online', transfer: 'Transfer' }
 const Money = (p: { name: string; label: ReactNode; start?: string; autoFocus?: boolean; onType?: (v: string) => void }) => (
   <label>{p.label}<input name={p.name} inputMode="decimal" required autoComplete="off" pattern="[\d,]+(\.\d{1,2})?" title="An amount like 12.50" defaultValue={p.start} autoFocus={p.autoFocus} onChange={(e) => p.onType?.(e.target.value)} /></label>
 )

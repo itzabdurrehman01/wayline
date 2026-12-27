@@ -11,5 +11,5 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: { baseURL: process.env.BASE_URL ?? 'http://localhost:4000', channel: 'chrome', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
+  use: { baseURL: process.env.BASE_URL ?? 'http://localhost:4000', channel: 'chrome', launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
 })

@@ -6,7 +6,7 @@ const file = path.basename(process.argv[1]).split('.')[0]
 url.pathname = url.pathname.replace(/_test$/, `_${file}_test`)
 process.env.DATABASE_URL = url.href
 // Keys in this computer's .env must not reach the tests.
-process.env.CLERK_PUBLISHABLE_KEY = process.env.CLERK_SECRET_KEY = process.env.MONITOR_KEY = ''
+process.env.CLERK_PUBLISHABLE_KEY = process.env.CLERK_SECRET_KEY = process.env.MONITOR_KEY = process.env.SAFEPAY_KEY = process.env.SAFEPAY_SECRET = process.env.TURN_URL = ''
 // It's always about noon at the test hospital, so tests about "20 minutes ago" never cross midnight.
 const ahead = 12 - new Date().getUTCHours()
 process.env.HOSPITAL_TZ = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`
@@ -85,10 +85,10 @@ before(async () => {
   }
 })
 beforeEach(async () => {
-  await pool.query('TRUNCATE scan_orders, scan_images, referrals, ward_supplies, vaccinations, vaccine_reminders, pregnancies, pregnancy_visits, births, questions, repeat_requests, monitors, monitor_minutes, monitor_alerts, notices, consents, connection_reads, connections, permissions, problems, backups, erasures, batches, stock_moves, purchase_orders, purchase_lines, work_shifts, leave_requests, shift_swaps, jobs, blood_bags, blood_requests, ambulance_calls, ambulance_steps, stays, bed_uses, ward_medicines, ward_doses, ward_tasks, stay_notes, discharge_summaries, operations, theatre_claims, visitor_passes, triages, visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions, patient_files, health_notes, vitals, consultations, prescriptions, lab_orders, file_views, bills, charges, discounts, payments, shifts RESTART IDENTITY')
+  await pool.query('TRUNCATE checkouts, browser_alerts, scan_orders, scan_images, referrals, ward_supplies, vaccinations, vaccine_reminders, pregnancies, pregnancy_visits, births, questions, repeat_requests, monitors, monitor_minutes, monitor_alerts, notices, consents, connection_reads, connections, permissions, problems, backups, erasures, batches, stock_moves, purchase_orders, purchase_lines, work_shifts, leave_requests, shift_swaps, jobs, blood_bags, blood_requests, ambulance_calls, ambulance_steps, stays, bed_uses, ward_medicines, ward_doses, ward_tasks, stay_notes, discharge_summaries, operations, theatre_claims, visitor_passes, triages, visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions, patient_files, health_notes, vitals, consultations, prescriptions, lab_orders, file_views, bills, charges, discounts, payments, shifts RESTART IDENTITY')
   await pool.query(`UPDATE queues SET status = 'open', daily_limit = 40, arrived_on = NULL, late_on = NULL, late_minutes = 0, book_from = '00:00', book_to = '23:59', slot_minutes = 30`)
   await pool.query('DELETE FROM queue_hours')
-  await pool.query('UPDATE queues SET rota = false; UPDATE equipment SET working = true, problem = \'\'')
+  await pool.query('UPDATE queues SET rota = false, video = false; UPDATE equipment SET working = true, problem = \'\'')
   await pool.query(`UPDATE beds SET state = 'ready'`)
   await pool.query('UPDATE hospital SET two_step = false, keep_years = NULL')
 })

@@ -142,11 +142,11 @@ async function drawer(db: Db, user: User): Promise<number> {
 }
 const already = async (db: Db, billId: number, k: string) => !!(await db.query('SELECT 1 FROM payments WHERE bill_id = $1 AND key = $2', [billId, k])).rowCount
 
-/** `user` is null when the patient pays online. */
-export const pay = (user: User | null, billId: number, p: { amount: number; method: 'cash' | 'card' | 'transfer' | 'online'; key: string }) => change(billId, async (db, b) => {
+/** `user` is null when the patient pays online. `settled` is for money a payment service has already taken: it's always written down, even if the bill was paid meanwhile. */
+export const pay = (user: User | null, billId: number, p: { amount: number; method: 'cash' | 'card' | 'transfer' | 'online'; key: string }, settled = false) => change(billId, async (db, b) => {
   if (await already(db, billId, p.key)) return b.visit_id // the same press, sent twice
   const payer = p.method === 'transfer', owed = payer ? b.payer_due : b.due
-  if (p.amount > owed) throw new HttpError(409, owed > 0 ? 'That’s more than what’s left to pay. The bill is now up to date.' : 'There’s nothing left to pay on this bill.')
+  if (p.amount > owed && !settled) throw new HttpError(409, owed > 0 ? 'That’s more than what’s left to pay. The bill is now up to date.' : 'There’s nothing left to pay on this bill.')
   await db.query('INSERT INTO payments (bill_id, kind, payer, method, amount, by_id, shift_id, key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
     [billId, 'payment', payer, p.method, p.amount, user?.id ?? null, p.method === 'cash' ? await drawer(db, user!) : null, p.key])
   return b.visit_id

@@ -2,6 +2,7 @@ import type { Express, Request } from 'express'
 import { z } from 'zod'
 import { requireRole, type User } from './auth.ts'
 import * as billing from './billing.ts'
+import * as checkout from './checkout.ts'
 import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
 import { findPerson } from './people.ts'
@@ -63,15 +64,30 @@ export function billingRoutes(app: Express, demo: boolean) {
   // ---- Patient ----
   const member = id.nullish()
   app.get('/api/my/bills', patient, async (req, res) => { res.json(await billing.myBills(req.user, await findPerson(req.user, member.parse(req.query.member || null)))) })
-  // A pretend payment, so the whole flow can be seen. No card details are asked for and no money
-  // moves. A real hospital would confirm the payment with its provider here instead.
+  // A pretend payment, so the whole flow can be seen. No card details are asked for and no money moves.
   app.post('/api/my/bills/:id/pay', patient, async (req, res) => {
-    if (!demo) throw new HttpError(403, 'Online payment isn’t set up. Pay at the cashier.')
+    if (checkout.paying() !== 'pretend') throw new HttpError(403, checkout.paying() ? 'Use the payment page to pay this bill.' : 'Online payment isn’t set up. Pay at the cashier.')
     const billId = id.parse(req.params.id)
     const body = z.object({ amount: billing.amount, key: billing.key }).parse(req.body)
     const { rowCount } = await pool.query('SELECT 1 FROM bills b JOIN visits v ON v.id = b.visit_id WHERE b.id = $1 AND v.patient_id = $2', [billId, req.user.id])
     if (!rowCount) throw new HttpError(404, 'That bill doesn’t exist.')
     await refresh(await billing.pay(null, billId, { ...body, method: 'online' }))
+    res.json({})
+  })
+
+  // The real thing: the patient pays on Safepay's own page, then this asks Safepay whether it went through.
+  app.post('/api/my/bills/:id/checkout', patient, async (req, res) => { res.json(await checkout.start(req.user, id.parse(req.params.id))) })
+  app.post('/api/my/bills/:id/settle', patient, async (req, res) => {
+    const billId = id.parse(req.params.id)
+    const { rowCount } = await pool.query('SELECT 1 FROM bills b JOIN visits v ON v.id = b.visit_id WHERE b.id = $1 AND v.patient_id = $2', [billId, req.user.id])
+    if (!rowCount) throw new HttpError(404, 'That bill doesn’t exist.')
+    const visits = await checkout.settle(billId)
+    for (const v of visits) await refresh(v)
+    res.json({ paid: visits.length > 0 })
+  })
+  app.post('/api/payments/safepay', async (req, res) => {
+    if (!checkout.signed((req as { raw?: Buffer }).raw, req.body, req.get('x-sfpy-signature'))) throw new HttpError(401, 'The signature doesn’t match.')
+    for (const v of await checkout.heard(req.body)) await refresh(v)
     res.json({})
   })
 

@@ -1,6 +1,7 @@
+import { API_URL } from '../lib/api'
 import { router } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Rate, ShareVisit } from '../components/AfterVisit'
 import { Appointments } from '../components/Appointments'
@@ -77,6 +78,7 @@ function Advice({ steps }: { steps: Step[] }) {
 }
 
 function headline(step: Step): [string, string] {
+  if (step.byVideo && step.status !== 'skipped') return step.status === 'waiting' ? [step.ahead === 0 ? t('You’re next') : t('You’re in line'), t('Keep this page open. The doctor will call you by video.')] : [t('The doctor is ready'), t('Open your video visit now.')]
   if (step.status === 'called') return [t('Go to {room}', { room: step.room ?? '' }), 'It’s your turn. The staff are expecting you.']
   if (step.status === 'serving') return ['You’re being seen', t(step.room ?? '')]
   if (step.status === 'skipped') return ['Your turn was skipped', 'Ask the staff to put you back in the queue.']
@@ -106,6 +108,7 @@ function Active({ step }: { step: Step }) {
         <Title style={white}>{title}</Title>
         <Body style={white}>{detail}</Body>
         {doctor && <Body style={white}>{doctor}</Body>}
+        {step.byVideo && (step.status === 'called' || step.status === 'serving') && <Button kind="light" onPress={() => void Linking.openURL(`${API_URL}/my/video`)}>{t('Open the video visit')}</Button>}
         {step.status === 'waiting' && !step.checkedIn && (
           <View style={{ gap: 10, marginTop: 14 }}>
             <Body style={white}>{t('When you arrive, scan the poster or tell reception. You won’t be called before you check in.')}</Body>

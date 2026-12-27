@@ -4,7 +4,7 @@
 
 In a crowded public hospital, patients can wait for hours without knowing when their turn will come. Wayline lets them take a token from their phone, watch their place move live, and walk in on time. When the doctor sends them for tests or medicine, the same visit joins the next queue by itself.
 
-It's a full-stack project: a **React Native** patient app, a **React** website with its own portal for patients and nine for staff, and a **Node.js, Express and PostgreSQL** server that keeps every screen up to date with **Socket.IO**.
+It's a full-stack project: a **React Native** patient app, a **React** website with its own portal for patients and ten for staff, and a **Node.js, Express and PostgreSQL** server that keeps every screen up to date with **Socket.IO**.
 
 ### [Open the live demo](https://wayline-production-562670aa.up.railway.app)
 
@@ -15,7 +15,7 @@ No password is needed, and everyone in it is invented.
 ## Try it in two minutes
 
 1. Open the [tour](https://wayline-production-562670aa.up.railway.app/tour). It puts the patient's phone beside the staff desk and walks you through one visit, updating live.
-2. Choose any of the [ten portals](https://wayline-production-562670aa.up.railway.app/portals) and press **Enter the demo**. Patients can join a queue and see it move, Emergency has a live board, and Administration has the reports and forecast.
+2. Choose any of the [eleven portals](https://wayline-production-562670aa.up.railway.app/portals) and press **Enter the demo**. Patients can join a queue and see it move, Emergency has a live board, and Administration has the reports and forecast.
 3. Or press **Continue with Google** in the patient portal to try a real login.
 
 ## What it looks like
@@ -32,11 +32,11 @@ No password is needed, and everyone in it is invented.
 
 ## What it does
 
-- **For patients:** tokens, appointments, live waits, family members, results with charts, bills, asking for a medicine again and questions to the hospital. It works on the website and in the phone app, in English and Urdu.
+- **For patients:** tokens, appointments, video visits, live waits, family members, results with charts, bills, asking for a medicine again and questions to the hospital. It works on the website and in the phone app, in English and Urdu.
 - **For people without the app:** a kiosk, printed tokens, private tracking links and waiting-room screens with spoken calls.
-- **For clinicians:** patient files, prescriptions with an allergy check, lab orders, emergency triage, wards, theatres, a blood bank and bedside monitors.
+- **For clinicians:** patient files, prescriptions with an allergy check, lab orders, X-rays and scans, letters to other hospitals, vaccinations, pregnancy care, emergency triage, wards, theatres, a blood bank and bedside monitors.
 - **For every job:** a page of what to do next, such as a nurse's round across all wards, a doctor's unread results, or today's bookings at reception.
-- **For running the hospital:** billing, medicine stock, the staff rota, ambulances, repairs, reports, a forecast and several branches.
+- **For running the hospital:** billing, medicine stock, the staff rota, ambulances, repairs, reports, a forecast and several branches, each with its own wards, medicine shelf and cash.
 
 [See every feature](docs/FEATURES.md)
 
@@ -78,6 +78,10 @@ Live messages carry no patient details. They only say that something changed, an
 
 **A login that can't be used to become a doctor.** Clerk proves who someone is, and Wayline decides what they may do. Signing up only ever creates a patient. A staff account has to exist already, and the right password at the wrong portal gives no login. [Clerk code](server/src/clerk.ts)
 
+**A login that ends when it should.** Logins last 15 minutes and renew themselves with a code that works once. If a stolen code is used again, that device is logged out. People can see their devices and log any of them out. [Session code](server/src/sessions.ts)
+
+**Never trusting a message about money.** A message that says a bill was paid only makes the server ask the payment company itself. The amount credited is the one saved when the payment began. [Payment code](server/src/checkout.ts)
+
 **Hundreds of phones at once.** The first load test showed that every new patient refreshed every phone in the queue. Combining refreshes that come close together nearly halved the time for 500 people to join, from 5.1 seconds. Being called is never delayed. [Realtime code](server/src/realtime.ts)
 
 **Money that always adds up.** Amounts are whole cents, one database view works out every balance, and payments are only ever added. A mistake is put right with a refund, never an edit. [Billing code](server/src/billing.ts)
@@ -86,7 +90,9 @@ Live messages carry no patient details. They only say that something changed, an
 
 ## Tests
 
-There are 120 server tests, run against a real PostgreSQL database. They include races, such as 30 people joining at once, two desks taking the same payment, and two patients wanting the last bed. Others check what each role can open, and that names never reach public pages.
+There are 152 server tests, run against a real PostgreSQL database. They include races, such as 30 people joining at once, two desks taking the same payment, and two patients wanting the last bed. Others check what each role can open, and that names never reach public pages.
+
+Another 40 tests drive the finished site in Chrome. They open every page of every portal on a computer and a phone, check the accessibility rules in light and dark, and play out visits between two people, including a video call between two browsers.
 
 On every push, GitHub runs the tests, checks the types, bundles the Android app, then builds and starts the whole system in a container.
 
@@ -119,20 +125,19 @@ To put it online, follow [DEPLOY.md](DEPLOY.md). The whole system builds into on
 
 ## Not built yet
 
-Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands. The Urdu is a draft that a fluent speaker still has to check.
+Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands. The Urdu is a draft that a fluent speaker still has to check, and the clinical staff pages stay in English until a medical translator has.
 
 <details>
 <summary>What's missing</summary>
 
-- Lab tests ordered from a ward, and charges for each ward medicine
-- Taking ward doses out of the medicine stock, and sending orders to suppliers. Orders are printed or saved as a PDF
+- Real online payment, text messages and alerts in the phone app. The code is ready, but each needs an account. [How to turn them on](docs/SERVICES.md)
+- Payment has been tested against a stand-in, not with a real Safepay account
+- A relay for video visits on networks that block direct calls
+- A check of the app on real phones
+- Sending orders to suppliers. They're printed or saved as a PDF
 - A public page for calling an ambulance. Staff enter the calls
-- Video visits, which need an account with a video service
-- Short-lived login tokens with refresh
-- Separate wards, theatres, stock and cash for each branch. They're shared by the whole hospital
 - Backups on the public demo, which holds only invented people
-- Push alerts while the app is closed. The code is in place, but needs `npx eas-cli@latest init`, Firebase and Apple credentials, and a development build (remote push doesn't work in Expo Go on Android)
-- Real online payment, which needs an account with a payment provider
+- The vaccination schedule was compared with public pages about Pakistan's programme. A health worker must check it before real use
 - A lab's own reference ranges. The ones included are typical adult values, shown for the demo
 
 </details>

@@ -1,0 +1,8 @@
+.call-window { border-radius: var(--m, 14px); overflow: hidden; background: #07231f; color: #fff; margin-block: 1rem; max-width: 64rem; }
+.call-stage { position: relative; height: clamp(15rem, 48vh, 34rem); background: #041613; }
+.call-stage > video:first-child { width: 100%; height: 100%; object-fit: contain; display: block; } .call-stage > video[hidden] { display: none; }
+.call-wait { position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem; text-align: center; font-size: 1.5rem; }
+.call-mine { position: absolute; inset-block-end: .75rem; inset-inline-end: .75rem; height: 28%; min-height: 5rem; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; border: 2px solid #fff; background: #0c3a33; transform: scaleX(-1); }
+.call-bar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .85rem 1rem; } .call-bar p { margin: 0; margin-inline-end: auto; flex: 1 1 14rem; color: #fff; }
+.call-bar button { background: transparent; color: #fff; border: 1.5px solid rgb(255 255 255 / .75); } .call-bar button[aria-pressed=true], .call-bar button.primary { background: #fff; color: #07231f; } .call-bar .call-leave { background: #b3261e; border-color: #b3261e; }
+@media (max-width: 40rem) { .call-stage { height: 56vh; } }

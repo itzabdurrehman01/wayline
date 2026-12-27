@@ -14,7 +14,7 @@ const DAYS_AHEAD = 14, MOST_BOOKINGS = 3
 const DUE = `(a.day + a.at + make_interval(mins => a.late_minutes))`
 const LAPSED = `${DUE} + interval '${GRACE} minutes' < localtimestamp`
 const VIEW = `
-  SELECT a.id, a.queue_id AS "queueId", a.day, to_char(a.at, 'HH24:MI') AS time, a.late_minutes AS "lateMinutes", ${LAPSED} AS lapsed,
+  SELECT a.id, a.queue_id AS "queueId", a.by_video AS "byVideo", a.day, to_char(a.at, 'HH24:MI') AS time, a.late_minutes AS "lateMinutes", ${LAPSED} AS lapsed,
          a.day = current_date AS today, q.name AS queue, q.detail, d.name AS department, d.location, d.color
   FROM appointments a JOIN queues q ON q.id = a.queue_id JOIN departments d ON d.id = q.department_id`
 
@@ -40,18 +40,19 @@ async function assertFree(db: Db, queueId: number, w: When) {
   if (!rowCount) throw new HttpError(409, 'That time isn’t free any more. Choose another.')
 }
 
-type Person = { patientId: number | null; memberId?: number | null; fileId?: number; name: string; phone?: string | null } & Contact
+type Person = { patientId: number | null; memberId?: number | null; fileId?: number; name: string; phone?: string | null; byVideo?: boolean } & Contact
 export const book = (actor: User, queueId: number, person: Person, w: When): Promise<Change & { bookingId: number }> => tx(async (db) => {
   await lockQueue(db, queueId)
   await assertFree(db, queueId, w)
+  if (person.byVideo && !(await db.query('SELECT 1 FROM queues WHERE id = $1 AND video', [queueId])).rowCount) throw new HttpError(409, 'This doctor doesn’t see patients by video.')
   if (person.patientId) {
     // Locking the person stops two quick requests from passing the limit together.
     await db.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [person.patientId])
     const { rows: [{ count }] } = await db.query(`SELECT count(*) FROM appointments WHERE patient_id = $1 AND member_id IS NOT DISTINCT FROM $2 AND status = 'booked' AND day >= current_date`, [person.patientId, person.memberId ?? null])
     if (count >= MOST_BOOKINGS) throw new HttpError(409, `Each person can have ${MOST_BOOKINGS} appointments at a time. Cancel one to book another.`)
   }
-  const { rows: [added] } = await db.query('INSERT INTO appointments (queue_id, patient_id, patient_name, phone, day, at, member_id, file_id, language, texts) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id',
-    [queueId, person.patientId, person.name, person.phone ?? null, w.day, w.time, person.memberId ?? null, person.fileId ?? null, person.language ?? 'en', !!person.texts])
+  const { rows: [added] } = await db.query('INSERT INTO appointments (queue_id, patient_id, patient_name, phone, day, at, member_id, file_id, language, texts, by_video) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id',
+    [queueId, person.patientId, person.name, person.phone ?? null, w.day, w.time, person.memberId ?? null, person.fileId ?? null, person.language ?? 'en', !!person.texts, !!person.byVideo])
   await log(db, actor.id, queueId, null, 'booked', `${w.day} ${w.time}`)
   return { queueIds: [queueId], bookingId: added.id }
 })
@@ -99,7 +100,7 @@ export const runLate = (actor: User, b: Booking, minutes: number) => change(b, a
 })
 
 /** Turns today's booking into a place in line. Too late, and it's an ordinary place at the end. */
-export const arrive = (actor: User, id: number): Promise<Change> => tx(async (db) => {
+export const arrive = (actor: User, id: number, byVideo = false): Promise<Change> => tx(async (db) => {
   const booking = await getBooking(id)
   await lockQueue(db, booking.queue_id)
   const { rows: [a] } = await db.query(
@@ -108,10 +109,20 @@ export const arrive = (actor: User, id: number): Promise<Change> => tx(async (db
   if (!a) throw new HttpError(409, 'You can check in only on the day of the appointment.')
   const fileId = a.file_id ? (await returning(db, a.file_id)).id : await fileFor(db, { ownerId: a.patient_id, memberId: a.member_id, name: a.patient_name, phone: a.phone })
   const { rows: [visit] } = await db.query('INSERT INTO visits (patient_id, patient_name, phone, member_id, file_id, language, texts) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id', [a.patient_id, a.patient_name, a.phone, a.member_id, fileId, a.language, a.texts])
-  const ticketId = await insertTicket(db, { visitId: visit.id, patientId: a.patient_id, memberId: a.member_id, queueId: booking.queue_id, checkedIn: true, slotAt: a.slot })
+  const ticketId = await insertTicket(db, { visitId: visit.id, patientId: a.patient_id, memberId: a.member_id, queueId: booking.queue_id, checkedIn: true, slotAt: a.slot, byVideo })
   await log(db, actor.id, booking.queue_id, ticketId, 'booking_arrived', booking.time)
   return { queueIds: [booking.queue_id], ticketId }
 })
+
+const EARLY = 15 // minutes before the time that a video visit opens
+/** The patient isn't in the building, so opening the video is how they arrive. `anytime` lets demo visitors try it at once. */
+export async function joinByVideo(actor: User, b: Booking, anytime: boolean) {
+  const { rows: [a] } = await pool.query(`SELECT by_video, day = current_date AND ${DUE} - interval '${EARLY} minutes' <= localtimestamp AS open FROM appointments a WHERE id = $1`, [b.id])
+  if (!a.by_video) throw new HttpError(409, 'This appointment is at the hospital. Check in when you arrive.')
+  if (!a.open && !anytime) throw new HttpError(409, `Your video visit opens ${EARLY} minutes before its time.`)
+  if (!a.open) await pool.query(`UPDATE appointments SET day = current_date, at = localtime WHERE id = $1 AND status = 'booked'`, [b.id])
+  return arrive(actor, b.id, true)
+}
 
 export async function myAppointments(patientId: number, memberId: number | null) {
   const { rows } = await pool.query(`${VIEW} WHERE a.patient_id = $1 AND a.member_id IS NOT DISTINCT FROM $2 AND a.status = 'booked' AND a.day >= current_date ORDER BY a.day, a.at`, [patientId, memberId])
@@ -121,7 +132,7 @@ export async function myAppointments(patientId: number, memberId: number | null)
 /** For the staff of one queue, so it includes names. */
 export async function queueAppointments(queueId: number) {
   const { rows } = await pool.query(
-    `SELECT v.id, v.day, v.time, v."lateMinutes", v.lapsed, v.today, a.patient_name AS "patientName", a.phone
+    `SELECT v.id, v.day, v.time, v."lateMinutes", v."byVideo", v.lapsed, v.today, a.patient_name AS "patientName", a.phone
      FROM (${VIEW}) v JOIN appointments a ON a.id = v.id WHERE a.queue_id = $1 AND a.status = 'booked' AND a.day >= current_date ORDER BY a.day, a.at LIMIT 300`, [queueId])
   return rows
 }

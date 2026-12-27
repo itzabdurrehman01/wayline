@@ -1,5 +1,6 @@
 // Keeps one line for each kind of failure, and emails about new ones, so someone knows before the front desk calls.
 import { createHash } from 'node:crypto'
+import { paying } from './checkout.ts'
 import { config } from './config.ts'
 import { pool } from './db.ts'
 import { mailer } from './mail.ts'
@@ -37,6 +38,15 @@ export async function systemState() {
     pool.query('SELECT id, at, file, bytes, rows, problem, checked_at AS "checkedAt", seconds FROM backups ORDER BY id DESC LIMIT 14')])
   return {
     since: new Date(started), databaseMs: answer, databaseBytes: db.bytes, memory: process.memoryUsage().rss, screens: pulse.open(), clock: pulse.clock,
+    services: [
+      { name: 'Online payment', state: paying() === 'live' ? 'on' : paying() ? 'test' : 'off', keys: 'SAFEPAY_KEY, SAFEPAY_SECRET' },
+      { name: 'Text messages', state: config.demo ? 'test' : config.twilio ? 'on' : 'off', keys: 'TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM' },
+      { name: 'Email', state: config.smtpUrl ? 'on' : 'off', keys: 'SMTP_URL, MAIL_FROM' },
+      { name: 'Login through Clerk', state: !config.clerk ? 'off' : config.clerk.publishableKey.startsWith('pk_live_') ? 'on' : 'test', keys: 'CLERK_PUBLISHABLE_KEY, CLERK_SECRET_KEY' },
+      { name: 'Alerts in the browser', state: 'on', keys: '' },
+      { name: 'Video visits', state: 'on', keys: '' },
+      { name: 'Video on difficult networks', state: config.video.turn ? 'on' : 'off', keys: 'TURN_URL, TURN_SECRET' },
+    ],
     problems, backups, backupsOn: !!config.backupDir, alertsOn: !!config.alertEmail,
   }
 }

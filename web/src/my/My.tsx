@@ -10,6 +10,7 @@ import { BillPage, Bills, Prices } from './Money.tsx'
 import { RecordPage, VisitPage } from './Record.tsx'
 import { MyLetter } from './Scans.tsx'
 import { patientToken, SessionProvider, useSession } from './session.tsx'
+import { VideoVisit } from './Video.tsx'
 import './my.css'
 
 const MAIN: [string, IconName, string][] = [['/my', 'home', 'Home'], ['/my/doctors', 'stethoscope', 'Find a doctor'], ['/my/appointments', 'calendar', 'Appointments'], ['/my/record', 'pulse', 'Health record'], ['/my/bills', 'receipt', 'Bills'], ['/my/ask', 'chat', 'Ask us']]
@@ -49,6 +50,7 @@ function Frame() {
         <Route path="family" element={<Family />} />
         <Route path="ask" element={<AskPage />} />
         <Route path="card" element={<Card />} />
+        <Route path="video" element={<VideoVisit />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/my" replace />} />
       </Routes>

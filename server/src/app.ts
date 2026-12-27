@@ -5,6 +5,8 @@ import helmet from 'helmet'
 import { z } from 'zod'
 import * as setup from './admin.ts'
 import { assertQueueAccess, checkPassword, hashPassword, requireRole, userById } from './auth.ts'
+import { publicKey, subscribe, subscription, unsubscribe } from './browser-alerts.ts'
+import { paying } from './checkout.ts'
 import { config } from './config.ts'
 import { pool } from './db.ts'
 import { DEMO_ROLES, demoUser } from './demo.ts'
@@ -69,12 +71,12 @@ export function createApp(demo = config.demo) {
     // Scans are fetched with the reader's login, then shown from memory.
     imgSrc: ["'self'", 'data:', 'blob:', ...(clerkAt ? ['https://img.clerk.com'] : [])],
     ...(clerkAt && { frameSrc: ["'self'", robots, guards], workerSrc: ["'self'", 'blob:'] }),
-  } } }), cors({ origin: config.webOrigins }), express.json({ limit: '20kb' }))
+  } } }), cors({ origin: config.webOrigins }), express.json({ limit: '20kb', verify: (req, _res, buf) => { if (req.url === '/api/payments/safepay') (req as { raw?: Buffer }).raw = buf } }))
   const loginLimit = limitBy(20, 'Too many attempts. Try again in 15 minutes.', true)
 
   app.get('/api/health', async (_req, res) => { await pool.query('SELECT 1'); res.json({ ok: true }) })
 
-  app.get('/api/config', async (_req, res) => { res.json({ demo, texts: textsOn(), clerk: config.clerk?.publishableKey ?? null, ...(demo && { kiosk: await kioskCode() }) }) })
+  app.get('/api/config', async (_req, res) => { res.json({ demo, payments: paying(), texts: textsOn(), clerk: config.clerk?.publishableKey ?? null, ...(demo && { kiosk: await kioskCode() }) }) })
   app.get('/api/hospital', async (_req, res) => { res.json(await hospitalInfo()) })
   app.get('/api/names', async (_req, res) => { res.json(await urduNames()) })
 
@@ -171,6 +173,9 @@ export function createApp(demo = config.demo) {
   const visitOf = async (req: Request) => queue.currentVisit(req.user.id, (await personIn(req)).memberId)
   const settings = async (userId: number) => ({ ...(await pool.query('SELECT language, texts, phone FROM users WHERE id = $1', [userId])).rows[0], textsOn: textsOn() })
   app.get('/api/my/settings', patient, async (req, res) => { res.json(await settings(req.user.id)) })
+  app.get('/api/my/alerts', patient, async (_req, res) => { res.json({ key: await publicKey() }) })
+  app.post('/api/my/alerts', patient, async (req, res) => { await subscribe(req.user.id, subscription.parse(req.body)); res.json({}) })
+  app.post('/api/my/alerts/off', patient, async (req, res) => { await unsubscribe(req.user.id, z.object({ endpoint: z.string().max(1000) }).parse(req.body).endpoint); res.json({}) })
   app.put('/api/my/settings', patient, async (req, res) => {
     const body = z.object({ language: language.optional(), texts: z.boolean().optional(), phone }).parse(req.body)
     if (body.texts) {
@@ -242,14 +247,21 @@ export function createApp(demo = config.demo) {
   })
   app.get('/api/my/appointments', patient, async (req, res) => { res.json(await appointmentsOf(req.user.id, (await personIn(req)).memberId)) })
   app.post('/api/my/appointments', patient, async (req, res) => {
-    const { queueId, ...w } = when.extend({ queueId: id }).parse(req.body)
+    const { queueId, byVideo, ...w } = when.extend({ queueId: id, byVideo: z.boolean().default(false) }).parse(req.body)
     const { rowCount } = await pool.query('SELECT 1 FROM queues q JOIN departments d ON d.id = q.department_id WHERE q.id = $1 AND d.self_join', [queueId])
     if (!rowCount) throw new HttpError(403, 'You need a referral for this department.')
     const person = await personIn(req)
-    const { bookingId, ...change } = await booking.book(req.user, queueId, { patientId: req.user.id, ...person, phone: req.user.phone }, w)
+    const { bookingId, ...change } = await booking.book(req.user, queueId, { patientId: req.user.id, ...person, phone: req.user.phone, byVideo }, w)
     await announce(change)
     background(tellBooking(bookingId, 'booked', true))
     res.status(201).json(await appointmentsOf(req.user.id, person.memberId))
+  })
+  // Checks them in from home, close to their time. The doctor then calls them like anyone else.
+  app.post('/api/my/appointments/:id/join', patient, async (req, res) => {
+    const b = await mine(req)
+    await announce(await booking.joinByVideo(req.user, b, demo))
+    refreshPatient(req.user.id)
+    res.json(await queue.currentVisit(req.user.id, b.member_id))
   })
   app.post('/api/my/appointments/:id/:action', patient, async (req, res) => {
     const action = z.enum(['move', 'late', 'cancel']).parse(req.params.action)

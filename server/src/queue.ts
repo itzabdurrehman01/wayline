@@ -36,7 +36,7 @@ export const log = (db: Db, actor: number | null, queueId: number, ticketId: num
 // walk-ins by token. Someone early for a booking is called only if nobody else waits.
 const LINE_ORDER = `coalesce(t.level, 3), CASE WHEN t.priority THEN 0 WHEN t.slot_at <= now() + interval '5 minutes' THEN 1 WHEN t.slot_at IS NULL THEN 2 ELSE 3 END, t.slot_at, t.number`
 
-type NewTicket = { visitId: number; patientId: number | null; memberId?: number | null; queueId: number; checkedIn: boolean; priorityReason?: string; slotAt?: Date | null }
+type NewTicket = { visitId: number; patientId: number | null; memberId?: number | null; queueId: number; checkedIn: boolean; priorityReason?: string; slotAt?: Date | null; byVideo?: boolean }
 
 async function nextNumber(db: Db, queueId: number): Promise<number> {
   const { rows: [day] } = await db.query(
@@ -48,9 +48,9 @@ async function nextNumber(db: Db, queueId: number): Promise<number> {
 
 export async function insertTicket(db: pg.PoolClient, t: NewTicket): Promise<number> {
   const { rows: [ticket] } = await db.query(
-    `INSERT INTO tickets (visit_id, patient_id, queue_id, number, checked_in_at, priority, priority_reason, slot_at, member_id)
-     VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END, $6, $7, $8, $9) RETURNING id`,
-    [t.visitId, t.patientId, t.queueId, await nextNumber(db, t.queueId), t.checkedIn, !!t.priorityReason, t.priorityReason ?? null, t.slotAt ?? null, t.memberId ?? null])
+    `INSERT INTO tickets (visit_id, patient_id, queue_id, number, checked_in_at, priority, priority_reason, slot_at, member_id, by_video)
+     VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END, $6, $7, $8, $9, $10) RETURNING id`,
+    [t.visitId, t.patientId, t.queueId, await nextNumber(db, t.queueId), t.checkedIn, !!t.priorityReason, t.priorityReason ?? null, t.slotAt ?? null, t.memberId ?? null, !!t.byVideo])
   return ticket.id
 }
 
@@ -197,7 +197,7 @@ export async function act(actor: User, ticketId: number, action: Action, route?:
     await db.query('UPDATE visits SET route = $2 WHERE id = $1', [ticket.visit_id, rest])
     // A referral is accepted even if that queue is full or paused.
     const newTicket = await insertTicket(db, {
-      visitId: ticket.visit_id, patientId: ticket.patient_id, memberId: ticket.member_id, queueId: nextQueue, checkedIn: true,
+      visitId: ticket.visit_id, patientId: ticket.patient_id, memberId: ticket.member_id, queueId: nextQueue, checkedIn: !ticket.by_video, // someone seen by video still has to travel
     })
     await log(db, actor.id, nextQueue, newTicket, 'referred', `from queue ${queueId}`)
     return { queueIds: [queueId, nextQueue], ticketId: newTicket }
@@ -291,7 +291,7 @@ export function estimateWait(ahead: number, pace: { minutes: number; counters: n
 export async function listDepartments() {
   const { rows } = await pool.query(`
     SELECT d.id AS department_id, d.name AS department, d.location, d.color, d.self_join, d.kind, d.emergency, d.branch_id,
-           q.id, q.name, q.detail, q.prefix, q.status, p.minutes, p.counters, p.busy, o.hours, o.opens, o.closes, o.arrived, o.late, o.starts_in,
+           q.id, q.video, q.name, q.detail, q.prefix, q.status, p.minutes, p.counters, p.busy, o.hours, o.opens, o.closes, o.arrived, o.late, o.starts_in,
            (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'waiting') AS waiting,
            q.daily_limit <= (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status <> 'cancelled')
              + (SELECT count(*) FROM appointments a WHERE a.queue_id = q.id AND a.day = current_date AND a.status = 'booked') AS full, f.next
@@ -306,7 +306,7 @@ export async function listDepartments() {
     })
     if (r.id) departments.get(r.department_id).queues.push({
       id: r.id, name: r.name, detail: r.detail, prefix: r.prefix, status: r.status, full: r.full, hours: r.hours, arrival: toArrival(r),
-      waiting: r.waiting, wait: estimateWait(r.waiting, r), nextSlot: r.next,
+      waiting: r.waiting, wait: estimateWait(r.waiting, r), nextSlot: r.next, video: r.video && !!r.next,
     })
   }
   return [...departments.values()]
@@ -323,7 +323,7 @@ export async function queueBoard(queueId: number) {
   const { rows: counters } = await pool.query('SELECT id, name FROM counters WHERE queue_id = $1 AND archived_at IS NULL ORDER BY id', [queueId])
   const { rows: tickets } = await pool.query(
     `SELECT t.id, t.number, t.status, t.counter_id AS "counterId", t.priority, t.priority_reason AS "priorityReason", t.level,
-            t.checked_in_at IS NOT NULL AS "checkedIn", t.joined_at AS "joinedAt", t.started_at AS "startedAt",
+            t.checked_in_at IS NOT NULL AS "checkedIn", t.by_video AS "byVideo", t.joined_at AS "joinedAt", t.started_at AS "startedAt",
             v.patient_name AS "patientName", v.file_id AS "fileId", v.phone, v.route, v.code, to_char(t.slot_at, 'HH24:MI') AS slot
      FROM tickets t JOIN visits v ON v.id = t.visit_id
      WHERE t.queue_id = $1 AND t.day = current_date AND t.status IN ('waiting', 'called', 'serving', 'skipped')
@@ -346,11 +346,11 @@ export async function displayBoard(departmentId: number) {
   const { rows: rooms } = await pool.query(
     `SELECT c.id, c.name AS room, q.id AS "queueId", q.name AS queue, q.status, q.prefix, t.number, t.status AS "ticketStatus", t.called_at AS "calledAt"
      FROM queues q JOIN counters c ON c.queue_id = q.id
-     LEFT JOIN tickets t ON t.counter_id = c.id AND t.day = current_date AND t.status IN ('called', 'serving')
+     LEFT JOIN tickets t ON t.counter_id = c.id AND t.day = current_date AND t.status IN ('called', 'serving') AND NOT t.by_video
      WHERE q.department_id = $1 AND q.archived_at IS NULL AND c.archived_at IS NULL ORDER BY q.id, c.id`, [departmentId])
   const { rows: next } = await pool.query(
     `SELECT q.prefix, t.number FROM tickets t JOIN queues q ON q.id = t.queue_id
-     WHERE q.department_id = $1 AND t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NOT NULL
+     WHERE q.department_id = $1 AND t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NOT NULL AND NOT t.by_video
      ORDER BY row_number() OVER (PARTITION BY q.id ORDER BY ${LINE_ORDER}), t.joined_at LIMIT 8`, [departmentId])
   return {
     ...department,
@@ -360,7 +360,7 @@ export async function displayBoard(departmentId: number) {
 }
 
 const TICKET_VIEW = `
-  SELECT t.id, t.visit_id, t.number, t.status, t.checked_in_at IS NOT NULL AS "checkedIn", t.advice, q.id AS "queueId", q.name AS queue, q.prefix,
+  SELECT t.id, t.visit_id, t.number, t.status, t.checked_in_at IS NOT NULL AS "checkedIn", t.by_video AS "byVideo", t.advice, q.id AS "queueId", q.name AS queue, q.prefix,
          q.status AS "queueStatus", d.name AS department, d.location, d.color, d.emergency, c.name AS room, CASE WHEN t.slot_at > now() + interval '5 minutes' THEN NULL ELSE l.ahead END AS ahead, to_char(t.slot_at, 'HH24:MI') AS slot, t.slot_at > now() + interval '5 minutes' AS early, p.minutes, p.counters, p.busy,
          d.self_join, o.arrived, o.late, o.opens, o.closes, o.starts_in
   FROM tickets t JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id

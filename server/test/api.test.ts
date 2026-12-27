@@ -482,7 +482,7 @@ test('administrators write the Urdu names, and only in-use names are public', as
 
 test('demo login does not exist outside demo mode', async () => {
   assert.equal(config.demo, false)
-  assert.deepEqual((await call(null, 'GET', '/api/config')).body, { demo: false, texts: false, clerk: null })
+  assert.deepEqual((await call(null, 'GET', '/api/config')).body, { demo: false, payments: null, texts: false, clerk: null })
   assert.equal((await call(null, 'POST', '/api/auth/demo', { role: 'admin' })).status, 404)
 })
 

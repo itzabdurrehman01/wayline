@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { dayName, t } from '../../../mobile/src/lib/language.ts'
 import { useHospital } from '../ui.tsx'
 import { Ask, Choice, dayOf, Empty, For, Loading, Page, Panel, Wrong, year } from './parts.tsx'
@@ -19,24 +19,39 @@ export function Bills() {
   )
 }
 
-const WAYS = { cash: 'cash', card: 'card', online: 'online (test)' }
+const WAYS = { cash: 'cash', card: 'card', online: 'online' }
 const newKey = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 export function BillPage() {
-  const id = Number(useParams().id), { call, demo, person } = useSession(), money = useMoney(), hospital = useHospital()
+  const id = Number(useParams().id), { call, demo, payments, person } = useSession(), money = useMoney(), hospital = useHospital()
   const { data, error, load } = useMine<Bill[]>('/my/bills')
   const [paying, setPaying] = useState(false)
   const work = useWork(), key = useRef(newKey()) // the same for every retry of one payment, so it can only count once
   const b = data?.find((x) => x.id === id)
+  // Back from the payment page. The bank's answer can take a moment, so ask a few times.
+  const back = useSearchParams()[0].has('paid'), [checking, setChecking] = useState(back)
+  useEffect(() => {
+    if (!back) return
+    let gone = false
+    void (async () => {
+      for (let i = 0; i < 6 && !gone; i++) {
+        const { paid } = await call<{ paid: boolean }>(`/my/bills/${id}/settle`, {}).catch(() => ({ paid: false }))
+        if (paid) break
+        await new Promise((r) => setTimeout(r, 3000))
+      }
+      if (!gone) { setChecking(false); void load() }
+    })()
+    return () => { gone = true }
+  }, [back, call, id, load])
   const line = (name: string, value: string, k: string | number) => <tr key={k}><th>{name}</th><td>{value}</td></tr>
   return (
-    <Page title={b?.due === 0 && !b.unpriced ? t('Receipt') : t('Bill')} actions={<><Link className="button no-print" to="/my/bills">{t('All bills')}</Link><button className="no-print" onClick={() => print()}>{t('Print or save as PDF')}</button>{b && b.due > 0 && demo && <button className="primary no-print" onClick={() => setPaying(true)}>{t('Pay online')}</button>}</>}>
-      <Wrong>{error}</Wrong>{!data && !error && <Loading />}{data && !b && <Empty title={t('That bill isn’t in this person’s list.')} />}
+    <Page title={b?.due === 0 && !b.unpriced ? t('Receipt') : t('Bill')} actions={<><Link className="button no-print" to="/my/bills">{t('All bills')}</Link><button className="no-print" onClick={() => print()}>{t('Print or save as PDF')}</button>{b && b.due > 0 && payments && <button className="primary no-print" disabled={work.busy} onClick={() => payments !== 'pretend' ? void work.run(async () => { location.href = (await call<{ url: string }>(`/my/bills/${b.id}/checkout`, {})).url }) : setPaying(true)}>{t('Pay online')}</button>}</>}>
+      <Wrong>{error || (paying ? '' : work.error)}</Wrong>{back && (checking || (b && b.due > 0)) && <p className="my-note" role="status">{t(checking ? 'Checking your payment…' : 'Your payment hasn’t arrived yet. If you paid, it appears here within a few minutes. Don’t pay again.')}</p>}{!data && !error && <Loading />}{data && !b && <Empty title={t('That bill isn’t in this person’s list.')} />}
       {b && <article className="my-paper"><header><div><strong>{hospital && t(hospital.name)}</strong><span>{hospital && t(hospital.address)}</span></div><div><strong>{person}</strong><span>{t('Bill {n}', { n: b.id })}</span><span>{year(b.day)}</span></div></header>
         <table className="my-bill"><tbody>{b.charges.map((c) => line(c.quantity > 1 ? `${t(c.name)} × ${c.quantity}` : t(c.name), c.unitPrice === null ? t('Price to follow') : money(c.unitPrice * c.quantity), c.id))}
           {b.discount > 0 && line(t('Discount'), money(-b.discount), 'discount')}{b.payer && line(t('{name} pays {n}%', { name: b.payer, n: b.payerPercent! }), money(-b.payerShare), 'payer')}
           {b.payments.map((p) => line(`${t(p.kind === 'refund' ? 'Refund by {way}' : 'Paid by {way}', { way: WAYS[p.method] })}, ${dayName(dayOf(p.at))}`, money(p.kind === 'refund' ? p.amount : -p.amount), `p${p.id}`))}</tbody>
           <tfoot>{line(t(state(b)), money(b.due ? Math.abs(b.due) : b.unpriced ? 0 : b.total), 'end')}</tfoot></table>
-        {b.stillHere && <p className="muted">{t('Your visit isn’t finished, so this may change.')}</p>}{b.due > 0 && !demo && <p>{t('Pay at the cashier.')}</p>}{demo && <footer>{t('A demo bill with invented prices. No money was taken.')}</footer>}</article>}
+        {b.stillHere && <p className="muted">{t('Your visit isn’t finished, so this may change.')}</p>}{b.due > 0 && !payments && <p>{t('Pay at the cashier.')}</p>}{demo && <footer>{t('A demo bill with invented prices. No money was taken.')}</footer>}</article>}
       {paying && b && <Ask title={t('Pay {money} in test mode', { money: money(b.due) })} yes={t('Pay in test mode')} no={t('Not now')} busy={work.busy} error={work.error} onClose={() => { setPaying(false); work.setError('') }}
         onYes={async () => { const ok = await work.run(() => call(`/my/bills/${b.id}/pay`, { amount: b.due, key: key.current })); if (ok) key.current = newKey(); await load(); return ok }}><p>{t('This is a pretend payment for the demo. No money moves, and you won’t be asked for a card.')}</p></Ask>}
     </Page>

@@ -17,7 +17,7 @@ const patterns = Object.entries(STAFF).filter(([k]) => k.includes('{')).map(([en
   const source = english.split(/(\{\w+\})/).map((part) => {
     if (!/^\{\w+\}$/.test(part)) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const name = part.slice(1, -1); names.push(name)
-    return /^n\d?$/.test(name) ? '([\\d,.]+)' : '(.+?)' // {n}, {n2}: a number. Anything else: any words.
+    return /^n\d?$/.test(name) ? '([\\d,.:]+)' : '(.+?)' // {n}, {n2}: a number or a time. Anything else: any words.
   }).join('')
   return { fits: new RegExp(`^${source}$`), names, urdu }
 }).sort((a, b) => b.fits.source.length - a.fits.source.length)

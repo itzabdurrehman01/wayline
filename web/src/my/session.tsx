@@ -2,6 +2,7 @@
 import { freshToken, keep, logOut, send, tokenOf } from '../login.ts'
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { io } from 'socket.io-client'
+import { alertsOn, turnOff } from './alerts.ts'
 import { speech, t, type Language } from '../../../mobile/src/lib/language.ts'
 
 export type Me = { id: number; name: string; email: string; role: string; phone: string | null }
@@ -10,12 +11,12 @@ export type Stop = { queueId: number; queue: string; department: string; locatio
 export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
 export type Step = Stop & {
   arrival: Arrival | null; id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped' | 'done' | 'no_show' | 'cancelled'
-  advice: string | null; checkedIn: boolean; queueStatus: string; room: string | null; ahead: number | null; wait: Wait | null; emergency: boolean; slot: string | null; early: boolean
+  advice: string | null; checkedIn: boolean; queueStatus: string; room: string | null; ahead: number | null; wait: Wait | null; emergency: boolean; slot: string | null; early: boolean; byVideo: boolean
 }
 export type Visit = { id: number; code: string; rating: number | null; steps: Step[]; active: Step | null; planned: Stop[] }
 /** Someone this account looks after. The account's owner has no id. */
 export type Person = { id: number | null; name: string; token: string | null }
-export type Appointment = Stop & { id: number; day: string; time: string; today: boolean; lateMinutes: number; lapsed: boolean; calendar: string }
+export type Appointment = Stop & { id: number; day: string; time: string; today: boolean; lateMinutes: number; lapsed: boolean; calendar: string; byVideo: boolean }
 export type HealthNote = { id: number; kind: 'allergy' | 'condition' | 'medicine'; name: string; detail: string; mine: boolean }
 export type TestLine = { name: string; value: string; unit: string; usual: string; outside: boolean }
 export type Health = {
@@ -36,6 +37,7 @@ export type Bill = {
 }
 export type Repeat = { id: number; prescriptionId: number; medicine: string; dose: string; howOften: string; note: string; at: string; status: 'asked' | 'approved' | 'refused' | 'collected' | 'expired'; decidedAt: string | null; decidedBy: string | null; reply: string; queue: string }
 
+export type Payments = 'pretend' | 'sandbox' | 'live' | null
 const KEY = 'wayline.patient-token' // the phone app at /app/ and the tour use the same login
 /** Shared with the phone app at /app/, so a choice made in one holds in the other. */
 const choice = (name: string) => localStorage.getItem(`wayline.app.${name}`)
@@ -45,7 +47,7 @@ export const patientToken = () => tokenOf('patient')
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
 type Alert = { title: string; body: string; about?: string }
 type Session = {
-  me: Me; demo: boolean; guest: boolean; online: boolean; error: string
+  me: Me; demo: boolean; payments: Payments; guest: boolean; online: boolean; error: string
   visit: Visit | null | undefined; people: Person[]; member: number | null; person: string
   select: (id: number | null) => void
   call: <T>(path: string, body?: unknown, method?: string) => Promise<T>
@@ -62,7 +64,7 @@ export const useSession = () => use(Context)!
 
 export function SessionProvider({ onOut, children }: { onOut: () => void; children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
-  const [demo, setDemo] = useState(false)
+  const [demo, setDemo] = useState(false), [payments, setPayments] = useState<Payments>(null)
   const [visit, setVisit] = useState<Visit | null>()
   const [people, setPeople] = useState<Person[]>([])
   const [member, setMember] = useState<number | null>(null)
@@ -74,7 +76,7 @@ export function SessionProvider({ onOut, children }: { onOut: () => void; childr
   const [language, showLanguage] = useState<Language>('en')
   const [large, showLarge] = useState(choice('large') === 'true')
 
-  const out = useCallback(() => { keep('patient', null); onOut() }, [onOut]), leave = useCallback(() => { logOut('patient'); onOut() }, [onOut])
+  const out = useCallback(() => { keep('patient', null); onOut() }, [onOut]), leave = useCallback(() => { void turnOff(); logOut('patient'); onOut() }, [onOut])
   const call = useCallback(async <T,>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> => {
     const lost = () => new ApiError(t('Can’t reach the hospital. Check your connection.'), 0)
     const res = await send('patient', path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => { throw lost() })
@@ -107,8 +109,8 @@ export function SessionProvider({ onOut, children }: { onOut: () => void; childr
   useEffect(() => {
     void (async () => {
       if (choice('language') === 'ur') await applyLanguage('ur')
-      const config = await call<{ demo: boolean }>('/config').catch(() => null)
-      setDemo(!!config?.demo)
+      const config = await call<{ demo: boolean; payments: Payments }>('/config').catch(() => null)
+      setDemo(!!config?.demo); setPayments(config?.payments ?? null)
       try {
         const user = await call<Me>('/auth/me')
         if (user.role !== 'patient') return out()
@@ -133,16 +135,16 @@ export function SessionProvider({ onOut, children }: { onOut: () => void; childr
     socket.on('notify', (a: Alert) => {
       setAlert(a)
       // Only what the patient turned on in Settings, and only when they can't see this page.
-      if (document.hidden && 'Notification' in window && Notification.permission === 'granted') try { new Notification(a.title, { body: a.body }) } catch { /* some phones allow these only from an installed app */ }
+      if (document.hidden && 'Notification' in window && Notification.permission === 'granted') void alertsOn().then((on) => { if (!on) try { new Notification(a.title, { body: a.body }) } catch { /* some phones allow these only from an installed app */ } })
     })
     return () => { socket.off(); socket.close() }
   }, [me, refresh])
 
   const value = useMemo<Session | null>(() => me && ({
-    me, demo, guest: me.email.endsWith('@demo.invalid'), online, error, visit, people, member, person: people.find((p) => p.id === member)?.name ?? me.name, select, call, refresh, tick, alert, dismiss: () => setAlert(null),
+    me, demo, payments, guest: me.email.endsWith('@demo.invalid'), online, error, visit, people, member, person: people.find((p) => p.id === member)?.name ?? me.name, select, call, refresh, tick, alert, dismiss: () => setAlert(null),
     setVisit: (v) => { setVisit(v); void refresh() },
     language, setLanguage: (l) => { choose('language', l); void applyLanguage(l) }, large, setLarge: (on) => { choose('large', String(on)); showLarge(on) }, leave,
-  }), [me, demo, online, error, visit, people, member, select, call, refresh, tick, alert, language, applyLanguage, large, leave])
+  }), [me, demo, payments, online, error, visit, people, member, select, call, refresh, tick, alert, language, applyLanguage, large, leave])
   if (!value) return <main className="center"><p role="status">{error ? <span className="error">{error}</span> : t('Loading…')}</p>{error && <p><button onClick={() => location.reload()}>{t('Try again')}</button></p>}</main>
   return <Context value={value}>{children}</Context>
 }

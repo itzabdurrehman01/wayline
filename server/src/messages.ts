@@ -3,7 +3,7 @@
 export type Language = 'en' | 'ur'
 export type Facts = {
   person?: string | null; token?: string; queue?: string; room?: string | null; minutes?: number
-  day?: string; time?: string; link?: string; app?: boolean; code?: string
+  day?: string; time?: string; link?: string; app?: boolean; code?: string; video?: boolean
 }
 type Words = (f: Facts) => [title: string, body: string]
 
@@ -23,12 +23,12 @@ const MESSAGES = {
     ur: (f) => ['آپ قطار میں ہیں', `ٹوکن ${f.token}، ${f.queue}۔ اپنی باری یہاں دیکھیں: ${f.link}`],
   },
   near: {
-    en: (f) => [f.person ? `Almost ${f.person}’s turn` : 'Almost your turn', `Token ${f.token} is nearly up. Please be near the room.`],
-    ur: (f) => [f.person ? `${f.person} کی باری قریب ہے` : 'آپ کی باری قریب ہے', `ٹوکن ${f.token} کی باری آنے والی ہے۔ براہِ کرم کمرے کے قریب رہیں۔`],
+    en: (f) => [f.person ? `Almost ${f.person}’s turn` : 'Almost your turn', `Token ${f.token} is nearly up. ${f.video ? 'Keep your video visit open.' : 'Please be near the room.'}`],
+    ur: (f) => [f.person ? `${f.person} کی باری قریب ہے` : 'آپ کی باری قریب ہے', `ٹوکن ${f.token} کی باری آنے والی ہے۔ براہِ کرم ${f.video ? 'ویڈیو معائنہ کھلا رکھیں' : 'کمرے کے قریب رہیں'}۔`],
   },
   called: {
-    en: (f) => [f.person ? `It’s ${f.person}’s turn` : 'It’s your turn', `Token ${f.token}, please go to ${f.room}.`],
-    ur: (f) => [f.person ? `${f.person} کی باری آ گئی ہے` : 'آپ کی باری آ گئی ہے', `ٹوکن ${f.token}، براہِ کرم ${f.room} میں جائیں۔`],
+    en: (f) => [f.person ? `It’s ${f.person}’s turn` : 'It’s your turn', f.video ? 'The doctor is ready. Open your video visit now.' : `Token ${f.token}, please go to ${f.room}.`],
+    ur: (f) => [f.person ? `${f.person} کی باری آ گئی ہے` : 'آپ کی باری آ گئی ہے', f.video ? 'ڈاکٹر تیار ہیں۔ اپنا ویڈیو معائنہ ابھی کھولیں۔' : `ٹوکن ${f.token}، براہِ کرم ${f.room} میں جائیں۔`],
   },
   paused: {
     en: (f) => ['Your queue is paused', `${f.queue} is delayed. You keep your place.`],
@@ -47,12 +47,12 @@ const MESSAGES = {
     ur: (f) => [`${f.person ? `${f.person} کی` : 'آپ کی'} قطار بدل گئی ہے`, `اب قطار ${f.queue} کی ہے اور نیا ٹوکن ${f.token} ہے۔ آپ کو کچھ کرنے کی ضرورت نہیں۔`],
   },
   booked: {
-    en: (f) => ['Your appointment is booked', `${f.queue}, ${dayText(f.day!, 'en')} at ${f.time}. Please tell reception when you arrive.`],
-    ur: (f) => ['آپ کی اپائنٹمنٹ طے ہو گئی ہے', `${f.queue}، ${dayText(f.day!, 'ur')}، وقت ${f.time}۔ پہنچنے پر استقبالیہ کو بتائیں۔`],
+    en: (f) => ['Your appointment is booked', `${f.queue}, ${dayText(f.day!, 'en')} at ${f.time}. ${f.video ? 'It’s by video: open Appointments in Wayline 15 minutes before.' : 'Please tell reception when you arrive.'}`],
+    ur: (f) => ['آپ کی اپائنٹمنٹ طے ہو گئی ہے', `${f.queue}، ${dayText(f.day!, 'ur')}، وقت ${f.time}۔ ${f.video ? 'یہ ویڈیو پر ہے: 15 منٹ پہلے وے لائن میں اپائنٹمنٹس کھولیں۔' : 'پہنچنے پر استقبالیہ کو بتائیں۔'}`],
   },
   rebooked: {
-    en: (f) => ['Your appointment has moved', `${f.queue}, now ${dayText(f.day!, 'en')} at ${f.time}. Please tell reception when you arrive.`],
-    ur: (f) => ['آپ کی اپائنٹمنٹ کا وقت بدل گیا ہے', `${f.queue}، اب ${dayText(f.day!, 'ur')}، وقت ${f.time}۔ پہنچنے پر استقبالیہ کو بتائیں۔`],
+    en: (f) => ['Your appointment has moved', `${f.queue}, now ${dayText(f.day!, 'en')} at ${f.time}. ${f.video ? 'It’s by video: open Appointments in Wayline 15 minutes before.' : 'Please tell reception when you arrive.'}`],
+    ur: (f) => ['آپ کی اپائنٹمنٹ کا وقت بدل گیا ہے', `${f.queue}، اب ${dayText(f.day!, 'ur')}، وقت ${f.time}۔ ${f.video ? 'یہ ویڈیو پر ہے: 15 منٹ پہلے وے لائن میں اپائنٹمنٹس کھولیں۔' : 'پہنچنے پر استقبالیہ کو بتائیں۔'}`],
   },
   code: {
     en: (f) => ['Your Wayline code', `${f.code} turns on texts for this number. If you didn’t ask for it, ignore this.`],

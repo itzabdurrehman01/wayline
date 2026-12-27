@@ -58,6 +58,7 @@ function Token({ step }: { step: Step }) {
       <div aria-live="polite"><h2>{title}</h2><p>{detail}</p>{doctor && <p>{doctor}</p>}</div>
       {step.status === 'waiting' && !step.checkedIn && <p className="my-token-note">{t('When you arrive, scan the poster or tell reception. You won’t be called before you check in.')}</p>}
       <div className="acts">
+        {step.byVideo && (step.status === 'called' || step.status === 'serving') && <Link className="button primary" to="/my/video">{t('Open the video visit')}</Link>}
         {step.status === 'waiting' && !step.checkedIn && <a className="button" href="/app/scan"><Icon name="screen" size={18} />{t('Scan to check in')}</a>}
         {(step.status === 'waiting' || step.status === 'skipped') && <button className="ghost" onClick={() => setLeaving(true)}>{t('Leave the queue')}</button>}
       </div>

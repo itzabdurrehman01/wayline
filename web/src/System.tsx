@@ -4,7 +4,7 @@ import { useSend } from './Wards.tsx'
 
 type Problem = { id: number; source: 'server' | 'background' | 'browser' | 'phone'; message: string; place: string; times: number; firstAt: string; lastAt: string }
 type Backup = { id: number; at: string; bytes: number | null; rows: number | null; problem: string; checkedAt: string | null; seconds: number | null }
-type State = { since: string; databaseMs: number; databaseBytes: number; memory: number; screens: number; clock: string | null; problems: Problem[]; backups: Backup[]; backupsOn: boolean; alertsOn: boolean }
+type State = { services: { name: string; state: 'on' | 'test' | 'off'; keys: string }[]; since: string; databaseMs: number; databaseBytes: number; memory: number; screens: number; clock: string | null; problems: Problem[]; backups: Backup[]; backupsOn: boolean; alertsOn: boolean }
 type Connections = { address: string; sharing: number; connections: { id: number; name: string; ending: string; madeAt: string; usedAt: string | null; stoppedAt: string | null; patients: number }[] }
 type Retention = { years: number | null; closed: number; files: number; erasures: { id: number; at: string; files: number }[] }
 
@@ -35,6 +35,10 @@ export function System() {
         <thead><tr><th>What happened</th><th>Where</th><th>Times</th><th>Last</th><th /></tr></thead>
         <tbody>{data.problems.map((p) => <tr key={p.id}><th scope="row" className="wrap">{p.message}</th><td className="wrap">{SOURCE[p.source]}<small>{p.place}</small></td><td>{p.times}</td><td>{when(p.lastAt)}</td>
           <td><button aria-label={`Mark as solved: ${p.message}`} onClick={() => send(`/admin/problems/${p.id}/solved`, {})}>Solved</button></td></tr>)}</tbody></table></div>}
+      <h2>Connected services</h2>
+      <p>Keys are set on the server and never shown here. docs/SERVICES.md explains how to get each one.</p>
+      <div className="scroll"><table><thead><tr><th>Service</th><th>State</th><th>Set on the server</th></tr></thead>
+        <tbody>{data.services.map((s) => <tr key={s.name}><th scope="row">{s.name}</th><td>{{ on: 'On', test: 'Test mode', off: 'Off' }[s.state]}</td><td className="wrap">{s.keys || 'Nothing needed'}</td></tr>)}</tbody></table></div>
       <div className="heading"><h2>Backups</h2>{data.backupsOn && <button disabled={busy} onClick={async () => { setBusy(true); await send('/admin/system/backup', {}); setBusy(false) }}>{busy ? 'Backing up…' : 'Back up now'}</button>}</div>
       <p>Every night the whole database is saved in one encrypted file. It’s then restored beside the real one, and every table is compared. A backup counts as good only when they match.</p>
       {!data.backupsOn ? <p className="notice-line">Backups aren’t set up on this server. The guide in DEPLOY.md shows how.</p> : !data.backups.length ? <p>The first one is made tonight, or when you press the button.</p> : <div className="scroll"><table>

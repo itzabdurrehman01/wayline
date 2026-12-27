@@ -3,6 +3,7 @@ import QRCode from 'qrcode'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { dayName, t, type Language } from '../../../mobile/src/lib/language.ts'
+import { alertsOn, canAlert, turnOff, turnOn } from './alerts.ts'
 import { ThemeButton, useHospital } from '../ui.tsx'
 import { Ask, Choice, dayOf, For, Loading, Page, Panel, Wrong, year } from './parts.tsx'
 import { ltr, useMine, useSession, useWork, type Health, type Person } from './session.tsx'
@@ -71,7 +72,8 @@ export function Settings() {
   const { language, setLanguage, large, setLarge, call, demo, guest, member, leave } = useSession()
   const [saved, setSaved] = useState<Saved | null>(null), [phone, setPhone] = useState(''), [code, setCode] = useState('')
   const [closing, setClosing] = useState(false), [password, setPassword] = useState('')
-  const [alerts, setAlerts] = useState(() => 'Notification' in window ? Notification.permission : 'denied')
+  const [alerts, setAlerts] = useState<'on' | 'off' | 'blocked'>(() => 'Notification' in window && Notification.permission === 'denied' ? 'blocked' : 'off'), alarm = useWork()
+  useEffect(() => { void alertsOn().then((on) => { if (on) setAlerts('on') }) }, [])
   const { data: privacy, setData: setPrivacy, error, load } = useMine<Privacy>('/my/privacy')
   const texts = useWork(), own = useWork(), end = useWork()
   useEffect(() => { call<Saved>('/my/settings').then((s) => { setSaved(s); setPhone(s.phone ?? '') }).catch(() => {}) }, [call])
@@ -85,8 +87,10 @@ export function Settings() {
       <div className="my-cards">
         <Panel title={t('Language')}><Choice label={t('Language')} options={{ en: 'English', ur: 'اردو' } as Record<Language, string>} value={language} onChange={setLanguage} />{language === 'ur' && <p className="muted">{t('The Urdu is a draft and hasn’t been checked by a professional translator.')}</p>}</Panel>
         <Panel title={t('How it looks')}><Choice label={t('Text size')} options={{ normal: t('Normal text'), large: t('Large text') }} value={large ? 'large' : 'normal'} onChange={(v) => setLarge(v === 'large')} /><p className="inline"><ThemeButton />{t('Light or dark')}</p></Panel>
-        <Panel title={t('Alerts on this computer')}><p>{t('Get told when it’s your turn, even when this page is behind another window. Keep the page open.')}</p>
-          {alerts === 'granted' ? <p className="ok">{t('Alerts are on.')}</p> : alerts === 'denied' ? <p className="muted">{t('Your browser blocks alerts from this site. You can allow them in its settings.')}</p> : <button onClick={async () => setAlerts(await Notification.requestPermission())}>{t('Turn on alerts')}</button>}</Panel>
+        <Panel title={t('Alerts on this device')}><p>{t('Get told when it’s your turn, even after you close this page.')}</p><Wrong>{alarm.error}</Wrong>
+          {!canAlert() ? <p className="muted">{t('This browser can’t show alerts. On an iPhone, add Wayline to your home screen first.')}</p> : alerts === 'on' ? <><p className="ok">{t('Alerts are on.')}</p><button disabled={alarm.busy} onClick={() => void alarm.run(async () => { await turnOff(call); setAlerts('off') })}>{t('Turn off alerts')}</button></>
+            : alerts === 'blocked' ? <p className="muted">{t('Your browser blocks alerts from this site. You can allow them in its settings.')}</p>
+            : <button disabled={alarm.busy} onClick={() => void alarm.run(async () => setAlerts(await turnOn(call)))}>{t('Turn on alerts')}</button>}</Panel>
         {saved?.textsOn && <Panel title={t('Text messages')}><p>{t('Get a text when your turn is near, when you’re called and about your appointments. Health results are never texted.')}{demo && ` ${t('This is a demo, so no text is really sent.')}`}</p>
           {saved.texts ? <><p>{t('Texts go to {phone}.', { phone: ltr(saved.phone!) })}</p><button disabled={texts.busy} onClick={() => setTexts(false)}>{t('Turn off texts')}</button></>
             : saved.confirming ? <form className="my-form" onSubmit={(e) => { e.preventDefault(); void texts.run(async () => { setSaved(await call<Saved>('/my/settings/confirm', { code: code.trim() })); setCode('') }) }}><p>{t('We sent a code to {phone}. Enter it to turn on texts.', { phone: ltr(saved.confirming) })}</p><label>{t('6-digit code')}<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} minLength={6} required value={code} onChange={(e) => setCode(e.target.value)} dir="ltr" /></label><button className="primary" disabled={texts.busy}>{t('Confirm number')}</button><button type="button" onClick={() => { setCode(''); texts.setError(''); setSaved({ ...saved, confirming: undefined }) }}>{t('Use another number')}</button></form>

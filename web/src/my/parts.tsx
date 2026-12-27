@@ -38,6 +38,7 @@ export function Ask({ title, yes, no = t('Go back'), busy, error, onYes, onClose
 }
 
 export function headline(step: Step): [string, string] {
+  if (step.byVideo && step.status !== 'skipped') return step.status === 'waiting' ? [step.ahead === 0 ? t('You’re next') : t('You’re in line'), t('Keep this page open. The doctor will call you by video.')] : [t('The doctor is ready'), t('Open your video visit now.')]
   if (step.status === 'called') return [t('Go to {room}', { room: step.room ?? '' }), t('It’s your turn. The staff are expecting you.')]
   if (step.status === 'serving') return [t('You’re being seen'), t(step.room ?? '')]
   if (step.status === 'skipped') return [t('Your turn was skipped'), t('Ask the staff to put you back in the queue.')]

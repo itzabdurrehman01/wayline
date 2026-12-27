@@ -18,6 +18,7 @@ if (config.demo) {
   await upgradeDemo() // before seeding, which looks for its own names
   await seed()
   await seedNotices()
+  await pool.query(`UPDATE queues SET video = true WHERE prefix IN ('A', 'B', 'C') AND book_from IS NOT NULL`) // sample hospitals made before video visits
   await addDemoBranch().then(stockDemoBranch).catch((e) => console.error('Second branch not added:', e.message))
   await seedHistory().catch((e) => console.error('Sample history not added:', e.message))
 }

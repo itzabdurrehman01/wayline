@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { dayName, place, t } from '../../../mobile/src/lib/language.ts'
 import type { Department } from '../api.ts'
 import { Icon, lineStyle, useBranch, useHospital } from '../ui.tsx'
-import { arrivalWords, Ask, Empty, For, Loading, Page, Panel, waitWords, Wrong } from './parts.tsx'
+import { arrivalWords, Ask, Choice, Empty, For, Loading, Page, Panel, waitWords, Wrong } from './parts.tsx'
 import { useMine, useSession, useWork, type Appointment, type Visit } from './session.tsx'
 
 type Queue = Department['queues'][number]
@@ -68,7 +68,7 @@ export function Book() {
   const { departments } = useDoctors()
   const { data: days, error, load } = useMine<{ day: string; times: string[] }[]>(`/queues/${queueId}/slots`, { person: false })
   const [picked, setPicked] = useState({ day: '', time: '' })
-  const work = useWork()
+  const work = useWork(), [byVideo, setByVideo] = useState(false)
   const d = departments?.find((x) => x.queues.some((y) => y.id === queueId)), q = d?.queues.find((x) => x.id === queueId)
   const day = days?.find((x) => x.day === picked.day) ?? days?.[0]
   const grid = useMemo(() => {
@@ -78,7 +78,7 @@ export function Book() {
   }, [])
   const last = days?.at(-1)?.day ?? ''
   const save = async () => {
-    const ok = await work.run(async () => { await call(move ? `/my/appointments/${move}/move` : '/my/appointments', { queueId, day: day!.day, time: picked.time, ...(!move && { memberId: member }) }) })
+    const ok = await work.run(async () => { await call(move ? `/my/appointments/${move}/move` : '/my/appointments', { queueId, day: day!.day, time: picked.time, ...(!move && { memberId: member, byVideo: byVideo && !!q?.video }) }) })
     if (ok) go('/my/appointments', { state: { saved: move ? 'moved' : 'booked' } }); else { setPicked({ day: day?.day ?? '', time: '' }); void load() } // someone else may have taken it
   }
   const parts = ([['Morning', '00', '12'], ['Afternoon', '12', '17'], ['Evening', '17', '24']] as const).map(([name, from, to]) => ({ name, times: day?.times.filter((x) => x >= from && x < to) ?? [] })).filter((x) => x.times.length)
@@ -97,9 +97,10 @@ export function Book() {
         </div>
         <aside><Panel title={move ? t('Your new time') : t('Your appointment')} className="lined">
           <dl className="my-facts"><div><dt>{t('Who')}</dt><dd>{person}</dd></div><div><dt>{t('With')}</dt><dd>{q ? t(q.name) : ''}</dd></div><div><dt>{t('Day')}</dt><dd>{dayName(day.day)}</dd></div><div><dt>{t('Time')}</dt><dd>{picked.time || t('Choose a time')}</dd></div></dl>
+          {!move && q?.video && <Choice label={t('How')} options={{ here: t('At the hospital'), video: t('By video') }} value={byVideo ? 'video' : 'here'} onChange={(x) => setByVideo(x === 'video')} />}
           <Wrong>{work.error}</Wrong>
           <button className="primary big" disabled={work.busy || !picked.time} onClick={() => void save()}>{!picked.time ? t('Choose a time') : move ? t('Move to {day} at {time}', { day: dayName(day.day), time: picked.time }) : t('Book {day} at {time}', { day: dayName(day.day), time: picked.time })}</button>
-          <p className="muted">{t('Check in when you arrive and you’ll go next once your time comes. If you’re more than 15 minutes late, you join the end of the line, unless you tell us in the app.')}</p>
+          <p className="muted">{byVideo && q?.video ? t('Open Appointments 15 minutes before your time and press “Join by video”. You need a camera and a microphone.') : t('Check in when you arrive and you’ll go next once your time comes. If you’re more than 15 minutes late, you join the end of the line, unless you tell us in the app.')}</p>
         </Panel></aside>
       </div>}
     </Page>
@@ -107,7 +108,7 @@ export function Book() {
 }
 
 export function Appointments({ saved }: { saved?: string }) {
-  const { call } = useSession()
+  const { call, refresh, demo } = useSession(), go = useNavigate(), join = useWork()
   const { data: list, setData, error, load } = useMine<Appointment[]>('/my/appointments')
   const [asking, setAsking] = useState<{ a: Appointment; about: 'late' | 'cancel' } | null>(null)
   const [minutes, setMinutes] = useState(10)
@@ -117,14 +118,15 @@ export function Appointments({ saved }: { saved?: string }) {
   return (
     <Page title={t('Appointments')} about={<><For />{t('Move, cancel, or tell us you’re running late.')}</>} actions={<Link className="button primary" to="/my/doctors">{t('Book another')}</Link>}>
       {saved && <p className="my-note" role="status">{t(saved === 'moved' ? 'Moved. Your old time is free for someone else.' : 'Booked. We’ll remind you about an hour before.')}</p>}
-      <Wrong>{error}</Wrong>{!list && !error && <Loading />}
+      <Wrong>{error || join.error}</Wrong>{demo && list?.some((a) => a.byVideo) && <p className="my-demo"><span>{t('In the demo you can join a video visit at once. Normally it opens 15 minutes before.')}</span></p>}{!list && !error && <Loading />}
       {list?.length === 0 && <Empty title={t('No appointments yet.')}><p>{t('Book a time with a doctor and it appears here.')}</p><Link className="button primary" to="/my/doctors">{t('Find a doctor')}</Link></Empty>}
       <ul className="my-appointments">{list?.map((a) => <li key={a.id} style={lineStyle(a.color)}>
         <p className="my-date"><b>{Number(a.day.slice(8))}</b><span>{dayName(a.day, false).split(' ').slice(1).join(' ')}</span><span>{a.today ? t('Today') : dayName(a.day).split(' ')[0]}</span></p>
-        <div><h2 dir="ltr">{a.time}</h2><strong>{t(a.queue)}</strong><span>{place(a.department, a.location)}</span>
+        <div><h2 dir="ltr">{a.time}</h2><strong>{t(a.queue)}</strong><span>{a.byVideo ? t('By video') : place(a.department, a.location)}</span>
           {a.lapsed ? <p className="my-warn">{t('Your time has passed. Check in when you arrive and you’ll join the end of the line.')}</p> : a.lateMinutes > 0 && <p>{t('We’ve told them you’re about {n} min late. Your turn is kept.', { n: a.lateMinutes })}</p>}</div>
         <div className="acts">
-          {a.today && <a className="button primary" href="/app/scan">{t('Scan to check in')}</a>}
+          {a.byVideo && <button className="primary" disabled={join.busy} onClick={() => void join.run(async () => { await call(`/my/appointments/${a.id}/join`, {}); await refresh(); go('/my/video') })}>{t('Join by video')}</button>}
+          {a.today && !a.byVideo && <a className="button primary" href="/app/scan">{t('Scan to check in')}</a>}
           {a.today && !a.lapsed && <button onClick={() => setAsking({ a, about: 'late' })}>{t('I’m running late')}</button>}
           <Link className="button" to={`/my/book/${a.queueId}?move=${a.id}`}>{t('Move')}</Link>
           <a className="button" href={`/api${a.calendar}`}>{t('Add to calendar')}</a>

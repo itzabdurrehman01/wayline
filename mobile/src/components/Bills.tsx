@@ -10,7 +10,7 @@ import { Body, Bold, Button, C, Title } from './ui'
 export function useBills() {
   const { call, member, visit } = useSession()
   const [bills, setBills] = useState<Bill[] | null>(null)
-  const [setup, setSetup] = useState({ currency: 'USD', demo: false })
+  const [setup, setSetup] = useState({ currency: 'USD', demo: false, payments: null as string | null })
   const [error, setError] = useState('')
   const shown = useRef(member)
   const load = useCallback(async () => {
@@ -22,9 +22,9 @@ export function useBills() {
   useEffect(() => { shown.current = member; setBills(null) }, [member])
   useEffect(() => { void load() }, [load, visit])
   useEffect(() => {
-    Promise.all([call<{ currency: string }>('/currency'), call<{ demo: boolean }>('/config')]).then(([c, d]) => setSetup({ currency: c.currency, demo: d.demo })).catch(() => {})
+    Promise.all([call<{ currency: string }>('/currency'), call<{ demo: boolean; payments: string | null }>('/config')]).then(([c, d]) => setSetup({ currency: c.currency, demo: d.demo, payments: d.payments })).catch(() => {})
   }, [call])
-  return { bills, error, load, demo: setup.demo, money: (cents: number) => moneyText(cents, setup.currency) }
+  return { bills, error, load, demo: setup.demo, payments: setup.payments, money: (cents: number) => moneyText(cents, setup.currency) }
 }
 
 /** On the home screen, only when there is something to pay. */

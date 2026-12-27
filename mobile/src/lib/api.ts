@@ -19,6 +19,7 @@ export type Step = Stop & {
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped' | 'done' | 'no_show' | 'cancelled'
   advice: string | null; checkedIn: boolean; queueStatus: string; room: string | null; ahead: number | null; wait: Wait | null
   emergency: boolean // the sickest go first, so there's no place in line to show
+  byVideo: boolean
   slot: string | null; early: boolean // booked for this time, and whether it's still to come
 }
 export type Visit = { id: number; code: string; rating: number | null; steps: Step[]; active: Step | null; planned: Stop[] }

@@ -23,6 +23,7 @@ export const queueBody = z.object({
   hours: z.array(z.object({ weekday: z.number().int().min(0).max(6), opens: time, closes: time })
     .refine((h) => h.closes > h.opens, 'Closing time must be after opening time.')).max(7).default([]),
   rota: z.boolean().default(false), // hours come from the rota instead of `hours`
+  video: z.boolean().default(false), // appointments can be by video
   booking: z.object({ from: time, to: time, minutes: z.number().int().min(5).max(240) })
     .refine((b) => b.to > b.from, 'The last appointment must be after the first.').nullable().default(null),
 })
@@ -39,7 +40,7 @@ export async function readSetup() {
     `SELECT id, name, location, color, self_join AS "selfJoin", kind, emergency, branch_id AS "branchId" FROM departments WHERE archived_at IS NULL ORDER BY id`)
   const { rows: queues } = await pool.query(
     `SELECT q.id, q.department_id AS "departmentId", q.name, q.detail, q.prefix, q.daily_limit AS "dailyLimit", q.default_minutes AS minutes, q.rota,
-       CASE WHEN q.book_from IS NOT NULL THEN json_build_object('from', to_char(q.book_from, 'HH24:MI'), 'to', to_char(q.book_to, 'HH24:MI'), 'minutes', q.slot_minutes) END AS booking,
+       CASE WHEN q.book_from IS NOT NULL THEN json_build_object('from', to_char(q.book_from, 'HH24:MI'), 'to', to_char(q.book_to, 'HH24:MI'), 'minutes', q.slot_minutes) END AS booking, q.video,
        (SELECT coalesce(json_agg(json_build_object('id', c.id, 'name', c.name) ORDER BY c.id), '[]') FROM counters c WHERE c.queue_id = q.id AND c.archived_at IS NULL) AS rooms,
        (SELECT coalesce(json_agg(json_build_object('weekday', h.weekday, 'opens', to_char(h.opens, 'HH24:MI'), 'closes', to_char(h.closes, 'HH24:MI')) ORDER BY h.weekday), '[]')
         FROM queue_hours h WHERE h.queue_id = q.id) AS hours
@@ -93,12 +94,12 @@ async function saveRooms(db: pg.PoolClient, queueId: number, rooms: { id?: numbe
 export const saveQueue = (queueId: number | null, b: z.infer<typeof queueBody>): Promise<number> => tx(async (db) => {
   const { rowCount: department } = await db.query('SELECT 1 FROM departments WHERE id = $1 AND archived_at IS NULL FOR SHARE', [b.departmentId])
   need(department, 'department')
-  const values = [b.departmentId, b.name, b.detail, b.prefix, b.dailyLimit, b.minutes, b.booking?.from ?? null, b.booking?.to ?? null, b.booking?.minutes ?? 30, b.rota]
+  const values = [b.departmentId, b.name, b.detail, b.prefix, b.dailyLimit, b.minutes, b.booking?.from ?? null, b.booking?.to ?? null, b.booking?.minutes ?? 30, b.rota, !!b.booking && b.video]
   const { rows, rowCount } = queueId === null
-    ? await db.query(`INSERT INTO queues (department_id, name, detail, prefix, daily_limit, default_minutes, book_from, book_to, slot_minutes, rota, qr_token) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+    ? await db.query(`INSERT INTO queues (department_id, name, detail, prefix, daily_limit, default_minutes, book_from, book_to, slot_minutes, rota, video, qr_token) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
         [...values, randomBytes(16).toString('hex')])
     : await db.query(`UPDATE queues SET department_id = $1, name = $2, detail = $3, prefix = $4, daily_limit = $5, default_minutes = $6,
-        book_from = $7, book_to = $8, slot_minutes = $9, rota = $10 WHERE id = $11 AND archived_at IS NULL RETURNING id`, [...values, queueId])
+        book_from = $7, book_to = $8, slot_minutes = $9, rota = $10, video = $11 WHERE id = $12 AND archived_at IS NULL RETURNING id`, [...values, queueId])
   need(rowCount, 'queue')
   const saved: number = rows[0].id
   await saveRooms(db, saved, b.rooms)

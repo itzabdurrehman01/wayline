@@ -30,7 +30,7 @@ export async function autopilotUser(): Promise<User> {
 /** One round: at most two moves, so visitors can follow what happens. */
 export async function step(actor: User) {
   const { rows: rooms } = await pool.query(
-    `SELECT q.id AS "queueId", q.prefix, c.id AS "roomId", t.id AS "ticketId", t.status,
+    `SELECT q.id AS "queueId", q.prefix, c.id AS "roomId", t.id AS "ticketId", t.status, t.by_video AS video,
             extract(epoch FROM now() - coalesce(t.started_at, t.called_at))::int AS seconds,
             (SELECT count(*)::int FROM tickets w WHERE w.queue_id = q.id AND w.day = current_date AND w.status = 'waiting' AND w.checked_in_at IS NOT NULL) AS waiting
      FROM queues q JOIN counters c ON c.queue_id = q.id AND c.archived_at IS NULL
@@ -41,6 +41,8 @@ export async function step(actor: User) {
   const queueId = (prefix: string) => rooms.find((r) => r.prefix === prefix)?.queueId as number | undefined
   const moves: (() => Promise<void>)[] = []
   for (const r of rooms) {
+    // A visitor trying a video visit gets five minutes, enough to open the doctor's side in another window.
+    if (r.video && r.seconds < 300) continue
     if (r.status === 'called' && r.seconds > 5) moves.push(async () => announce(await act(actor, r.ticketId, 'start')))
     else if (r.status === 'serving' && r.seconds > (CLINICS.includes(r.prefix) ? 22 : 14) + (r.ticketId % 9)) moves.push(async () => {
       // RA and RP are at the second branch, which sends its blood tests to the main hospital on other days.
@@ -91,7 +93,7 @@ export async function step(actor: User) {
   // Sample patients who booked turn up around their time, except in the tour's queue,
   // where one would push in front of the visitor.
   const { rows: here } = await pool.query(
-    `SELECT a.id FROM appointments a JOIN queues q ON q.id = a.queue_id WHERE q.prefix <> 'A' AND a.status = 'booked' AND a.patient_id IS NULL AND a.day = current_date AND a.at BETWEEN localtime - interval '14 minutes' AND localtime LIMIT 2`)
+    `SELECT a.id FROM appointments a JOIN queues q ON q.id = a.queue_id WHERE q.prefix <> 'A' AND a.status = 'booked' AND a.patient_id IS NULL AND NOT a.by_video AND a.day = current_date AND a.at BETWEEN localtime - interval '14 minutes' AND localtime LIMIT 2`)
   for (const a of here) moves.push(async () => announce(await arrive(actor, a.id)))
   for (const move of moves.sort(() => Math.random() - 0.5).slice(0, 2)) {
     // A visitor may get there first, or the queue may be full. Try again next round.
