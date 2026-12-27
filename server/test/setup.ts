@@ -5,6 +5,8 @@ const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgr
 const file = path.basename(process.argv[1]).split('.')[0]
 url.pathname = url.pathname.replace(/_test$/, `_${file}_test`)
 process.env.DATABASE_URL = url.href
+// Keys in this computer's .env must not reach the tests.
+process.env.CLERK_PUBLISHABLE_KEY = process.env.CLERK_SECRET_KEY = process.env.MONITOR_KEY = ''
 // It's always about noon at the test hospital, so tests about "20 minutes ago" never cross midnight.
 const ahead = 12 - new Date().getUTCHours()
 process.env.HOSPITAL_TZ = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`

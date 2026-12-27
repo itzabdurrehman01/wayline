@@ -36,7 +36,7 @@ export default function ClerkEntry({ publishableKey, ...props }: Props & { publi
   const { theme } = useTheme()
   const dark = theme === 'dark'
   return (
-    <ClerkProvider publishableKey={publishableKey} appearance={{ variables: { colorPrimary: props.color, borderRadius: '10px', fontFamily: 'Plus Jakarta Sans Variable, sans-serif', ...(dark && { colorBackground: '#0d2a26', colorForeground: '#e9f5f1', colorInput: '#061b18', colorInputForeground: '#e9f5f1' }) } }}>
+    <ClerkProvider publishableKey={publishableKey} telemetry={false} appearance={{ elements: { footerAction__signIn: { display: 'none' }, footerAction__signUp: { display: 'none' } }, variables: { colorPrimary: props.color, colorPrimaryForeground: '#ffffff', borderRadius: '10px', fontFamily: 'Plus Jakarta Sans Variable, sans-serif', ...(dark && { colorBackground: '#0d2a26', colorForeground: '#e9f5f1', colorInput: '#061b18', colorInputForeground: '#e9f5f1' }) } }}>
       <ClerkLoading><p>Loading the login…</p></ClerkLoading>
       <ClerkLoaded><Exchange {...props} /></ClerkLoaded>
     </ClerkProvider>
