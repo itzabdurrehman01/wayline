@@ -58,7 +58,7 @@ export function createApp(demo = config.demo) {
   app.use(helmet({ contentSecurityPolicy: { directives: {
     upgradeInsecureRequests: null,
     // In a browser, the patient app's QR scanner fetches its decoder from here.
-    connectSrc: ["'self'", 'https://fastly.jsdelivr.net', ...(clerkAt ? [clerkAt, guards] : [])],
+    connectSrc: ["'self'", 'https://fastly.jsdelivr.net', ...(clerkAt ? [clerkAt, `${guards}:*`] : [])],
     scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(clerkAt ? [clerkAt, robots, guards] : [])],
     ...(clerkAt && { imgSrc: ["'self'", 'data:', 'https://img.clerk.com'], frameSrc: ["'self'", robots, guards], workerSrc: ["'self'", 'blob:'] }),
   } } }), cors({ origin: config.webOrigins }), express.json({ limit: '20kb' }))
