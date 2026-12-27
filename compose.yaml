@@ -12,6 +12,9 @@ services:
       BACKUP_KEY: ${BACKUP_KEY:-}
       ALERT_EMAIL: ${ALERT_EMAIL:-}
       HOSPITAL_TZ: ${HOSPITAL_TZ:-UTC}
+      TURN_URL: ${TURN_URL:-}
+      TURN_SECRET: ${TURN_SECRET:-}
+      VIDEO_RELAY_ONLY: ${VIDEO_RELAY_ONLY:-}
     depends_on:
       db: { condition: service_healthy }
   db:
@@ -24,5 +27,26 @@ services:
       test: ["CMD-SHELL", "pg_isready -U postgres -d hospital_queue"]
       interval: 2s
       retries: 30
+  # Carries video visits on networks that block direct calls: docker compose --profile relay up
+  # It can't open or keep a call, because the two browsers encrypt it. See docs/SERVICES.md.
+  relay:
+    image: coturn/coturn:4.7-alpine
+    profiles: [relay]
+    ports: ["3478:3478/udp", "3478:3478/tcp", "49160-49200:49160-49200/udp"]
+    environment:
+      TURN_SECRET: ${TURN_SECRET:-only-for-this-computer}
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
+    # The relay may reach only itself and the public internet, never the network it stands in.
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        me=$$(hostname -i | cut -d' ' -f1)
+        exec turnserver -n --log-file=stdout --fingerprint --no-cli --no-multicast-peers --no-tls --no-dtls \
+          --use-auth-secret --static-auth-secret="$$TURN_SECRET" --realm=wayline --stale-nonce=600 \
+          --listening-port=3478 --min-port=49160 --max-port=49200 --user-quota=8 --total-quota=40 \
+          $${TURN_EXTERNAL_IP:+--external-ip=$$TURN_EXTERNAL_IP/$$me} --allowed-peer-ip=$$me \
+          --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255 \
+          --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 \
+          --denied-peer-ip=192.168.0.0-192.168.255.255
 volumes:
   data:

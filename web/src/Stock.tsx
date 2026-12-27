@@ -3,19 +3,19 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, dayName, HOUSE, useLive, type User } from './api.ts'
 import { Confirm } from './Console.tsx'
-import { useHospital } from './ui.tsx'
+import { useDemo, useHospital } from './ui.tsx'
 import { Dialog, useSend } from './Wards.tsx'
 
 type Batch = { id: number; number: string; expires: string; packs: number; expired: boolean; soon: boolean }
 type Medicine = { kept: boolean; elsewhere: { branch: string; packs: number }[]; id: number; name: string; supplierId: number | null; supplier: string | null; reorderAt: number; reorderTo: number; packs: number; coming: number; batches: Batch[] }
-type Order = { id: number; number: string; supplier: string; at: string; by: string; lines: number; packs: number; received: number; status: 'ordered' | 'received' | 'closed' }
+type Order = { id: number; number: string; supplier: string; at: string; by: string; lines: number; packs: number; received: number; status: 'ordered' | 'received' | 'closed'; sentAt: string | null; answeredAt: string | null; expectedOn: string | null }
 type Move = { id: number; at: string; change: number; kind: keyof typeof KINDS; note: string; medicine: string; number: string; by: string }
 type Supplier = { id: number; name: string; phone: string; email: string }
 type Line = { medicineId: number; name: string; supplierId: number | null; packs: number }
 type StockData = { branch: number; branches: { id: number; name: string }[]; medicines: Medicine[]; orders: Order[]; moves: Move[]; suppliers: Supplier[]; suggestions: Line[] }
 
 const KINDS = { received: 'Received', given: 'Given to a patient', counted: 'Counted', thrown: 'Thrown away', moved: 'Moved between branches' }
-const STATUS = { ordered: 'On its way', received: 'All here', closed: 'Closed, not all came' }
+const STATUS = { ordered: 'Waiting for delivery', received: 'All here', closed: 'Closed, not all came' }
 const packs = (n: number) => `${n} ${n === 1 ? 'pack' : 'packs'}`
 const longDay = (day: string) => dayName(day, { day: 'numeric', month: 'short', year: 'numeric' })
 const when = (at: string) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -62,7 +62,7 @@ export function StockRoom({ user }: { user: User }) {
           {attention.length ? <ul className="rows">{attention.map(({ m, b }) => <li key={b.id}><span><strong>{m.name}</strong><small>{packs(b.packs)}, batch {b.number}</small>{b.expired ? <em>Expired {longDay(b.expires)}</em> : `Expires ${longDay(b.expires)}`}</span>
             {mine && b.expired && <button aria-label={`Throw away ${m.name}, batch ${b.number}`} onClick={() => send(`/stock/batches/${b.id}/throw`, { reason: 'Expired' })}>Thrown away</button>}</li>)}</ul> : <p>Nothing expires in the next 60 days.</p>}
           <h2 className="next">Orders on their way</h2>
-          {open.length ? <ul className="rows">{open.map((o) => <li key={o.id}><span><strong>{o.number}, {o.supplier}</strong><small>{o.received} of {packs(o.packs)} here. Ordered {when(o.at)}</small></span><Link className="button" aria-label={`Open ${o.number}`} to={`/stock/orders/${o.id}`}>{mine ? 'Receive' : 'Open'}</Link></li>)}</ul> : <p>No orders are open.</p>}
+          {open.length ? <ul className="rows">{open.map((o) => <li key={o.id}><span><strong>{o.number}, {o.supplier}</strong><small>{o.received} of {packs(o.packs)} here. Ordered {when(o.at)}</small>{o.expectedOn ? <small>Expected {longDay(o.expectedOn)}</small> : o.answeredAt ? <small className="error">The supplier can’t deliver it</small> : o.sentAt ? <small>Sent, no answer yet</small> : <small>Not sent yet</small>}</span><Link className="button" aria-label={`Open ${o.number}`} to={`/stock/orders/${o.id}`}>{mine ? 'Receive' : 'Open'}</Link></li>)}</ul> : <p>No orders are open.</p>}
           {ended.length > 0 && <details><summary>Finished in the last two weeks ({ended.length})</summary><ul className="rows">{ended.map((o) => <li key={o.id}><span><strong>{o.number}, {o.supplier}</strong><small>{STATUS[o.status]}</small></span><Link className="button" aria-label={`Open ${o.number}`} to={`/stock/orders/${o.id}`}>Open</Link></li>)}</ul></details>}
         </section>
       </div>
@@ -89,27 +89,31 @@ export function StockRoom({ user }: { user: User }) {
   )
 }
 
-type FullOrder = Order & { branchId: number; branch: string; branchAddress: string; branchPhone: string; phone: string; email: string; lines: { medicineId: number; name: string; packs: number; received: number }[]; arrived: { id: number; at: string; packs: number; name: string; number: string; expires: string; by: string }[] }
+type FullOrder = Order & { canSend: boolean; sentTo: string | null; answer: string;  branchId: number; branch: string; branchAddress: string; branchPhone: string; phone: string; email: string; lines: { medicineId: number; name: string; packs: number; received: number }[]; arrived: { id: number; at: string; packs: number; name: string; number: string; expires: string; by: string }[] }
 /** The page to send to the supplier, and where a delivery is checked in. */
 export function StockOrder({ user }: { user: User }) {
   const { id } = useParams()
   const { data: o, error, reload } = useLive<FullOrder>(`/stock/orders/${id}`, [HOUSE])
   const { problem, send } = useSend(reload)
   const [line, setLine] = useState<FullOrder['lines'][number] | null>(null)
-  const [closing, setClosing] = useState(false)
-  const hospital = useHospital()
+  const [closing, setClosing] = useState(false), [link, setLink] = useState(''), [sending, setSending] = useState(false)
+  const hospital = useHospital(), demo = useDemo()
   if (!o) return <p>{error || 'Loading…'}</p>
   const open = o.status === 'ordered', mine = user.role === 'staff' && user.can.includes('stock')
   return (
     <article className="summary">
-      <div className="no-print actions"><Link className="button" to={`/stock?branch=${o.branchId}`}>Back to stock</Link><button onClick={() => print()}>Print order</button>{open && mine && <button onClick={() => setClosing(true)}>The rest isn’t coming</button>}</div>
+      <div className="no-print actions"><Link className="button" to={`/stock?branch=${o.branchId}`}>Back to stock</Link>{open && mine && o.email && o.canSend && <button className={o.sentAt ? '' : 'primary'} disabled={sending} onClick={async () => { setSending(true); const made = await send(`/stock/orders/${o.id}/send`, {}); if (made?.link) setLink(made.link); setSending(false) }}>{sending ? 'Sending…' : o.sentAt ? 'Send again' : 'Send to supplier'}</button>}<button onClick={() => print()}>Print order</button>{open && mine && <button onClick={() => setClosing(true)}>The rest isn’t coming</button>}</div>
       <header><h1>Order {o.number}</h1><p>{[hospital?.name, hospital?.address, hospital?.phone].filter(Boolean).join(', ')}</p></header>
       <p>To <strong>{o.supplier}</strong><br />{[o.phone, o.email].filter(Boolean).join(', ')}</p><p>Deliver to <strong>{o.branch}</strong>{[o.branchAddress, o.branchPhone].filter(Boolean).map((x) => `, ${x}`)}</p><p>Ordered {when(o.at)} by {o.by}. {STATUS[o.status]}.</p>
       {(problem || error) && <p className="error no-print" role="alert">{problem || error}</p>}
       <table><thead><tr><th>Medicine</th><th>Ordered</th><th>Here</th><th className="no-print" /></tr></thead>
         <tbody>{o.lines.map((l) => <tr key={l.medicineId}><th scope="row">{l.name}</th><td>{l.packs}</td><td>{l.received}</td><td className="no-print">{open && mine && l.received < l.packs && <button aria-label={`Receive ${l.name}`} onClick={() => setLine(l)}>Receive</button>}</td></tr>)}</tbody></table>
       {o.arrived.length > 0 && <div className="no-print"><h2>Deliveries</h2><ul className="earlier">{o.arrived.map((a) => <li key={a.id}>{when(a.at)}: {packs(a.packs)} of {a.name}, batch {a.number}, expires {longDay(a.expires)}. {a.by}</li>)}</ul></div>}
-      {open && <small className="no-print">Wayline doesn’t send orders to suppliers. Print this page or save it as a PDF.</small>}
+      <div className="no-print order-post">
+        {o.answeredAt ? <p><strong>{o.expectedOn ? `${o.supplier} will deliver it on ${longDay(o.expectedOn)}.` : `${o.supplier} can’t deliver this order.`}</strong>{o.answer && <><br />{o.answer}</>}</p>
+          : o.sentAt ? <p>{demo ? `This is a demo, so no email went to ${o.sentTo}.` : `Sent to ${o.sentTo} on ${when(o.sentAt)}. No answer yet.`}</p>
+          : open && <p>{!o.email ? 'This supplier has no email address. Print the order, or ask an administrator to add one.' : !o.canSend ? 'Email isn’t set up at this hospital. Print the order instead.' : 'Not sent yet. The supplier gets the list by email and can answer with a delivery day.'}</p>}
+        {link && <p><a href={link} target="_blank" rel="noreferrer">See what the supplier sees</a></p>}</div>
       {closing && <Confirm title="Close this order?" text="What hasn’t come is no longer expected, so Wayline will suggest ordering it again." yes="Close order" no="Keep it open" onClose={() => setClosing(false)} onYes={async () => { await send(`/stock/orders/${o.id}/close`, {}); setClosing(false) }} />}
       {line && <Dialog title={`Receive ${line.name}`} action="Put in stock" onClose={() => setLine(null)} onSend={async (f) => {
         try { await api(`/stock/orders/${o.id}/receive`, { medicineId: line.medicineId, number: f.number, expires: f.expires, packs: Number(f.packs) }); void reload(); return null } catch (e) { return (e as Error).message }

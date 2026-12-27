@@ -100,7 +100,7 @@ export const overdue = (level: number | null, joinedAt: string, now = Date.now()
 export const closedReason = (q: Department['queues'][number], emergency = false) => emergency ? null : q.hours === 'off' ? 'Not working today' : q.hours === 'finished' ? 'Finished for today'
   : q.status === 'closed' ? 'Closed to new patients' : q.status === 'paused' ? 'Paused for now' : q.full ? 'Full for today' : null
 
-export type Hospital = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean; branches: Branch[]; notices: Notice[] }
+export type Hospital = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean; ambulancePage: boolean; branches: Branch[]; notices: Notice[] }
 export type Notice = { id: number; text: string; level: 'info' | 'important' | 'urgent' }
 export type Branch = { id: number; name: string; address: string; phone: string }
 

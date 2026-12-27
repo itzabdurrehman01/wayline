@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { t } from '../lib/language'
-import type { HospitalInfo } from '../lib/api'
+import { API_URL, type HospitalInfo } from '../lib/api'
 import { useSession } from '../lib/session'
 import { Body, Bold, C } from './ui'
 
@@ -32,7 +32,8 @@ export function Contact() {
       <Body>{label} <Bold style={{ textDecorationLine: 'underline' }}>{number}</Bold></Body>
     </Pressable>
   ) : null
-  return <View><Bold>{t(hospital.name)}</Bold>{!!hospital.address && <Body>{t(hospital.address)}</Body>}{phone(t('Phone'), hospital.phone)}{phone(t('Emergency'), hospital.emergency)}</View>
+  return <View><Bold>{t(hospital.name)}</Bold>{!!hospital.address && <Body>{t(hospital.address)}</Body>}{phone(t('Phone'), hospital.phone)}{phone(t('Emergency'), hospital.emergency)}
+    {hospital.ambulancePage && <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL(`${API_URL}/ambulance`) }} style={{ minHeight: 44, justifyContent: 'center' }}><Bold style={{ textDecorationLine: 'underline' }}>{t('Can’t call? Ask for an ambulance here')}</Bold></Pressable>}</View>
 }
 
 /** Whose visit is on screen. Each person's token shows, so nobody's turn is missed. */

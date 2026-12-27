@@ -19,19 +19,21 @@ test('a patient books by video, and the doctor sees and hears them', async ({ br
   await expect(patient.page).toHaveURL(/\/my\/video/)
   await expect(patient.page.getByText('The doctor will call you by video').first()).toBeVisible()
 
+  const own = `Bearer ${await patient.page.evaluate(() => localStorage.getItem('wayline.patient-token'))}`
+  const mineNow = (await (await patient.page.request.get('/api/my/visit', { headers: { authorization: own } })).json()).active.id
   // The doctor finishes whoever is in the room and calls people until it's this patient's turn.
   const at = `/api/staff/queues/${mine.id}`
   let ticket: any
-  for (let i = 0; i < 15 && !ticket?.byVideo; i++) {
+  for (let i = 0; i < 15 && ticket?.id !== mineNow; i++) {
     const board = await (await doctor.page.request.get(at, { headers })).json(), room = board.counters[0].id
     const inside = board.tickets.find((t: any) => t.counterId === room && ['called', 'serving'].includes(t.status))
-    if (inside?.byVideo) { ticket = inside; break }
+    if (inside?.id === mineNow) { ticket = inside; break }
     if (inside?.status === 'called') await doctor.page.request.post(`/api/staff/tickets/${inside.id}/start`, { headers, data: {} })
     if (inside) await doctor.page.request.post(`/api/staff/tickets/${inside.id}/complete`, { headers, data: { route: [] } })
     const next = await (await doctor.page.request.post(`${at}/call-next`, { headers, data: { counterId: room } })).json()
     ticket = next.tickets?.find((t: any) => t.counterId === room && ['called', 'serving'].includes(t.status))
   }
-  expect(ticket?.byVideo).toBe(true)
+  expect(ticket?.id).toBe(mineNow)
 
   await doctor.page.goto(`/queue/${mine.id}`)
   for (const { page } of [patient, doctor]) {

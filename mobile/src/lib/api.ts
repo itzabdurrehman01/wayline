@@ -25,15 +25,15 @@ export type Step = Stop & {
 export type Visit = { id: number; code: string; rating: number | null; steps: Step[]; active: Step | null; planned: Stop[] }
 export type Department = {
   id: number; name: string; location: string; color: string; selfJoin: boolean; branchId: number
-  queues: { id: number; name: string; detail: string; status: string; full: boolean; waiting: number; wait: Wait; hours: 'open' | 'off' | 'finished'; arrival: Arrival | null; nextSlot: Slot | null }[]
+  queues: { id: number; name: string; detail: string; status: string; full: boolean; waiting: number; wait: Wait; hours: 'open' | 'off' | 'finished'; arrival: Arrival | null; nextSlot: Slot | null; video: boolean }[]
 }
 export type Slot = { day: string; time: string; today: boolean }
 export type FreeDay = { day: string; times: string[] }
-export type Appointment = Stop & { id: number; day: string; time: string; today: boolean; lateMinutes: number; lapsed: boolean; calendar: string }
+export type Appointment = Stop & { id: number; day: string; time: string; today: boolean; lateMinutes: number; lapsed: boolean; calendar: string; byVideo: boolean }
 export type PastVisit = { id: number; day: string; person: string | null; steps: { department: string; queue: string; color: string; status: string; advice: string | null }[] }
 /** Someone this account looks after. The account's owner has no id. */
 export type Person = { id: number | null; name: string; token: string | null }
-export type HospitalInfo = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean; branches: { id: number; name: string; address: string }[] }
+export type HospitalInfo = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean; ambulancePage: boolean; branches: { id: number; name: string; address: string }[] }
 
 export type HealthNote = { id: number; kind: 'allergy' | 'condition' | 'medicine'; name: string; detail: string; mine: boolean }
 export type Health = {
@@ -46,6 +46,9 @@ export type Health = {
   opened: { name: string; at: string; times: number }[]
   stays: { id: number; from: string; to: string; diagnosis: string; treatment: string; medicines: string; advice: string; doctor: string }[]
 }
+export type Scan = { id: number; name: string; at: string; status: 'ordered' | 'done'; findings: string; conclusion: string; doneAt: string | null; corrected: boolean; reportedBy: string | null; images: number[]; sample: boolean }
+/** A letter that sends this person to another hospital. */
+export type Referral = { id: number; at: string; hospital: string; department: string; urgency: 'now' | 'week' | 'routine'; reason: string; openUntil: string; reply: string | null; repliedBy: string | null; stopped: boolean; expired: boolean; doctor: string }
 /** Staying on a ward now, or waiting for a bed. */
 export type Stay = { status: 'waiting' | 'in'; ward: string; location: string; bed: string | null; visitFrom: string; visitTo: string; visitors: number }
 
@@ -114,6 +117,14 @@ async function ask<T>(token: string | null, path: string, body: unknown, method:
   if (slow.signal.aborted) throw new ApiError(t('Can’t reach the hospital. Check your connection.'), 0)
   if (!res.ok) throw new ApiError(t(data?.error ?? 'Something went wrong. Try again.'), res.status)
   return data
+}
+
+/** A picture, which only the patient's own login may fetch. */
+export async function picture(path: string): Promise<Blob> {
+  const load = async () => fetch(`${API_URL}/api${path}`, { headers: { ...APP, authorization: `Bearer ${await freshToken(login.token ?? '')}` } })
+  const res = await load().catch(() => null)
+  if (!res?.ok) throw new ApiError(t('The picture didn’t load. Try again later.'), res?.status ?? 0)
+  return res.blob()
 }
 
 /** What to tell patients about the doctor, or null for a lab or pharmacy. */

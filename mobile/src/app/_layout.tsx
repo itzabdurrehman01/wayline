@@ -40,6 +40,8 @@ function Screens() {
         <Stack.Screen name="book" options={{ title: t('Choose a time') }} />
         <Stack.Screen name="history" options={{ title: t('Past visits') }} />
         <Stack.Screen name="health" options={{ title: t('Health record') }} />
+        <Stack.Screen name="scans" options={{ title: t('X-ray and scans') }} />
+        <Stack.Screen name="letters" options={{ title: t('Letters to other hospitals') }} />
         <Stack.Screen name="bills" options={{ title: t('Bills') }} />
         <Stack.Screen name="ask" options={{ title: t('Ask the hospital') }} />
         <Stack.Screen name="prices" options={{ title: t('What things cost') }} />

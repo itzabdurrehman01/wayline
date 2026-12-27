@@ -7,7 +7,7 @@ import { today, useSession } from '../lib/session'
 import { Body, Bold, Button, C, ErrorText, Title } from './ui'
 
 export function Appointments() {
-  const { kept, later, visit, member } = useSession()
+  const { call, refresh, kept, later, visit, member } = useSession()
   const [list, setList] = useState<Appointment[]>([])
   const [error, setError] = useState('')
   const [asking, setAsking] = useState<{ id: number; about: 'late' | 'cancel' } | null>(null)
@@ -29,6 +29,12 @@ export function Appointments() {
     try { const next = await later<Appointment[]>(`/my/appointments/${a.id}/${action}`, { minutes }, label); if (next !== 'waiting') setList(next); setError(''); setAsking(null) } catch (e) { setError((e as Error).message) }
     setBusy(false)
   }
+  /** Opening the video is how someone at home arrives. The visit itself runs in the browser, where the camera works on every phone. */
+  async function join(a: Appointment) {
+    setBusy(true)
+    try { await call(`/my/appointments/${a.id}/join`, {}); setError(''); void refresh(); void Linking.openURL(`${API_URL}/my/video`) } catch (e) { setError((e as Error).message) }
+    setBusy(false)
+  }
   if (!list.length) return <ErrorText>{error}</ErrorText>
   return (
     <View style={{ gap: 14 }}>
@@ -41,7 +47,7 @@ export function Appointments() {
             <View>
               <Title>{a.today ? t('Today at {time}', { time: a.time }) : t('{day} at {time}', { day: dayName(a.day), time: a.time })}</Title>
               <Bold>{t(a.queue)}</Bold>
-              <Body>{place(a.department, a.location)}</Body>
+              <Body>{a.byVideo ? t('By video') : place(a.department, a.location)}</Body>
               {a.lapsed ? <Body>{t('Your time has passed. Check in when you arrive and you’ll join the end of the line.')}</Body>
                 : a.lateMinutes > 0 && <Body>{t('We’ve told them you’re about {n} min late. Your turn is kept.', { n: a.lateMinutes })}</Body>}
             </View>
@@ -54,9 +60,9 @@ export function Appointments() {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}><Button disabled={busy} onPress={() => act(a, 'cancel')}>{t('Cancel appointment')}</Button>
                 <Button kind="outline" onPress={() => setAsking(null)}>{t('Keep it')}</Button></View>
             </> : <>
-              {a.today && <Button onPress={() => router.push('/scan')}>{t('Scan to check in')}</Button>}
+              {a.byVideo ? <Button disabled={busy} onPress={() => void join(a)}>{t('Join by video')}</Button> : a.today && <Button onPress={() => router.push('/scan')}>{t('Scan to check in')}</Button>}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {a.today && !a.lapsed && <Button kind="outline" onPress={() => setAsking({ id: a.id, about: 'late' })}>{t('I’m running late')}</Button>}
+                {a.today && !a.lapsed && !a.byVideo && <Button kind="outline" onPress={() => setAsking({ id: a.id, about: 'late' })}>{t('I’m running late')}</Button>}
                 <Button kind="outline" onPress={() => router.push({ pathname: '/book', params: { queue: a.queueId, name: a.queue, move: a.id } })}>{t('Move')}</Button>
                 <Button kind="outline" onPress={() => { void Linking.openURL(`${API_URL}/api${a.calendar}`) }}>{t('Add to calendar')}</Button>
                 <Button kind="outline" onPress={() => setAsking({ id: a.id, about: 'cancel' })}>{t('Cancel')}</Button>

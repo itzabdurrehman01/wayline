@@ -60,11 +60,14 @@ export async function step(actor: User) {
   }
   if (Math.random() < 0.25) moves.push(async () => { if (await wardOrdersStep(actor) || await wardStep(actor)) await broadcast({ queueIds: [0, HOUSE] }) })
   if (Math.random() < 0.5) moves.push(async () => announce(await triageStep(actor)))
-  if (Math.random() < 0.3) moves.push(async () => {
+  const house = async () => {
     const { changed, arrived } = await houseStep(actor)
     if (arrived) await announce(arrived)
     if (changed) await broadcast({ queueIds: [HOUSE] })
-  })
+  }
+  // A visitor who asked for an ambulance is watching the page, so theirs never waits for a turn.
+  if ((await pool.query(`SELECT 1 FROM ambulance_calls WHERE by_id IS NULL AND status NOT IN ('arrived', 'cancelled') LIMIT 1`)).rowCount) await house().catch((e) => { if (!(e instanceof HttpError) && e.code !== '23505') throw e })
+  else if (Math.random() < 0.3) moves.push(house)
   if (Math.random() < 0.15) moves.push(async () => {
     const owners = await answerGuests()
     owners.forEach(refreshPatient)

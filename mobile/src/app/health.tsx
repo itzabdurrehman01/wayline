@@ -1,3 +1,4 @@
+import { router } from 'expo-router'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -66,6 +67,7 @@ export default function HealthRecord() {
             {!!s.medicines && <View><Bold>{t('Medicines at home')}</Bold><Body>{s.medicines}</Body></View>}
             {!!s.advice && <View><Bold>{t('Advice')}</Bold><Body>{s.advice}</Body></View>}
             <Body style={{ color: C.soft }}>{t('Written by {name}', { name: s.doctor })}</Body></Card>)}
+          <View style={{ gap: 8 }}><Button kind="outline" onPress={() => router.push('/scans')}>{t('X-ray and scans')}</Button><Button kind="outline" onPress={() => router.push('/letters')}>{t('Letters to other hospitals')}</Button></View>
           {health.orders.length > 0 && <Card title={t('Test results')}>{health.orders.map((o) => <Results key={o.id} order={o} day={o.today ? t('Today') : dayName(o.day)} />)}
             <Body style={{ color: C.soft }}>{t('A value outside the usual range isn’t always a problem. Ask your doctor what it means for you.')}</Body></Card>}
           <Repeats key={member ?? 0} health={health} />

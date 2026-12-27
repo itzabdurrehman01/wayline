@@ -99,15 +99,15 @@ export async function houseStep(autopilot: User): Promise<{ changed: boolean; ar
 
   // A visitor's calls and orders are finished after a while too, so nothing waits for ever.
   const call = await one(
-    `SELECT c.id, c.status, c.problem, (SELECT a.id FROM ambulances a WHERE a.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM ambulance_calls x WHERE x.ambulance_id = a.id AND x.status IN ('sent', 'there', 'coming')) ORDER BY a.id LIMIT 1) AS car
+    `SELECT * FROM (SELECT c.id, c.status, c.problem, l.at, c.by_id IS NULL AS online, (SELECT a.id FROM ambulances a WHERE a.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM ambulance_calls x WHERE x.ambulance_id = a.id AND x.status IN ('sent', 'there', 'coming')) ORDER BY a.id LIMIT 1) AS car
      FROM ambulance_calls c JOIN LATERAL (SELECT by_id, at FROM ambulance_steps s WHERE s.call_id = c.id ORDER BY at DESC LIMIT 1) l ON true
-     WHERE c.status NOT IN ('arrived', 'cancelled') AND l.at < now() - CASE WHEN c.status = 'coming' AND c.due_at > now() THEN interval '1 day' WHEN c.by_id = $1 AND l.by_id = $1 THEN interval '3 minutes' ELSE interval '15 minutes' END ORDER BY l.at LIMIT 1`, [autopilot.id])
-  if (call && (call.status !== 'asked' || call.car)) {
+     WHERE c.status NOT IN ('arrived', 'cancelled') AND l.at < now() - CASE WHEN c.status = 'coming' AND c.due_at > now() THEN interval '1 day' WHEN c.by_id IS NULL THEN interval '45 seconds' WHEN c.by_id = $1 AND l.by_id = $1 THEN interval '3 minutes' ELSE interval '15 minutes' END) x WHERE status <> 'asked' OR car IS NOT NULL ORDER BY online DESC, at LIMIT 1`, [autopilot.id])
+  if (call) {
     const step = call.status === 'asked' ? { to: 'sent' as const, ambulanceId: call.car } : call.status === 'sent' ? { to: 'there' as const } : call.status === 'coming' ? { to: 'arrived' as const }
       : { to: 'coming' as const, minutes: 6, condition: CALLS.find((c) => c[1] === call.problem)?.[2] ?? '' }
     return { changed: true, arrived: await moveCall(autopilot, call.id, step) }
   }
-  if (calls.active < 2 && Math.random() < 0.3) {
+  if (calls.active < Math.max(1, calls.cars - 1) && Math.random() < 0.3) {
     const [place, problem] = pick(CALLS)
     const known = await one(`SELECT 1 FROM ambulance_calls WHERE problem = $1 AND at > now() - interval '40 minutes'`, [problem])
     const free = await one(

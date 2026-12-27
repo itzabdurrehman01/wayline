@@ -57,6 +57,7 @@ export function SiteFoot({ hospital, names, departments, demo }: { hospital: Hos
       <div className="foot-call">
         <p><strong>In an emergency, don’t wait for a token.</strong> Come straight to the Emergency door, day or night.</p>
         {hospital?.emergency && <a className="button" href={`tel:${hospital.emergency}`}><Icon name="phone" />Call {hospital.emergency}</a>}
+        {hospital?.ambulancePage && <Link className="foot-ask" to="/ambulance">Can’t call? Ask for an ambulance here</Link>}
       </div>
       <div className="foot-parts">
         <address><Brand />{hospital && <><strong>{hospital.name}</strong>{names[hospital.name] && <strong lang="ur" dir="rtl">{names[hospital.name]}</strong>}

@@ -282,7 +282,7 @@ export function createApp(demo = config.demo) {
   recordRoutes(app)
   billingRoutes(app, demo)
   wardRoutes(app)
-  houseRoutes(app)
+  houseRoutes(app, limitBy, demo)
   runningRoutes(app, demo, { login: loginLimit, reports: limitBy(20, 'Too many reports.') })
 
   // ---- Staff ----

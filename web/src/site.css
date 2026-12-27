@@ -140,3 +140,4 @@ html { scroll-padding-top: 5rem; word-spacing: .05em; } h1, h2, h3 { word-spacin
 @media (prefers-reduced-motion: reduce) { .slides img { scale: 1; } .tape-window { overflow-x: auto; } }
 @media print { .shell { display: block; } .shell > nav, .top, .shade { display: none !important; } }
 @media (min-width: 641px) { .portal-list li:last-child { grid-column: 1 / -1; } }
+.foot-ask { color: #fff; font-size: 1rem; min-height: 2.75rem; display: inline-flex; align-items: center; }

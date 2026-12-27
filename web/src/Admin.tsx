@@ -14,7 +14,7 @@ type Room = { id?: number; name: string }
 type Queue = { id: number; departmentId: number; name: string; detail: string; prefix: string; dailyLimit: number; minutes: number; rooms: Room[]; hours: Hours[]; booking: Booking | null; rota: boolean; video: boolean }
 type Person = { id: number; name: string; email: string; role: 'admin' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support'; queueIds: number[]; can: Permission[]; twoStep: boolean }
 type Setup = { departments: Dept[]; queues: Queue[]; people: Person[]; days: Day[]; hospital: Details; branches: Branch[]; permissions: PermissionInfo[] }
-type Details = { name: string; address: string; phone: string; emergency: string; notice: string; noticeUntil: string | null; twoStep: boolean }
+type Details = { name: string; address: string; phone: string; emergency: string; notice: string; noticeUntil: string | null; twoStep: boolean; ambulancePage: boolean }
 type Editing = { kind: 'department'; item?: Dept } | { kind: 'queue'; item?: Queue } | { kind: 'person'; item?: Person } | { kind: 'day' } | { kind: 'hospital' } | { kind: 'branch'; item?: Branch }
 
 const ROLES = { staff: 'Queue staff', nurse: 'Nurse', cashier: 'Cashier', reception: 'Reception', support: 'Support team', admin: 'Administrator' }
@@ -277,7 +277,7 @@ function HospitalForm({ item, onClose, onSaved }: FormProps & { item: Details })
     e.preventDefault()
     const f = Object.fromEntries(new FormData(e.currentTarget))
     setBusy(true); setMessage(null)
-    try { await api('/admin/hospital', { ...f, noticeUntil: f.noticeUntil || null }, 'PUT'); onSaved() } catch (err) { setMessage({ ok: false, text: (err as Error).message }); setBusy(false) }
+    try { await api('/admin/hospital', { ...f, noticeUntil: f.noticeUntil || null, ambulancePage: f.ambulancePage === 'on' }, 'PUT'); onSaved() } catch (err) { setMessage({ ok: false, text: (err as Error).message }); setBusy(false) }
   }
   async function replace() {
     setBusy(true)
@@ -291,6 +291,7 @@ function HospitalForm({ item, onClose, onSaved }: FormProps & { item: Details })
       <label>Address<input name="address" maxLength={160} defaultValue={item.address} /></label>
       <label>Phone<input name="phone" type="tel" maxLength={30} defaultValue={item.phone} /></label>
       <label>Emergency phone<input name="emergency" type="tel" maxLength={30} defaultValue={item.emergency} /></label>
+      <label className="check"><input type="checkbox" name="ambulancePage" defaultChecked={item.ambulancePage} />People can ask for an ambulance on the website</label><small>Turn this on only if reception watches the list day and night. The page always asks people to call first.</small>
       <label>Notice for everyone<textarea name="notice" rows={2} maxLength={200} defaultValue={item.notice} /><small>Shown on the website, the app, the kiosk and every waiting-room screen.</small></label>
       <label>Last day to show it (optional)<input name="noticeUntil" type="date" defaultValue={item.noticeUntil ?? ''} /></label>
       <fieldset><legend>Entrance kiosk</legend>

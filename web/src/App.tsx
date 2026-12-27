@@ -44,6 +44,8 @@ const OnDuty = page('OnDuty'), Arrivals = page('Arrivals'), Questions = page('Qu
 const family = <K extends 'Vaccines' | 'Maternity'>(name: K) => lazy(() => import('./Family.tsx').then((m) => ({ default: m[name] })))
 const Vaccines = family('Vaccines'), Maternity = family('Maternity')
 const CashierBooks = report('CashierBooks'), Machines = report('Machines'), PatientVoice = report('PatientVoice'), AuditTrail = report('AuditTrail')
+const CallAmbulance = lazy(() => import('./CallAmbulance.tsx').then((m) => ({ default: m.CallAmbulance }))), FollowAmbulance = lazy(() => import('./CallAmbulance.tsx').then((m) => ({ default: m.FollowAmbulance })))
+const SupplierOrder = lazy(() => import('./SupplierOrder.tsx').then((m) => ({ default: m.SupplierOrder })))
 const PublicCredits = () => <Credits demo={useDemo()} />
 
 export function App() {
@@ -66,6 +68,9 @@ export function App() {
       <Route path="/my/*" element={<Suspense fallback={<main className="center"><p>Loading…</p></main>}><My /></Suspense>} />
       <Route path="/tour" element={<Tour />} />
       <Route path="/referral/:code" element={<PublicLetter />} />
+      <Route path="/ambulance" element={<Suspense fallback={null}><CallAmbulance /></Suspense>} />
+      <Route path="/ambulance/:code" element={<Suspense fallback={null}><FollowAmbulance /></Suspense>} />
+      <Route path="/supplier-order/:code" element={<Suspense fallback={null}><SupplierOrder /></Suspense>} />
       <Route path="/track/:code" element={<Track />} />
       <Route path="/kiosk/:code" element={<Kiosk />} />
       <Route path="/display/:id" element={<Display />} />

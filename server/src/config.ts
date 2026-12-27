@@ -43,7 +43,9 @@ export const config = {
   // Paying online is offered only when both keys are set. Sandbox unless SAFEPAY_LIVE is true. Without the webhook secret, payments are found by asking.
   safepay: payKey && paySecret ? { key: payKey, secret: paySecret, webhookSecret: process.env.SAFEPAY_WEBHOOK_SECRET ?? '', live: process.env.SAFEPAY_LIVE === 'true' } : null as { key: string; secret: string; webhookSecret: string; live: boolean } | null,
   // How the two browsers in a video visit find each other. STUN_URL can be empty inside one hospital's own network.
-  video: { stun: process.env.STUN_URL ?? 'stun:stun.l.google.com:19302', turn: turnUrl && turnSecret ? { url: turnUrl, secret: turnSecret } : null as { url: string; secret: string } | null },
+  video: { stun: process.env.STUN_URL ?? 'stun:stun.l.google.com:19302', turn: turnUrl && turnSecret ? { urls: turnUrl.split(',').map((u) => u.trim()).filter(Boolean), secret: turnSecret } : null as { urls: string[]; secret: string } | null,
+    // Sends every call through the relay, so neither side learns the other's address. It uses more of your data.
+    relayOnly: process.env.VIDEO_RELAY_ONLY === 'true' },
   // The key a bedside monitor gateway sends with its readings.
   monitorKey: process.env.MONITOR_KEY ?? '',
   timeZone: process.env.HOSPITAL_TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone,

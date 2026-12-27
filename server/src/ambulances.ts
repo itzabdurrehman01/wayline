@@ -1,10 +1,13 @@
 // Ambulance calls, taken by phone at the hospital. Someone who arrives joins the
 // emergency queue by themselves, and a nurse still decides how urgent they are.
+import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import type { User } from './auth.ts'
 import { pool, tx } from './db.ts'
 import { HttpError } from './errors.ts'
+import { hospitalInfo } from './hospital.ts'
 import { addWalkIn, type Change } from './queue.ts'
+import { fullNumber } from './texts.ts'
 import { id } from './validate.ts'
 
 export const callBody = z.object({ place: z.string().trim().min(3, 'Enter where they are.').max(160), problem: z.string().trim().min(3, 'Say what happened.').max(300), phone: z.string().trim().max(30).default(''), patient: z.string().trim().max(80).default(''), urgent: z.boolean().default(false) })
@@ -16,7 +19,7 @@ export const stepBody = z.discriminatedUnion('to', [
 export const ambulanceBody = z.object({ name: z.string().trim().min(2, 'Enter a name.').max(40) })
 const BEFORE: Record<z.infer<typeof stepBody>['to'], string[]> = { sent: ['asked'], there: ['sent'], coming: ['there', 'coming'], arrived: ['there', 'coming'], cancelled: ['asked', 'sent', 'there'] }
 
-const CALL = `SELECT c.id, c.place, c.problem, c.phone, c.patient, c.urgent, c.status, c.at, c.due_at AS "dueAt", c.condition, a.name AS ambulance, c.ambulance_id AS "ambulanceId", (SELECT max(at) FROM ambulance_steps s WHERE s.call_id = c.id) AS "since" FROM ambulance_calls c LEFT JOIN ambulances a ON a.id = c.ambulance_id`
+const CALL = `SELECT c.id, c.place, c.problem, c.phone, c.patient, c.urgent, c.status, c.at, c.due_at AS "dueAt", c.condition, c.by_id IS NULL AS online, c.latitude::float8 AS latitude, c.longitude::float8 AS longitude, a.name AS ambulance, c.ambulance_id AS "ambulanceId", (SELECT max(at) FROM ambulance_steps s WHERE s.call_id = c.id) AS "since" FROM ambulance_calls c LEFT JOIN ambulances a ON a.id = c.ambulance_id`
 export async function readCalls() {
   const { rows: calls } = await pool.query(`${CALL} WHERE c.status NOT IN ('arrived', 'cancelled') ORDER BY c.status <> 'asked', c.urgent DESC, c.id`)
   const { rows: ended } = await pool.query(`${CALL} WHERE c.status IN ('arrived', 'cancelled') AND c.at > now() - interval '24 hours' ORDER BY c.id DESC LIMIT 15`)
@@ -29,6 +32,47 @@ export const onTheWay = async () => (await pool.query(`SELECT x.id, x.patient, x
 export const takeCall = (user: User, c: z.infer<typeof callBody>) => tx(async (db) => {
   const { rows: [made] } = await db.query('INSERT INTO ambulance_calls (place, problem, phone, patient, urgent, by_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', [c.place, c.problem, c.phone, c.patient, c.urgent, user.id])
   await db.query(`INSERT INTO ambulance_steps (call_id, status, by_id) VALUES ($1, 'asked', $2)`, [made.id, user.id])
+})
+
+// ---- From the website, without a login ----
+const LIST_FULL = 12 // requests nobody has answered yet. More than that is mischief or a disaster, and both need the phone.
+export const publicCallBody = callBody.extend({
+  phone: z.string().trim().min(7, 'Enter a phone number the crew can call.').max(30),
+  at: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().default(null),
+})
+const hash = (code: string) => createHash('sha256').update(code).digest('hex')
+/** Gives back the secret that follows this request. Only its hash is kept. */
+export async function askOnline(c: z.infer<typeof publicCallBody>): Promise<{ code: string }> {
+  const { ambulancePage, emergency } = await hospitalInfo(), phoneInstead = emergency ? `Call ${emergency} now.` : 'Call the emergency number now.'
+  if (!ambulancePage) throw new HttpError(409, `This hospital doesn’t take ambulance requests online. ${phoneInstead}`)
+  const phone = fullNumber(c.phone) ?? c.phone
+  if (phone.replace(/\D/g, '').length < 7) throw new HttpError(400, 'Enter a phone number the crew can call.')
+  const code = randomBytes(18).toString('base64url')
+  await tx(async (db) => {
+    await db.query('LOCK TABLE ambulance_calls IN SHARE ROW EXCLUSIVE MODE') // two taps must not make two requests
+    await db.query(`UPDATE ambulance_calls SET latitude = NULL, longitude = NULL WHERE latitude IS NOT NULL AND at < now() - interval '7 days'`) // nobody needs an old location
+    if ((await db.query(`SELECT 1 FROM ambulance_calls WHERE phone = $1 AND by_id IS NULL AND status NOT IN ('arrived', 'cancelled')`, [phone])).rowCount) throw new HttpError(409, `We already have a request from this number. ${phoneInstead}`)
+    if ((await db.query(`SELECT count(*)::int AS n FROM ambulance_calls WHERE by_id IS NULL AND status = 'asked'`)).rows[0].n >= LIST_FULL) throw new HttpError(503, `Too many requests are waiting. ${phoneInstead}`)
+    const { rows: [made] } = await db.query('INSERT INTO ambulance_calls (place, problem, phone, patient, urgent, code_hash, latitude, longitude) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id', [c.place, c.problem, phone, c.patient, c.urgent, hash(code), c.at?.latitude ?? null, c.at?.longitude ?? null])
+    await db.query(`INSERT INTO ambulance_steps (call_id, status) VALUES ($1, 'asked')`, [made.id])
+  })
+  return { code }
+}
+/** What the caller may see: how far it is, never what they wrote, in case the link is passed on. */
+export async function followCall(code: string) {
+  const { rows: [c] } = await pool.query(
+    `SELECT c.id, c.status, c.at, c.due_at AS "dueAt", a.name AS ambulance FROM ambulance_calls c LEFT JOIN ambulances a ON a.id = c.ambulance_id WHERE c.code_hash = $1 AND c.at > now() - interval '24 hours'`, [hash(code)])
+  if (!c) throw new HttpError(404, 'This request can’t be found. Requests can be followed for 24 hours.')
+  const { id: callId, ...shown } = c
+  return { ...shown, steps: (await pool.query('SELECT status, max(at) AS at FROM ambulance_steps WHERE call_id = $1 GROUP BY status ORDER BY 2', [callId])).rows }
+}
+/** The caller can take it back until an ambulance leaves. After that the crew decides. */
+export const takeBack = (code: string) => tx(async (db) => {
+  const { rows: [c] } = await db.query('SELECT id, status FROM ambulance_calls WHERE code_hash = $1 FOR UPDATE', [hash(code)])
+  if (!c) throw new HttpError(404, 'This request can’t be found.')
+  if (c.status !== 'asked') throw new HttpError(409, 'The ambulance has already left. Call the hospital to change this.')
+  await db.query(`UPDATE ambulance_calls SET status = 'cancelled' WHERE id = $1`, [c.id])
+  await db.query(`INSERT INTO ambulance_steps (call_id, status) VALUES ($1, 'cancelled')`, [c.id])
 })
 export async function moveCall(user: User, callId: number, s: z.infer<typeof stepBody>): Promise<Change | null> {
   const call = await tx(async (db) => {

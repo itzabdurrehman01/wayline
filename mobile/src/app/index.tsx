@@ -171,7 +171,7 @@ function Join() {
                 </View>
                 <View style={{ gap: 8 }}>
                   <Button onPress={() => join(q.id)} disabled={busy || !!closed}>{t('Join now')}</Button>
-                  {q.nextSlot && <Button kind="outline" onPress={() => router.push({ pathname: '/book', params: { queue: q.id, name: q.name } })}>{t('Book')}</Button>}
+                  {q.nextSlot && <Button kind="outline" onPress={() => router.push({ pathname: '/book', params: { queue: q.id, name: q.name, ...(q.video && { video: 'yes' }) } })}>{t('Book')}</Button>}
                 </View>
               </View>
             )

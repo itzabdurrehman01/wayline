@@ -4,7 +4,7 @@ import { Confirm } from './Console.tsx'
 import { Dialog, useSend } from './Wards.tsx'
 
 type Status = 'asked' | 'sent' | 'there' | 'coming' | 'arrived' | 'cancelled'
-type Call = { id: number; place: string; problem: string; phone: string; patient: string; urgent: boolean; status: Status; at: string; dueAt: string | null; condition: string; ambulance: string | null; since: string }
+type Call = { id: number; place: string; problem: string; phone: string; patient: string; urgent: boolean; status: Status; at: string; dueAt: string | null; condition: string; online: boolean; latitude: number | null; longitude: number | null; ambulance: string | null; since: string }
 type Data = { calls: Call[]; ended: Call[]; ambulances: { id: number; name: string; out: boolean }[] }
 const STEPS: [Status, string][] = [['asked', 'Called'], ['sent', 'Sent'], ['there', 'With the patient'], ['coming', 'Coming here'], ['arrived', 'Arrived']]
 const clock = (at: string) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -35,8 +35,10 @@ export function Ambulances() {
           {!data.calls.length && <p>Nobody is waiting for an ambulance.</p>}
           <ul>{data.calls.map((c) => { const at = STEPS.findIndex(([s]) => s === c.status); return (
             <li key={c.id} className={c.urgent ? 'call urgent' : 'call'}>
-              <div className="call-head"><h3>{c.problem}</h3>{c.urgent && <em>Urgent</em>}</div>
-              <p>{c.place}{c.patient && `. ${c.patient}`}{c.phone && `. Phone ${c.phone}`}{c.ambulance && `. ${c.ambulance}`}{c.status === 'coming' && <strong>. Here {due(c.dueAt, now)}</strong>}</p>{c.condition && <p>{c.condition}</p>}
+              <div className="call-head"><h3>{c.problem}</h3>{c.urgent && <em>Urgent</em>}{c.online && <span className="online">Asked on the website</span>}</div>
+              <p>{c.place}{c.patient && `. ${c.patient}`}{c.phone && <>. <a href={`tel:${c.phone.replace(/\s/g, '')}`} dir="ltr">{c.phone}</a></>}{c.ambulance && `. ${c.ambulance}`}{c.status === 'coming' && <strong>. Here {due(c.dueAt, now)}</strong>}</p>{c.condition && <p>{c.condition}</p>}
+              {c.online && c.status === 'asked' && <p>Call back to check before you send an ambulance.</p>}
+              {c.latitude !== null && <p><a href={`https://www.google.com/maps/search/?api=1&query=${c.latitude},${c.longitude}`} target="_blank" rel="noreferrer">Open the exact place on a map</a></p>}
               <ol aria-label={`${STEPS[at][1]} since ${clock(c.since)}`}>{STEPS.map(([s, name], i) => <li key={s} className={i < at ? 'past' : i === at ? 'now' : ''}>{name}{i === at && <small>{clock(c.since)}</small>}</li>)}</ol>
               <div className="actions">
                 {c.status === 'asked' && <button className="primary" disabled={!free.length} onClick={() => free.length === 1 ? step(c, { to: 'sent', ambulanceId: free[0].id }) : setSending(c)}>{free.length === 1 ? `Send ${free[0].name}` : free.length ? 'Send an ambulance' : 'No ambulance is free'}</button>}

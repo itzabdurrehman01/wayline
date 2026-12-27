@@ -4,7 +4,7 @@ import { io, type Socket } from 'socket.io-client'
 import { freshToken } from './login.ts'
 import './video.css'
 
-type Joined = { side: 'patient' | 'doctor'; ways: RTCIceServer[]; other: boolean } | { error: string }
+type Joined = { side: 'patient' | 'doctor'; ways: RTCIceServer[]; relayOnly: boolean; other: boolean } | { error: string }
 type Signal = { description?: RTCSessionDescription | null; candidate?: RTCIceCandidate | null }
 type State = 'asking' | 'joining' | 'waiting' | 'connecting' | 'on' | 'elsewhere' | 'left'
 const WORDS: Record<State, string> = {
@@ -39,12 +39,13 @@ export function VideoCall({ ticketId, who, name, say }: { ticketId: number; who:
       setState('joining')
 
       // Either side may offer first. If both do at once, the patient's side gives way.
-      let polite = who === 'patient', offering = false, ignoring = false, ways: RTCIceServer[] = []
+      let polite = who === 'patient', offering = false, ignoring = false, ways: RTCIceServer[] = [], relayOnly = false
+      let early: RTCIceCandidateInit[] = [] // routes that came before the description they belong to. Through a relay, each one counts.
       const tell = (s: Signal) => socket!.emit('video:signal', s)
       const connect = () => {
         link?.close()
-        const pc = link = new RTCPeerConnection({ iceServers: ways })
-        offering = ignoring = false
+        const pc = link = new RTCPeerConnection({ iceServers: ways, iceTransportPolicy: relayOnly ? 'relay' : 'all' })
+        offering = ignoring = false; early = []
         for (const track of own.getTracks()) pc.addTrack(track, own)
         pc.ontrack = ({ streams: [s] }) => { if (theirs.current && theirs.current.srcObject !== s) theirs.current.srcObject = s }
         pc.onicecandidate = ({ candidate }) => tell({ candidate })
@@ -61,7 +62,7 @@ export function VideoCall({ ticketId, who, name, say }: { ticketId: number; who:
       socket.on('connect', () => socket!.emit('video:join', ticketId, (a: Joined) => {
         if (gone) return
         if ('error' in a) { setError(a.error); return }
-        ways = a.ways; polite = a.side === 'patient'
+        ways = a.ways; relayOnly = a.relayOnly; polite = a.side === 'patient'
         if (a.other) connect(); else { link?.close(); link = undefined; setState('waiting') }
       }))
       socket.on('video:here', connect)
@@ -76,8 +77,10 @@ export function VideoCall({ ticketId, who, name, say }: { ticketId: number; who:
             ignoring = !polite && s.description.type === 'offer' && (offering || pc.signalingState !== 'stable')
             if (ignoring) return
             await pc.setRemoteDescription(s.description)
+            for (const c of early.splice(0)) await pc.addIceCandidate(c).catch(() => {}) // left over from an offer that gave way
             if (s.description.type === 'offer') { await pc.setLocalDescription(); tell({ description: pc.localDescription }) }
-          } else if (s.candidate) await pc.addIceCandidate(s.candidate).catch((e) => { if (!ignoring) throw e })
+          } else if (s.candidate && !pc.remoteDescription) early.push(s.candidate)
+          else if (s.candidate) await pc.addIceCandidate(s.candidate).catch((e) => { if (!ignoring) throw e })
         } catch (e) { console.warn('Video:', (e as Error).message) }
       }) })
     })()

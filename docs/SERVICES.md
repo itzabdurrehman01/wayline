@@ -23,10 +23,31 @@ An administrator ticks **Also by video** for a doctor under Hospital setup. Pati
 
 Sound and picture go straight between the two browsers, encrypted. Nothing is recorded or passes through the server. To find each other, browsers ask Google's public STUN server for their own internet address. Set `STUN_URL` to use another.
 
-Some mobile and office networks block direct calls. For those, run a [coturn](https://github.com/coturn/coturn) relay with `use-auth-secret`, then set:
+### The relay, for networks that block direct calls
 
-    TURN_URL=turns:turn.example.com:5349
-    TURN_SECRET=the same secret as in coturn
+Some mobile and office networks block direct calls. A relay carries those. It can't open or keep a call, because the two browsers encrypt it first. `compose.yaml` has one ready ([coturn](https://github.com/coturn/coturn)). It needs a server with its own public address and open UDP ports. Railway can't run it.
+
+1. On that server, open UDP and TCP port 3478, and UDP ports 49160 to 49200.
+2. Make a long random secret and start the relay:
+
+       TURN_SECRET=your-secret TURN_EXTERNAL_IP=203.0.113.10 docker compose --profile relay up -d relay
+
+3. Give the Wayline server the same secret and the relay's address, then restart it:
+
+       TURN_URL=turn:203.0.113.10:3478?transport=udp,turn:203.0.113.10:3478?transport=tcp
+       TURN_SECRET=your-secret
+
+Each password it gives out works for four hours. The relay refuses to reach private networks, so nobody can use it to look inside yours. For networks that allow only secure web traffic, put a certificate on the relay and add a `turns:` address.
+
+`VIDEO_RELAY_ONLY=true` sends every call through the relay, so neither side learns the other's internet address. It's also how to test the relay: if a call connects, the relay works. When testing on one computer, use its network address, because browsers can't call `localhost` once the camera is on.
+
+## Orders to medicine suppliers
+
+The pharmacy presses **Send to supplier** on an order. The supplier gets the list by email, with a private link to say which day it will come, or that they can't supply it. This needs `SMTP_URL`, as password emails do, and an email address for the supplier under Hospital setup. In demo mode nothing is sent.
+
+## Ambulance requests on the website
+
+This is off at first. An administrator turns it on in **Hospital details**. Turn it on only if reception watches the Ambulances page day and night. The page always asks people to call first, and tells them to call if no ambulance has been sent after two minutes.
 
 ## Online payment through Safepay
 

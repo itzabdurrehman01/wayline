@@ -1,5 +1,5 @@
 // Stock, rota, equipment, blood and ambulances.
-import type { Express, Request } from 'express'
+import type { Express, Request, RequestHandler } from 'express'
 import { z } from 'zod'
 import * as ambulances from './ambulances.ts'
 import { toPhone, type Booking } from './appointments.ts'
@@ -19,7 +19,7 @@ import * as upkeep from './upkeep.ts'
 import { day, id } from './validate.ts'
 import { WARDS } from './wards.ts'
 
-export function houseRoutes(app: Express) {
+export function houseRoutes(app: Express, limitBy: (limit: number, error: string) => RequestHandler, demo: boolean) {
   const admin = requireRole('admin'), staff = requireRole('staff'), everyone = requireRole(...rota.WORKERS)
   const changed = (...queueIds: (number | null)[]) => broadcast({ queueIds: [HOUSE, ...queueIds.filter((q) => q !== null)] })
   const param = (req: Request) => id.parse(req.params.id)
@@ -30,6 +30,7 @@ export function houseRoutes(app: Express) {
   app.get('/api/stock/orders/:id', requireRole('staff', 'admin'), async (req, res) => { await pharmacy(req); res.json(await stock.readOrder(param(req))) })
   const onStock = (path: string, work: (req: Request) => Promise<unknown>) => app.post(`/api/stock/${path}`, staff, async (req, res) => { await pharmacy(req); assertCan(req.user, 'stock'); const answer = await work(req); await changed(); res.json(answer ?? {}) })
   onStock('orders', async (req) => ({ id: await stock.placeOrder(req.user, stock.orderBody.parse(req.body)) }))
+  onStock('orders/:id/send', (req) => stock.sendOrder(req.user, param(req), demo))
   onStock('orders/:id/receive', (req) => stock.receive(req.user, param(req), stock.receiveBody.parse(req.body)))
   onStock('orders/:id/close', (req) => stock.closeOrder(param(req)))
   onStock('batches/:id/count', (req) => stock.countBatch(req.user, param(req), stock.countBody.parse(req.body)))
@@ -98,6 +99,16 @@ export function houseRoutes(app: Express) {
     await changed()
     res.json({})
   })
+
+  // From the website. Whoever holds the secret in the link can follow that one request.
+  const secret = (req: Request) => z.string().regex(/^[\w-]{20,64}$/, 'This link is incomplete.').parse(req.params.code)
+  const quiet: RequestHandler = (_req, res, next) => { res.set({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); next() }
+  const askLimit = limitBy(6, 'Too many requests from here. Call the emergency number now.'), lookLimit = limitBy(400, 'Too many tries. Wait a few minutes.'), linkLimit = limitBy(60, 'Too many tries. Wait 15 minutes.')
+  app.post('/api/ambulance', askLimit, quiet, async (req, res) => { const made = await ambulances.askOnline(ambulances.publicCallBody.parse(req.body)); await changed(); res.status(201).json(made) })
+  app.get('/api/ambulance/:code', lookLimit, quiet, async (req, res) => { res.json(await ambulances.followCall(secret(req))) })
+  app.post('/api/ambulance/:code/cancel', lookLimit, quiet, async (req, res) => { await ambulances.takeBack(secret(req)); await changed(); res.json({}) })
+  app.get('/api/supplier-order/:code', linkLimit, quiet, async (req, res) => { res.json(await stock.supplierView(secret(req))) })
+  app.post('/api/supplier-order/:code', linkLimit, quiet, async (req, res) => { await stock.supplierAnswer(secret(req), stock.answerBody.parse(req.body)); await changed(); res.json({}) })
 
   // ---- Administration ----
   const lists = async () => {

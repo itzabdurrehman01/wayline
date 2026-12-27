@@ -21,7 +21,7 @@ export async function sideOf(user: User, ticketId: number): Promise<Side> {
 export function ways(user: User) {
   const { stun, turn } = config.video
   const until = `${Math.floor(Date.now() / 1000) + 4 * 3600}:${user.id}`
-  return [...(stun ? [{ urls: stun }] : []), ...(turn ? [{ urls: turn.url, username: until, credential: createHmac('sha1', turn.secret).update(until).digest('base64') }] : [])]
+  return [...(stun ? [{ urls: stun }] : []), ...(turn ? [{ urls: turn.urls, username: until, credential: createHmac('sha1', turn.secret).update(until).digest('base64') }] : [])]
 }
 
 const MOST = 64_000 // characters in one introduction
@@ -43,7 +43,7 @@ export function introduce(io: Server, socket: Socket) {
       socket.data.side = side
       await socket.join(room(here.ticketId))
       socket.to(room(here.ticketId)).emit('video:here')
-      answer({ side, ways: ways(user), other: (await others()).some((s) => s.id !== socket.id) })
+      answer({ side, ways: ways(user), relayOnly: config.video.relayOnly && !!config.video.turn, other: (await others()).some((s) => s.id !== socket.id) })
     } catch (e) { answer({ error: e instanceof HttpError ? e.message : 'The video visit couldn’t open. Try again.' }) }
   })
   socket.on('video:signal', (data: unknown) => {

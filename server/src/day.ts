@@ -27,6 +27,9 @@ const monitorAlerts = async (): Promise<Item[]> => (await rows(
 const ambulances = async (): Promise<Item[]> => (await rows(
   `SELECT id, problem, urgent, at FROM ambulance_calls WHERE status = 'coming' ORDER BY urgent DESC, at LIMIT 4`))
   .map((c) => ({ id: `ambulance-${c.id}`, level: c.urgent ? 'urgent' : 'important', title: 'An ambulance is on its way', text: c.problem, at: c.at, to: '/ambulances' }))
+/** Asked for on the website, and nobody has sent an ambulance yet. */
+const askedOnline = async (): Promise<Item[]> => (await rows(`SELECT id, problem, place, at FROM ambulance_calls WHERE status = 'asked' AND by_id IS NULL ORDER BY urgent DESC, at LIMIT 4`))
+  .map((c) => ({ id: `asked-${c.id}`, level: 'urgent', title: 'Someone asked for an ambulance online', text: `${c.problem}, ${c.place}`, at: c.at, to: '/ambulances' }))
 const questions = async (late = false): Promise<Item[]> => (await rows(`SELECT count(*)::int AS n, min(at) AS at, bool_or(topic = 'complaint') AS complaint FROM questions WHERE answered_at IS NULL AND ($1::boolean IS FALSE OR at < now() - interval '1 day') HAVING count(*) > 0`, [late]))
   .map((q) => ({ id: 'questions', level: q.complaint || late ? 'important' : 'info', title: `${count(q.n, 'patient question')} ${q.n === 1 ? 'needs' : 'need'} an answer`, text: late ? 'Waiting for more than a day.' : q.complaint ? 'One is a complaint.' : 'Patients see your answer in their portal.', at: q.at, to: '/questions' }))
 const wards = () => row(
@@ -39,7 +42,7 @@ type Page = { tiles: Tile[]; items: Item[] }
 const PAGES: Record<Exclude<User['portal'], 'patient'>, (user: User) => Promise<Page>> = {
   async reception(user) {
     const [asked, d, b, coming, closed] = await Promise.all([questions(), queueDay(false, user),
-      row(`SELECT count(*) FILTER (WHERE status = 'booked' AND at > localtime)::int AS later, (SELECT count(*) FROM visitor_passes WHERE back_at IS NULL AND until > now())::int AS visitors FROM appointments WHERE day = current_date`), ambulances(),
+      row(`SELECT count(*) FILTER (WHERE status = 'booked' AND at > localtime)::int AS later, (SELECT count(*) FROM visitor_passes WHERE back_at IS NULL AND until > now())::int AS visitors FROM appointments WHERE day = current_date`), Promise.all([askedOnline(), ambulances()]).then((x) => x.flat()),
       rows(`SELECT id, name, status, late_minutes, late_on = current_date AS late FROM queues WHERE archived_at IS NULL AND (status <> 'open' OR late_on = current_date) ORDER BY id LIMIT 6`)])
     return { tiles: [
       { label: 'Waiting now', value: d.waiting, hint: d.away ? `${d.away} haven’t arrived yet` : 'Everyone has checked in', to: '/queues' }, { label: 'Seen today', value: d.seen, hint: `${d.missed} missed their turn`, to: '/queues' },
@@ -47,7 +50,7 @@ const PAGES: Record<Exclude<User['portal'], 'patient'>, (user: User) => Promise<
     ], items: [...coming, ...asked, ...closed.map((q) => ({ id: `queue-${q.id}`, level: 'info' as const, title: q.name, text: q.status === 'paused' ? 'The queue is paused.' : q.status === 'closed' ? 'Closed to new patients.' : `Running ${q.late_minutes} minutes late.`, at: null, to: `/queue/${q.id}` }))] }
   },
   async nurse() {
-    const [w, alerts, coming] = await Promise.all([wards(), monitorAlerts(), ambulances()])
+    const [w, alerts, coming] = await Promise.all([wards(), monitorAlerts(), Promise.all([askedOnline(), ambulances()]).then((x) => x.flat())])
     return { tiles: [
       { label: 'Beds taken', value: w.taken, of: w.beds, hint: w.waiting ? `${count(w.waiting, 'patient')} waiting for a bed` : 'Nobody is waiting for a bed', to: '/wards', tone: act(w.waiting) }, { label: 'Monitor alerts', value: alerts.length, hint: alerts.length ? 'Not looked at yet' : 'All looked at', to: '/monitors', tone: act(alerts.length) },
       { label: 'To assess', value: w.unassessed, hint: 'In Emergency without a level', to: '/board', tone: act(w.unassessed) }, { label: 'Late tasks', value: w.late, hint: 'On both wards', to: '/round', tone: w.late ? 'watch' : undefined },
@@ -102,10 +105,10 @@ const PAGES: Record<Exclude<User['portal'], 'patient'>, (user: User) => Promise<
   },
   async support(user) {
     const [j, urgent, w, out] = await Promise.all([row(`SELECT count(*) FILTER (WHERE status = 'open')::int AS open, count(*) FILTER (WHERE status = 'taken' AND taken_by = $1)::int AS mine, count(*) FILTER (WHERE status = 'done' AND done_at >= current_date)::int AS done, (SELECT count(*) FROM equipment WHERE archived_at IS NULL AND service_due < current_date)::int AS due FROM jobs`, [user.id]),
-      rows(`SELECT id, what, place, at FROM jobs WHERE status = 'open' AND urgent ORDER BY at LIMIT 6`), wards(), ambulances()])
+      rows(`SELECT id, what, place, at FROM jobs WHERE status = 'open' AND urgent ORDER BY at LIMIT 6`), wards(), Promise.all([askedOnline(), ambulances()]).then((x) => x.flat())])
     return { tiles: [
       { label: 'Open jobs', value: j.open, hint: `${j.mine} taken by you`, to: '/jobs', tone: j.open > 8 ? 'watch' : undefined }, { label: 'Done today', value: j.done, hint: 'By the whole team', to: '/jobs' }, { label: 'Beds to clean', value: w.cleaning, hint: w.waiting ? `${count(w.waiting, 'patient')} waiting for a bed` : 'Nobody is waiting', to: '/jobs', tone: act(w.cleaning) }, { label: 'Services overdue', value: j.due, hint: 'Machines past their date', to: '/jobs', tone: j.due ? 'watch' : undefined },
-    ], items: [...urgent.map((x): Item => ({ id: `job-${x.id}`, level: 'urgent', title: x.what, text: x.place, at: x.at, to: '/jobs' })), ...out] }
+    ], items: [...urgent.map((x): Item => ({ id: `job-${x.id}`, level: 'urgent', title: x.what, text: x.place, at: x.at, to: '/jobs' })), ...out].sort((a, b) => Number(b.id.startsWith('asked-')) - Number(a.id.startsWith('asked-'))) }
   },
   async admin(user) {
     const [asked, d, w, m, p, leave] = await Promise.all([questions(true), queueDay(false, user), wards(), row(`SELECT coalesce(sum(CASE WHEN kind = 'refund' THEN -amount ELSE amount END), 0)::float AS taken, count(*)::int AS n FROM payments WHERE at >= current_date`),
