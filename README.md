@@ -26,7 +26,7 @@ One visit in 30 seconds. The patient's phone is on the left and the staff desk i
 
 | The patient's website | Test results over time |
 |---|---|
-| ![A patient waiting with a token, seeing how many people are ahead](docs/patient-home.jpg) | ![An invented patient's results, each with a chart and the usual range](docs/patient-results.jpg) |
+| ![The patient's home page: who do you need to see, beside the waits right now](docs/patient-home.jpg) | ![An invented patient's health overview, with each number against its usual range](docs/patient-results.jpg) |
 | **The phone app** | **The emergency board** |
 | ![Choosing a doctor, then waiting with token A-049 and three people ahead](docs/phone.jpg) | ![The sickest patients first, with free beds and ambulances on the way](docs/emergency.jpg) |
 | **A doctor's desk and patient file** | **Bedside monitors** |

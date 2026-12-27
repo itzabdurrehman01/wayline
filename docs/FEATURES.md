@@ -7,7 +7,7 @@
 - **Notices** from the administrator run along the top of the home page, in English and Urdu, and reach staff on their first page.
 - **Login with Google or an email code** through Clerk, when a hospital sets it up, beside Wayline's own passwords.
 - **Patients** join from anywhere, see their place and expected wait, check in by QR code, are told when to go in, follow each next stop, share their progress with family, and rate the visit.
-- **The patient website** does the same on a wide screen, and adds charts of results and readings, a printable visit summary, a hospital card with a QR code, and a price list.
+- **The patient website** does the same on a wide screen, and adds charts of results and readings, a printable visit summary, a hospital card with a QR code, and a price list. Its home page starts with who the patient needs to see beside the waits right now, then what needs doing next, the family, and the latest health numbers against the usual range. An overview puts findings, tests and medicines on one line through time.
 - **Between visits,** patients ask for a medicine again, and their doctor approves it or says why not. They can also write to the hospital, and reception answers.
 - **A page of work for every job:** today's bookings and patient questions (reception), one round across all wards (nurses), results to read and medicines asked for (doctors), a live emergency board, tests to do, medicines to prepare, a cashier's own books and insurer claims, and the history of each machine (support).
 - **Everyone who works there** can see who is on duty now and who comes next.

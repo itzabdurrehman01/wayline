@@ -2,28 +2,28 @@ import { useState } from 'react'
 import { Link, NavLink, useNavigate, useParams } from 'react-router'
 import { comma, dayName, t } from '../../../mobile/src/lib/language.ts'
 import { lineStyle, useHospital } from '../ui.tsx'
-import { AsWritten, Ask, Choice, clock, dayOf, directions, Empty, For, Loading, Page, Panel, TestValues, Wrong, year } from './parts.tsx'
+import { AsWritten, Ask, Choice, clock, dayOf, directions, Empty, For, Loading, numbers, Page, Panel, TestValues, Wrong, year } from './parts.tsx'
 import { ltr, useMine, useSession, useWork, type Health, type HealthNote, type Repeat, type Visit } from './session.tsx'
 import { PregnancyPage, Vaccinations } from './Family.tsx'
 import { MyLetters, MyScans } from './Scans.tsx'
+import { Overview } from './Overview.tsx'
 import { Trend, type Point } from './Trend.tsx'
 
-const TABS = [['results', 'Test results'], ['scans', 'Scans'], ['medicines', 'Medicines'], ['readings', 'Readings'], ['vaccines', 'Vaccinations'], ['pregnancy', 'Pregnancy'], ['letters', 'Letters'], ['visits', 'Past visits'], ['about', 'About you']] as const
+const TABS = [['overview', 'Overview'], ['results', 'Test results'], ['scans', 'Scans'], ['medicines', 'Medicines'], ['readings', 'Readings'], ['vaccines', 'Vaccinations'], ['pregnancy', 'Pregnancy'], ['letters', 'Letters'], ['visits', 'Past visits'], ['about', 'About you']] as const
 export function RecordPage() {
-  const { part = 'results' } = useParams()
+  const { part = 'overview' } = useParams()
   const { data: health, setData, error, load } = useMine<Health>('/my/health')
   const p = health?.patient
   return (
-    <Page title={t('Health record')} about={<><For />{p && t('Hospital number {n}. Reception can find your file with it.', { n: p.number })}</>} actions={<Link className="button" to="/my/card">{t('Your hospital card')}</Link>}>
-      <nav className="my-tabs" aria-label={t('Health record')}>{TABS.filter(([to]) => to === part || (to === 'vaccines' ? !p || p.age === null || p.age < 6 : to === 'pregnancy' ? p?.sex === 'female' && (p.age ?? 20) > 12 : true)).map(([to, name]) => <NavLink key={to} to={`/my/record/${to}`}>{t(name)}</NavLink>)}</nav>
+    <Page title={t('Health record')} about={<><For />{p && t('Hospital number {n}. Reception can find your file with it.', { n: p.number })}</>} actions={<Link className="button" to="/my/card">{t('Your hospital card')}</Link>}
+      band={<nav className="my-tabs" aria-label={t('Health record')}>{TABS.filter(([to]) => to === part || (to === 'vaccines' ? !p || p.age === null || p.age < 6 : to === 'pregnancy' ? p?.sex === 'female' && (p.age ?? 20) > 12 : true)).map(([to, name]) => <NavLink key={to} to={`/my/record/${to}`}>{t(name)}</NavLink>)}</nav>}>
       <Wrong>{error}</Wrong>{!health && !error && <Loading />}
-      {health && (part === 'medicines' ? <Medicines health={health} /> : part === 'readings' ? <Readings health={health} /> : part === 'scans' ? <MyScans /> : part === 'letters' ? <MyLetters /> : part === 'vaccines' ? <Vaccinations born={health.patient.born} isChild={(health.patient.age ?? 0) < 6} /> : part === 'pregnancy' ? <PregnancyPage /> : part === 'visits' ? <Visits health={health} /> : part === 'about' ? <About health={health} show={(h) => { setData(h); void load() }} /> : <Results health={health} />)}
+      {health && (part === 'overview' ? <Overview health={health} /> : part === 'medicines' ? <Medicines health={health} /> : part === 'readings' ? <Readings health={health} /> : part === 'scans' ? <MyScans /> : part === 'letters' ? <MyLetters /> : part === 'vaccines' ? <Vaccinations born={health.patient.born} isChild={(health.patient.age ?? 0) < 6} /> : part === 'pregnancy' ? <PregnancyPage /> : part === 'visits' ? <Visits health={health} /> : part === 'about' ? <About health={health} show={(h) => { setData(h); void load() }} /> : <Results health={health} />)}
       {health && !['readings', 'vaccines', 'pregnancy'].includes(part) && <AsWritten />}
     </Page>
   )
 }
 
-const numbers = (usual: string): [number, number] | undefined => { const m = usual.match(/^([\d.]+) to ([\d.]+)$/); return m ? [Number(m[1]), Number(m[2])] : undefined }
 /** Each test once, with its newest values, then how each number has moved. */
 function Results({ health }: { health: Health }) {
   const tests = [...new Set(health.orders.map((o) => o.name))].map((name) => ({ name, all: health.orders.filter((o) => o.name === name) }))

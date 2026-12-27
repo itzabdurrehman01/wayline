@@ -1,47 +1,73 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { comma, dayName, place, t } from '../../../mobile/src/lib/language.ts'
-import type { Department } from '../api.ts'
+import { comma, place, t } from '../../../mobile/src/lib/language.ts'
 import { Icon, lineStyle, useHospital, type IconName } from '../ui.tsx'
-import { DoctorRow, useDoctors } from './Doctors.tsx'
-import { arrivalWords, Ask, directions, headline, Page, Panel, Route, TestValues, Wrong } from './parts.tsx'
-import { useMine, useMoney, useSession, useWork, type Appointment, type Bill, type Health, type Repeat, type Stay, type Step, type Visit } from './session.tsx'
+import { canJoin, clinics, DoctorCard, useDoctors } from './Doctors.tsx'
+import { ForYou, Snapshot } from './Overview.tsx'
+import { arrivalWords, Ask, directions, headline, Page, Panel, Route, TestValues, waitWords, Wrong } from './parts.tsx'
+import { useMine, useSession, useWork, type Health, type Repeat, type Stay, type Step, type Visit } from './session.tsx'
 
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning, {name}' : h < 17 ? 'Good afternoon, {name}' : 'Good evening, {name}' }
 
+const QUICK: [string, IconName, string, string][] = [['/my/record/results', 'flask', 'Test results', '#b0246a'], ['/my/record/medicines', 'pill', 'Ask for a medicine again', '#1c7a45'], ['/my/bills', 'receipt', 'Bills', '#8a5310'], ['/my/ask', 'chat', 'Ask the hospital', '#1d5fc4'], ['/my/card', 'badge', 'Your hospital card', '#0a6b54'], ['/my/record/letters', 'globe', 'Letters', '#5a4bb0']]
+
 export function HomePage() {
   const { visit, person, demo, guest, error } = useSession()
-  const health = useMine<Health>('/my/health').data
+  const health = useMine<Health>('/my/health').data, doctors = useDoctors()
   const active = visit?.active
   const finished = !active && visit?.steps.some((s) => s.status === 'done')
   // Guests are named "Guest 1234", which is no way to greet anyone.
   const hello = guest && person.startsWith('Guest') ? t(greeting().replace(', {name}', '')) : t(greeting(), { name: person.split(' ')[0] })
   return (
     <Page title={hello} about={active ? t('Your visit today, live.') : finished ? t('Today’s visit is finished') : t('Take a token now, or book a time that suits you.')}
-      actions={!active && <><Link className="button primary" to="/my/doctors">{t('Find a doctor')}</Link></>}>
+      band={active ? <Token step={active} /> : <Start {...doctors} />}>
+      <ul className="my-quick">{QUICK.map(([to, icon, name, color]) => <li key={to} style={lineStyle(color)}><Link to={to}><i><Icon name={icon} size={24} /></i>{t(name)}</Link></li>)}</ul>
       <Wrong>{error}</Wrong>
       {demo && !active && !finished && <p className="my-demo"><Icon name="play" size={18} /><span>{t('Try it: join a queue below and watch it move. Sample staff will call you in.')}</span></p>}
+      {visit && (active || finished) && <Panel title={t('The visit')} more={active && <ShareLink code={visit.code} />}><Route visit={visit} />{visit.steps.filter((s) => s.advice).map((s) => <blockquote key={s.id} style={lineStyle(s.color)}><strong>{t('Advice from {name}', { name: s.queue })}</strong><p dir="auto">{s.advice}</p></blockquote>)}
+        {finished && <Rate visit={visit} />}</Panel>}
+      {visit !== undefined && !active && <Shortest {...doctors} />}
       <div className="my-home">
         <div>
-          {active && <Token step={active} />}
           <StayPanel />
-          {visit && (active || finished) && <Panel title={t('The visit')} more={active && <ShareLink code={visit.code} />}><Route visit={visit} />{visit.steps.filter((s) => s.advice).map((s) => <blockquote key={s.id} style={lineStyle(s.color)}><strong>{t('Advice from {name}', { name: s.queue })}</strong><p dir="auto">{s.advice}</p></blockquote>)}
-            {finished && <Rate visit={visit} />}</Panel>}
           {health && <Today health={health} />}
-          {visit !== undefined && !active && <Shortest />}
-          <ul className="my-shortcuts">{([['/my/record/results', 'flask', 'Test results'], ['/my/record/medicines', 'pill', 'Ask for a medicine again'], ['/my/ask', 'chat', 'Ask the hospital'], ['/my/card', 'badge', 'Your hospital card'], ['/my/prices', 'receipt', 'What things cost'], ['/my/family', 'heart', 'Family']] as [string, IconName, string][])
-        .map(([to, icon, name]) => <li key={to}><Link to={to}><Icon name={icon} size={26} />{t(name)}</Link></li>)}</ul>
+          {health && <ForYou health={health} />}
+          {health && <Medicines health={health} />}
         </div>
         <aside>
-          <Next />
-          <Due />
-          {health && <Medicines health={health} />}
-          {health && !active && <LatestResult health={health} />}
-          <HospitalPanel />
+          <People />
         </aside>
       </div>
+      {health && <Snapshot health={health} />}
+      <HospitalPanel />
     </Page>
   )
+}
+
+type Live = ReturnType<typeof useDoctors>
+/** The first thing to do when no visit is running: say what you need, beside the hospital as it is this minute. */
+function Start({ departments, branch }: Live) {
+  const go = useNavigate(), [q, setQ] = useState('')
+  const all = clinics(departments, branch?.id), open = all?.filter(canJoin).sort((a, b) => a.q.wait.high - b.q.wait.high), kinds = [...new Set(all?.map((x) => x.q.detail).filter(Boolean))].slice(0, 5)
+  const find = (words: string) => go(`/my/doctors${words ? `?q=${encodeURIComponent(words)}` : ''}`)
+  return <div className="my-start">
+    <form role="search" onSubmit={(e) => { e.preventDefault(); find(q.trim()) }}>
+      <label htmlFor="need">{t('Who do you need to see?')}</label>
+      <div className="my-search"><Icon name="search" size={22} /><input id="need" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('A doctor’s name or a clinic')} /><button className="primary">{t('Find a doctor')}</button></div>
+      {kinds.length > 0 && <div className="my-kinds">{kinds.map((k) => <button type="button" key={k} onClick={() => find(k)}>{t(k)}</button>)}</div>}
+    </form>
+    <section className="my-now" aria-label={t('The hospital now')}><h2><i />{t('The hospital now')}</h2>
+      {!open ? <div className="skeleton" /> : !open.length ? <p>{t('Nobody is taking tokens at the moment. You can still book a time.')}</p> : <ul>{open.slice(0, 3).map(({ d, q }) => <li key={q.id} style={lineStyle(d.color)}><span>{t(q.name)}</span><b>{waitWords(q.wait)}</b></li>)}</ul>}
+      {!!open?.length && <p>{t('{n} waiting in all, {m} lines open', { n: open.reduce((n, x) => n + x.q.waiting, 0), m: open.length })}</p>}</section>
+  </div>
+}
+
+/** Everyone this account looks after, one press away. */
+function People() {
+  const { people, member, select } = useSession()
+  return <Panel title={t('Family')} more={<Link to="/my/family">{t(people.length > 1 ? 'Change' : 'Add someone')}</Link>}>
+    {people.length < 2 ? <p>{t('Add a child or a parent, and join queues for them too.')}</p>
+      : <ul className="my-faces">{people.map((p) => <li key={p.id ?? 'me'}><button aria-pressed={p.id === member} onClick={() => p.id !== member && select(p.id)}><span className="my-face" aria-hidden="true">{p.name.trim()[0]}</span><b>{p.id === null ? t('Me') : p.name}</b>{p.token && <small dir="ltr">{p.token}</small>}</button></li>)}</ul>}</Panel>
 }
 
 function Token({ step }: { step: Step }) {
@@ -107,27 +133,12 @@ function Today({ health }: { health: Health }) {
 }
 
 /** The quickest clinics to be seen in right now. */
-function Shortest() {
-  const { departments, error, branch } = useDoctors()
-  const open = departments?.filter((d: Department) => d.selfJoin && (!branch || d.branchId === branch.id)).flatMap((d) => d.queues.map((q) => ({ d, q }))).filter(({ q }) => q.hours === 'open' && q.status === 'open' && !q.full).sort((a, b) => a.q.wait.high - b.q.wait.high)
-  return <Panel title={t('Shortest waits now')} more={<Link to="/my/doctors">{t('See every doctor')}</Link>}><Wrong>{error}</Wrong>
+function Shortest({ departments, error, branch }: Live) {
+  const open = clinics(departments, branch?.id)?.filter(canJoin).sort((a, b) => a.q.wait.high - b.q.wait.high)
+  return <section className="my-part"><header><h2>{t('Shortest waits now')}</h2><Link to="/my/doctors">{t('See every doctor')}</Link></header><Wrong>{error}</Wrong>
     {!departments && !error && <div className="skeleton" />}
     {open?.length === 0 && <p>{t('Nobody is taking tokens at the moment. You can still book a time.')}</p>}
-    <ul className="my-doctors">{open?.slice(0, 4).map(({ d, q }) => <DoctorRow key={q.id} department={d} queue={q} />)}</ul></Panel>
-}
-
-function Next() {
-  const list = useMine<Appointment[]>('/my/appointments').data
-  if (!list?.length) return null
-  const [a] = list
-  return <Panel title={t('Next appointment')} more={<Link to="/my/appointments">{t('Change')}</Link>}><p className="my-big">{a.today ? t('Today at {time}', { time: a.time }) : t('{day} at {time}', { day: dayName(a.day), time: a.time })}</p><p>{t(a.queue)}<br /><span className="muted">{place(a.department, a.location)}</span></p>
-    {list.length > 1 && <p className="muted">{t('And {n} more', { n: list.length - 1 })}</p>}</Panel>
-}
-
-function Due() {
-  const money = useMoney(), bills = useMine<Bill[]>('/my/bills').data
-  const due = bills?.reduce((n, b) => n + Math.max(0, b.due), 0) ?? 0
-  return !due ? null : <Panel title={t('To pay')} more={<Link to="/my/bills">{t('See the bill')}</Link>}><p className="my-big">{money(due)}</p>{bills?.[0].stillHere && <p className="muted">{t('Your visit isn’t finished, so this may change.')}</p>}</Panel>
+    <ul className="my-doctors">{open?.slice(0, 3).map(({ d, q }) => <DoctorCard key={q.id} department={d} queue={q} />)}</ul></section>
 }
 
 function Medicines({ health }: { health: Health }) {
@@ -143,15 +154,9 @@ function Medicines({ health }: { health: Health }) {
     {!ready.length && !asked.length && <><p dir="ltr">{names.join(', ')}</p><p><Link to="/my/record/medicines">{t('Running low? Ask for more')}</Link></p></>}<Wrong>{error}</Wrong></Panel>
 }
 
-function LatestResult({ health }: { health: Health }) {
-  const o = health.orders.find((x) => x.results && !x.today)
-  if (!o) return null
-  return <Panel title={t('Latest result')} more={<Link to="/my/record/results">{t('See all')}</Link>}><p><strong>{t(o.name)}</strong><br /><span className="muted">{dayName(o.day)}</span></p><TestValues order={o} /></Panel>
-}
-
 function HospitalPanel() {
   const h = useHospital()
   if (!h) return null
   const phone = (label: string, n: string) => n ? <a href={`tel:${n.replace(/[^\d+]/g, '')}`}><Icon name="phone" size={18} /><span>{label}</span><b dir="ltr">{n}</b></a> : null
-  return <Panel title={t(h.name)}>{h.notices.map((n) => <p key={n.id} className={`my-notice ${n.level}`}><Icon name="megaphone" size={18} />{t(n.text)}</p>)}<p className="muted">{t(h.address)}</p><div className="my-phones">{phone(t('Phone'), h.phone)}{phone(t('Ambulance'), h.emergency)}</div></Panel>
+  return <Panel title={t(h.name)}><div className="my-hospital"><div>{h.notices.map((n) => <p key={n.id} className={`my-notice ${n.level}`}><Icon name="megaphone" size={18} />{t(n.text)}</p>)}</div><div><p className="muted">{t(h.address)}</p><div className="my-phones">{phone(t('Phone'), h.phone)}{phone(t('Ambulance'), h.emergency)}</div></div></div></Panel>
 }

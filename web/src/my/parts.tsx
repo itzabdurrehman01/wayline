@@ -11,9 +11,12 @@ export const waitWords = ({ low, high }: Wait) => low < 5 ? t('Up to {n} min', {
 export const arrivalWords = (a: Arrival | null) => !a ? null : a.arrived ? t('The doctor is here') : a.lateMinutes ? t('The doctor is running about {n} min late', { n: a.lateMinutes })
   : a.opens ? t('The doctor isn’t here yet. Hours today: {a} to {b}', { a: a.opens, b: a.closes! }) : t('The doctor isn’t here yet')
 
-export function Page({ title, about, actions, children }: { title: string; about?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export const numbers = (usual: string): [number, number] | undefined => { const m = usual.match(/^([\d.]+) to ([\d.]+)$/); return m ? [Number(m[1]), Number(m[2])] : undefined }
+/** `facts` are the page's own headline numbers, and `band` sits under the title on the dark tiles. */
+export function Page({ title, about, actions, facts, band, children }: { title: string; about?: ReactNode; actions?: ReactNode; facts?: [name: string, value: ReactNode, mark?: boolean][]; band?: ReactNode; children: ReactNode }) {
   useEffect(() => { document.title = `${title} | Wayline`; return () => { document.title = 'Wayline' } }, [title])
-  return <main className="my-page" id="page"><header className="my-title"><div><h1>{title}</h1>{about && <p>{about}</p>}</div>{actions && <div className="acts">{actions}</div>}</header>{children}</main>
+  return <main className="my-page" id="page"><header className="my-title"><div><h1>{title}</h1>{about && <p>{about}</p>}</div>{actions && <div className="acts">{actions}</div>}
+    {!!facts?.length && <dl className="my-headline">{facts.map(([name, value, mark]) => <div key={name} className={mark ? 'mark' : ''}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}{band}</header><div className="my-body">{children}</div></main>
 }
 export const Panel = ({ title, more, className = '', children }: { title: string; more?: ReactNode; className?: string; children: ReactNode }) => (
   <section className={`my-panel ${className}`}><header><h2>{title}</h2>{more}</header>{children}</section>

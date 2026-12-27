@@ -40,7 +40,7 @@ function Frame() {
         <Route path="doctors" element={<Doctors />} />
         <Route path="book/:id" element={<Book />} />
         <Route path="appointments" element={<Appointments saved={saved} />} />
-        <Route path="record" element={<Navigate to="/my/record/results" replace />} />
+        <Route path="record" element={<Navigate to="/my/record/overview" replace />} />
         <Route path="record/:part" element={<RecordPage />} />
         <Route path="letters/:id" element={<MyLetter />} />
         <Route path="visits/:id" element={<VisitPage />} />
