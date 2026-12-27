@@ -1,4 +1,4 @@
-# Render reads this to create the web service. See DEPLOY.md.
+# Settings for the web service. Railway copies them when you add the repository; Render uses this as a Blueprint. See DEPLOY.md.
 services:
   - type: web
     name: wayline

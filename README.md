@@ -2,6 +2,8 @@
 
 Patients join a doctor's queue from their phone, see their place change live, and are told when to go in. When the doctor sends them on for tests or medicine, the same visit moves to the next department's queue by itself.
 
+**[Try the live demo](https://wayline-production-562670aa.up.railway.app)** (no password needed). Open the [patient app](https://wayline-production-562670aa.up.railway.app/app) on your phone and join a queue, then enter as Reception on a computer and call yourself in.
+
 | Part | Who uses it | Built with |
 |---|---|---|
 | `mobile/` | Patients | React Native, Expo |

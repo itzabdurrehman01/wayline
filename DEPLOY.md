@@ -1,8 +1,8 @@
 # Put Wayline online
 
-You get one link for your CV. `https://<your-name>.onrender.com` opens the staff website, and `/app` on the same address opens the patient app. Both run as a public demo: visitors pick a role and need no password.
+You get one link for your CV. `https://<your-name>.up.railway.app` opens the staff website, and `/app` on the same address opens the patient app. Both run as a public demo: visitors pick a role and need no password.
 
-This uses two free services: **Neon** for the database and **Render** for the app. Render has a free database too, but it expires after 30 days.
+This uses two free services: **Neon** for the database and **Railway** for the app.
 
 ## 1. Put the code on GitHub
 
@@ -22,25 +22,30 @@ Treat that string like a password. Never put it in Git.
 
 ## 3. Create the app
 
-1. Sign up at <https://render.com> with your GitHub account.
-2. Choose **New > Blueprint** and pick your repository. Render reads `render.yaml`.
-3. Fill in what it asks for:
+1. Sign up at <https://railway.com> with your GitHub account. The trial needs no card.
+2. Choose **New** and pick your repository. Railway builds the `Dockerfile` and copies most settings from `render.yaml`. The first start fails, because the database is still missing.
+3. Open the service's **Variables** and add:
    - `DATABASE_URL`: the string from Neon
    - `HOSPITAL_TZ`: your time zone, such as `Asia/Karachi` or `Europe/London`. Tokens restart at midnight there.
-4. Press **Apply** and wait for the first build.
+   - If they aren't listed already: `DEMO_MODE` = `true`, and `JWT_SECRET` = a long random string
+4. In **Settings**, choose the region closest to your database, and turn on **Wait for CI** so only tested code goes live.
+5. Press **Deploy**. If the service has no public address, create one under **Settings > Networking**.
 
 The first start creates the tables and the demo hospital.
+
+**Render** also works: choose **New > Blueprint** and pick your repository. It may ask for a card, even for the free plan.
 
 ## 4. Check it
 
 - Open `/api/health`. It should show `{"ok":true}`.
 - Open the site on your computer and `/app` on your phone. Join Dr. Sana Malik on the phone, enter as Reception on the computer, check yourself in, and call patients until it's your turn.
 
-From now on, every push to `main` goes live after its tests pass.
+From now on, every push to `main` goes live. With **Wait for CI** on, that happens only after the tests pass.
 
 ## Before you share the link
 
-- **The first visit is slow.** Render's free plan sleeps after 15 minutes without visitors and takes about a minute to wake. Open the link before an interview, or say so beside it on your CV.
+- **Watch the allowance.** Railway's trial lasts 30 days or $5 of usage. After that, its free plan includes $5 a month, and the site stops if that runs out. Check **Usage** now and then.
+- **The first visit can be slow.** On the free plan the site sleeps after 5 to 10 quiet minutes. Open the link before an interview.
 - **Add a short screen recording** to the README, so people see it work even while it's waking.
 - **Queue names are public.** Any visitor can add a walk-in and others will see that name until midnight.
 
@@ -65,7 +70,7 @@ Then open <http://localhost:4000>. `docker compose down` stops it, and `docker c
 
 The link above covers the demo in a browser. For an installable Android app:
 
-1. In `mobile/eas.json`, replace the example address with your Render address.
+1. In `mobile/eas.json`, replace the address with your own.
 2. In `mobile/`, run `npx eas-cli@latest build --platform android --profile preview`. It needs a free Expo account and asks to set the project up the first time.
 
 You get a link to an APK file that installs on any Android phone.

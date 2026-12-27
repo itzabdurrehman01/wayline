@@ -1,6 +1,6 @@
 import cors from 'cors'
-import express, { type ErrorRequestHandler } from 'express'
-import { rateLimit } from 'express-rate-limit'
+import express, { type ErrorRequestHandler, type Request } from 'express'
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
 import { z } from 'zod'
 import * as setup from './admin.ts'
@@ -25,6 +25,12 @@ async function announce(change: queue.Change, action?: string) {
   }
 }
 
+// 15-minute limits per visitor.
+const limitBy = (limit: number, error: string, skipSuccessfulRequests = false) => rateLimit({
+  windowMs: 15 * 60_000, limit, skipSuccessfulRequests, standardHeaders: true, legacyHeaders: false, message: { error },
+  keyGenerator: (req: Request) => ipKeyGenerator((config.clientIpHeader && req.get(config.clientIpHeader)) || req.ip || ''),
+})
+
 export function createApp(demo = config.demo) {
   const app = express()
   app.set('trust proxy', config.trustProxy)
@@ -35,10 +41,7 @@ export function createApp(demo = config.demo) {
     connectSrc: ["'self'", 'https://fastly.jsdelivr.net'],
     scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
   } } }), cors({ origin: config.webOrigins }), express.json({ limit: '20kb' }))
-  const loginLimit = rateLimit({
-    windowMs: 15 * 60_000, limit: 20, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false,
-    message: { error: 'Too many attempts. Try again in 15 minutes.' },
-  })
+  const loginLimit = limitBy(20, 'Too many attempts. Try again in 15 minutes.', true)
 
   app.get('/api/health', async (_req, res) => { await pool.query('SELECT 1'); res.json({ ok: true }) })
 
@@ -48,9 +51,7 @@ export function createApp(demo = config.demo) {
     const off = () => { throw new HttpError(403, 'This is switched off in the public demo.') }
     app.post(['/api/auth/register', '/api/auth/forgot', '/api/auth/reset'], off)
     app.use('/api/admin', (req, _res, next) => req.method === 'GET' ? next() : off())
-    const demoLimit = rateLimit({
-      windowMs: 15 * 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'The demo is busy. Try again in 15 minutes.' },
-    })
+    const demoLimit = limitBy(60, 'The demo is busy. Try again in 15 minutes.')
     app.post('/api/auth/demo', demoLimit, async (req, res) => {
       const { user, version } = await demoUser(z.object({ role: z.enum(DEMO_ROLES) }).parse(req.body).role)
       res.json({ token: signToken(user, version), user })
@@ -74,9 +75,7 @@ export function createApp(demo = config.demo) {
     const user: User = { id: row.id, name: row.name, email: row.email, phone: row.phone, role: row.role }
     res.json({ token: signToken(user, row.token_version), user })
   })
-  const forgotLimit = rateLimit({
-    windowMs: 15 * 60_000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many attempts. Try again in 15 minutes.' },
-  })
+  const forgotLimit = limitBy(10, 'Too many attempts. Try again in 15 minutes.')
   // Answers the same, and as fast, whether or not the address has an account.
   app.post('/api/auth/forgot', forgotLimit, (req, res) => {
     background(sendResetCode(z.object({ email }).parse(req.body).email))

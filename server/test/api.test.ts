@@ -409,3 +409,16 @@ test('demo visitors get their own patient, waiting patients, and cannot change t
     for (const path of ['register', 'forgot', 'reset', 'Reset/']) assert.equal((await send('POST', `/api/auth/${path}`, {})).status, 403)
   } finally { demo.close() }
 })
+
+test('login limits count each visitor separately when the host names them in a header', async () => {
+  const web = createServer(createApp())
+  await new Promise<void>((r) => web.listen(0, r))
+  const left = async (ip: string) => Number((await fetch(`http://localhost:${(web.address() as AddressInfo).port}/api/auth/login`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': ip }, body: '{}',
+  })).headers.get('ratelimit-remaining'))
+  try {
+    assert.deepEqual([await left('203.0.113.1'), await left('203.0.113.2')], [19, 18]) // ignored unless switched on
+    config.clientIpHeader = 'x-real-ip'
+    assert.deepEqual([await left('203.0.113.1'), await left('203.0.113.1'), await left('203.0.113.2')], [19, 18, 19])
+  } finally { config.clientIpHeader = ''; web.close() }
+})

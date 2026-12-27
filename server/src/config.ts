@@ -16,6 +16,9 @@ export const config = {
   demo: process.env.DEMO_MODE === 'true',
   // How many proxies the host puts in front, so limits count visitors, not the proxy.
   trustProxy: Number(process.env.TRUST_PROXY ?? 0),
+  // Set only if the host always writes this header itself, or visitors could fake it.
+  // Railway needs it: its number of proxies varies, so counting them doesn't work.
+  clientIpHeader: process.env.CLIENT_IP_HEADER ?? (process.env.RAILWAY_ENVIRONMENT_NAME ? 'x-real-ip' : ''),
   // e.g. smtps://user:password@smtp.example.com
   smtpUrl: process.env.SMTP_URL,
   mailFrom: process.env.MAIL_FROM ?? 'Wayline <no-reply@localhost>',
