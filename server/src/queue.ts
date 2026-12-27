@@ -5,10 +5,11 @@ import type { User } from './auth.ts'
 import { pool, tx, type Db } from './db.ts'
 import { arrive, FREE, queueAppointments } from './appointments.ts'
 import { HttpError } from './errors.ts'
+import type { Person } from './people.ts'
 
-type Queue = { id: number; name: string; status: string; daily_limit: number; prefix: string; self_join: boolean; archived_at: Date | null }
+type Queue = { id: number; department_id: number; name: string; status: string; daily_limit: number; prefix: string; self_join: boolean; archived_at: Date | null }
 type Ticket = {
-  id: number; visit_id: number; patient_id: number | null; queue_id: number; counter_id: number | null
+  id: number; visit_id: number; patient_id: number | null; member_id: number | null; queue_id: number; counter_id: number | null
   status: string; number: number; checked_in_at: Date | null
 }
 export type Change = { queueIds: number[]; ticketId?: number }
@@ -30,17 +31,21 @@ export const log = (db: Db, actor: number | null, queueId: number, ticketId: num
 // walk-ins by token. Someone early for a booking is called only if nobody else waits.
 const LINE_ORDER = `CASE WHEN t.priority THEN 0 WHEN t.slot_at <= now() + interval '5 minutes' THEN 1 WHEN t.slot_at IS NULL THEN 2 ELSE 3 END, t.slot_at, t.number`
 
-type NewTicket = { visitId: number; patientId: number | null; queueId: number; checkedIn: boolean; priorityReason?: string; slotAt?: Date | null }
+type NewTicket = { visitId: number; patientId: number | null; memberId?: number | null; queueId: number; checkedIn: boolean; priorityReason?: string; slotAt?: Date | null }
 
-export async function insertTicket(db: pg.PoolClient, t: NewTicket): Promise<number> {
+async function nextNumber(db: Db, queueId: number): Promise<number> {
   const { rows: [day] } = await db.query(
     `INSERT INTO queue_days VALUES ($1, current_date, 1)
      ON CONFLICT (queue_id, day) DO UPDATE SET last_number = queue_days.last_number + 1
-     RETURNING last_number`, [t.queueId])
+     RETURNING last_number`, [queueId])
+  return day.last_number
+}
+
+export async function insertTicket(db: pg.PoolClient, t: NewTicket): Promise<number> {
   const { rows: [ticket] } = await db.query(
-    `INSERT INTO tickets (visit_id, patient_id, queue_id, number, checked_in_at, priority, priority_reason, slot_at)
-     VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END, $6, $7, $8) RETURNING id`,
-    [t.visitId, t.patientId, t.queueId, day.last_number, t.checkedIn, !!t.priorityReason, t.priorityReason ?? null, t.slotAt ?? null])
+    `INSERT INTO tickets (visit_id, patient_id, queue_id, number, checked_in_at, priority, priority_reason, slot_at, member_id)
+     VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END, $6, $7, $8, $9) RETURNING id`,
+    [t.visitId, t.patientId, t.queueId, await nextNumber(db, t.queueId), t.checkedIn, !!t.priorityReason, t.priorityReason ?? null, t.slotAt ?? null, t.memberId ?? null])
   return ticket.id
 }
 
@@ -60,43 +65,49 @@ async function assertHours(db: Db, queue: Queue) {
   if (h.over) throw new HttpError(409, `${queue.name} has finished for today.`)
 }
 
-export const joinQueue = (user: User, queueId: number, checkedIn = false): Promise<Change> => tx(async (db) => {
+export const joinQueue = (user: User, queueId: number, person: Person, checkedIn = false): Promise<Change> => tx(async (db) => {
   const queue = await lockQueue(db, queueId)
   if (!queue.self_join) throw new HttpError(403, 'You need a referral for this department.')
   await assertAccepting(db, queue)
   await assertHours(db, queue)
   const { rows: [booked] } = await db.query(
-    `SELECT to_char(at, 'HH24:MI') AS time FROM appointments WHERE patient_id = $1 AND queue_id = $2 AND day = current_date AND status = 'booked'`, [user.id, queueId])
-  if (booked) throw new HttpError(409, `You already have an appointment here today at ${booked.time}. Check in for it when you arrive.`)
+    `SELECT to_char(at, 'HH24:MI') AS time FROM appointments WHERE patient_id = $1 AND queue_id = $2 AND day = current_date AND status = 'booked' AND member_id IS NOT DISTINCT FROM $3`, [user.id, queueId, person.memberId])
+  if (booked) throw new HttpError(409, `${person.memberId ? `${person.name} already has` : 'You already have'} an appointment here today at ${booked.time}. Check in for it when you arrive.`)
   const { rows: [visit] } = await db.query(
-    'INSERT INTO visits (patient_id, patient_name, phone) VALUES ($1, $2, $3) RETURNING id', [user.id, user.name, user.phone])
-  const ticketId = await insertTicket(db, { visitId: visit.id, patientId: user.id, queueId, checkedIn })
+    'INSERT INTO visits (patient_id, patient_name, phone, member_id) VALUES ($1, $2, $3, $4) RETURNING id', [user.id, person.name, user.phone, person.memberId])
+  const ticketId = await insertTicket(db, { visitId: visit.id, patientId: user.id, memberId: person.memberId, queueId, checkedIn })
   await log(db, user.id, queueId, ticketId, 'joined')
   return { queueIds: [queueId], ticketId }
 })
 
-export const addWalkIn = (actor: User, queueId: number, p: { name: string; phone?: string; priorityReason?: string }): Promise<Change> =>
+/** Without an actor it's the kiosk, which follows the same rules as joining by phone. */
+export const addWalkIn = (actor: User | null, queueId: number, p: { name: string; phone?: string; priorityReason?: string }): Promise<Change> =>
   tx(async (db) => {
-    await assertAccepting(db, await lockQueue(db, queueId))
+    const queue = await lockQueue(db, queueId)
+    await assertAccepting(db, queue)
+    if (!actor) {
+      if (!queue.self_join) throw new HttpError(403, 'You need a referral for this department.')
+      await assertHours(db, queue)
+    }
     const { rows: [visit] } = await db.query(
       'INSERT INTO visits (patient_name, phone) VALUES ($1, $2) RETURNING id', [p.name, p.phone ?? null])
     const ticketId = await insertTicket(db, {
       visitId: visit.id, patientId: null, queueId, checkedIn: true, priorityReason: p.priorityReason,
     })
-    await log(db, actor.id, queueId, ticketId, 'walk_in', p.priorityReason)
+    await log(db, actor?.id ?? null, queueId, ticketId, actor ? 'walk_in' : 'kiosk', p.priorityReason)
     return { queueIds: [queueId], ticketId }
   })
 
 // Scanning the poster proves the patient is here: check in, or join and check in.
-export async function scan(user: User, code: string): Promise<Change> {
+export async function scan(user: User, code: string, person: Person): Promise<Change> {
   const { rows: [queue] } = await pool.query('SELECT id FROM queues WHERE qr_token = $1 AND archived_at IS NULL', [code])
   if (!queue) throw new HttpError(404, 'This QR code isn’t from this hospital.')
   const { rows: [booked] } = await pool.query(
-    `SELECT id FROM appointments WHERE patient_id = $1 AND queue_id = $2 AND day = current_date AND status = 'booked'`, [user.id, queue.id])
+    `SELECT id FROM appointments WHERE patient_id = $1 AND queue_id = $2 AND day = current_date AND status = 'booked' AND member_id IS NOT DISTINCT FROM $3`, [user.id, queue.id, person.memberId])
   if (booked) return arrive(user, booked.id)
   const { rows: [ticket] } = await pool.query(
-    `SELECT id FROM tickets WHERE patient_id = $1 AND queue_id = $2 AND day = current_date AND status = 'waiting'`, [user.id, queue.id])
-  return ticket ? act(user, ticket.id, 'check-in') : joinQueue(user, queue.id, true)
+    `SELECT id FROM tickets WHERE patient_id = $1 AND queue_id = $2 AND day = current_date AND status = 'waiting' AND member_id IS NOT DISTINCT FROM $3`, [user.id, queue.id, person.memberId])
+  return ticket ? act(user, ticket.id, 'check-in') : joinQueue(user, queue.id, person, true)
 }
 
 export const callNext = (actor: User, queueId: number, counterId: number): Promise<Change> => tx(async (db) => {
@@ -138,7 +149,7 @@ export async function getTicket(id: number): Promise<Ticket> {
 }
 
 // `route` replaces the rest of the patient's journey, e.g. [lab, pharmacy].
-export async function act(actor: User, ticketId: number, action: Action, route?: number[]): Promise<Change> {
+export async function act(actor: User, ticketId: number, action: Action, route?: number[], advice?: string): Promise<Change> {
   const { queue_id: queueId } = await getTicket(ticketId)
   return tx(async (db) => {
     await lockQueue(db, queueId)
@@ -149,6 +160,7 @@ export async function act(actor: User, ticketId: number, action: Action, route?:
     await log(db, actor.id, queueId, ticketId, action)
     if (action !== 'complete') return { queueIds: [queueId], ticketId }
 
+    if (advice) await db.query('UPDATE tickets SET advice = $2 WHERE id = $1', [ticketId, advice])
     if (route) {
       const { rows } = await db.query('SELECT id FROM queues WHERE id = ANY($1) AND archived_at IS NULL', [route])
       if (rows.length !== new Set(route).size) throw new HttpError(400, 'One of those departments doesn’t exist.')
@@ -164,12 +176,36 @@ export async function act(actor: User, ticketId: number, action: Action, route?:
     await db.query('UPDATE visits SET route = $2 WHERE id = $1', [ticket.visit_id, rest])
     // A referral is accepted even if that queue is full or paused.
     const newTicket = await insertTicket(db, {
-      visitId: ticket.visit_id, patientId: ticket.patient_id, queueId: nextQueue, checkedIn: true,
+      visitId: ticket.visit_id, patientId: ticket.patient_id, memberId: ticket.member_id, queueId: nextQueue, checkedIn: true,
     })
     await log(db, actor.id, nextQueue, newTicket, 'referred', `from queue ${queueId}`)
     return { queueIds: [queueId, nextQueue], ticketId: newTicket }
   })
 }
+
+/**
+ * Hands waiting patients to another queue in the same department, for example
+ * when a doctor is called away. They join its end in the order they stood, and
+ * keep their priority or booked time. Without ids, everyone waiting moves.
+ */
+export const moveTickets = (actor: User, fromId: number, toId: number, ticketIds?: number[]): Promise<Change & { moved: number[] }> => tx(async (db) => {
+  if (fromId === toId) throw new HttpError(409, 'They’re already in this queue.')
+  // Always locked in the same order, so two moves in opposite directions can't block each other.
+  const locked = new Map<number, Queue>()
+  for (const id of [fromId, toId].sort((a, b) => a - b)) locked.set(id, await lockQueue(db, id))
+  const from = locked.get(fromId)!, to = locked.get(toId)!
+  if (from.department_id !== to.department_id) throw new HttpError(400, 'Choose a queue in the same department.')
+  if (to.status !== 'open') throw new HttpError(409, `${to.name} isn’t taking new patients right now.`)
+  const { rows } = await db.query(
+    `SELECT t.id FROM tickets t WHERE t.queue_id = $1 AND t.day = current_date AND CASE WHEN $2::int[] IS NULL THEN t.status = 'waiting' ELSE t.id = ANY($2) AND t.status IN ('waiting', 'skipped') END
+     ORDER BY ${LINE_ORDER}`, [fromId, ticketIds ?? null])
+  if (!rows.length || (ticketIds && rows.length !== new Set(ticketIds).size)) throw new HttpError(409, 'The line has just changed. It’s now up to date, so please try again.')
+  for (const t of rows) {
+    await db.query(`UPDATE tickets SET queue_id = $2, number = $3, status = 'waiting', near_notified = false WHERE id = $1`, [t.id, toId, await nextNumber(db, toId)])
+    await log(db, actor.id, toId, t.id, 'moved', `from ${from.name}`)
+  }
+  return { queueIds: [fromId, toId], moved: rows.map((t) => t.id) }
+})
 
 export const setQueueStatus = (actor: User, queueId: number, status: string): Promise<Change> => tx(async (db) => {
   await lockQueue(db, queueId)
@@ -274,8 +310,11 @@ export async function queueBoard(queueId: number) {
     `SELECT count(*) FILTER (WHERE status = 'done') AS served, count(*) FILTER (WHERE status = 'no_show') AS "noShows",
             round(avg(extract(epoch FROM called_at - joined_at) / 60) FILTER (WHERE status = 'done')) AS "averageWait"
      FROM tickets WHERE queue_id = $1 AND day = current_date`, [queueId])
+  const { rows: moveTo } = await pool.query(
+    `SELECT o.id, o.name, (SELECT count(*) FROM tickets t WHERE t.queue_id = o.id AND t.day = current_date AND t.status = 'waiting') AS waiting
+     FROM queues q JOIN queues o ON o.department_id = q.department_id AND o.id <> q.id AND o.archived_at IS NULL AND o.status = 'open' WHERE q.id = $1 ORDER BY o.id`, [queueId])
   const { self_join, arrived, late, opens, closes, ...rest } = queue
-  return { ...rest, arrival: toArrival({ self_join, arrived, late, opens, closes }), counters, tickets: tickets.map((t) => ({ ...t, token: label(queue.prefix, t.number) })), today: done, appointments: await queueAppointments(queueId) }
+  return { ...rest, arrival: toArrival({ self_join, arrived, late, opens, closes }), counters, tickets: tickets.map((t) => ({ ...t, token: label(queue.prefix, t.number) })), today: done, moveTo, appointments: await queueAppointments(queueId) }
 }
 
 // Public, for waiting-room screens. Never includes a name or phone number.
@@ -290,7 +329,7 @@ export async function displayBoard(departmentId: number) {
   const { rows: next } = await pool.query(
     `SELECT q.prefix, t.number FROM tickets t JOIN queues q ON q.id = t.queue_id
      WHERE q.department_id = $1 AND t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NOT NULL
-     ORDER BY CASE WHEN t.priority THEN 0 WHEN t.slot_at <= now() + interval '5 minutes' THEN 1 WHEN t.slot_at IS NULL THEN 2 ELSE 3 END, coalesce(t.slot_at, t.joined_at) LIMIT 8`, [departmentId])
+     ORDER BY row_number() OVER (PARTITION BY q.id ORDER BY ${LINE_ORDER}), t.joined_at LIMIT 8`, [departmentId])
   return {
     ...department,
     rooms: rooms.map(({ prefix, number, ...r }) => ({ ...r, token: number ? label(prefix, number) : null })),
@@ -299,7 +338,7 @@ export async function displayBoard(departmentId: number) {
 }
 
 const TICKET_VIEW = `
-  SELECT t.id, t.visit_id, t.number, t.status, t.checked_in_at IS NOT NULL AS "checkedIn", q.id AS "queueId", q.name AS queue, q.prefix,
+  SELECT t.id, t.visit_id, t.number, t.status, t.checked_in_at IS NOT NULL AS "checkedIn", t.advice, q.id AS "queueId", q.name AS queue, q.prefix,
          q.status AS "queueStatus", d.name AS department, d.location, d.color, c.name AS room, CASE WHEN t.slot_at > now() + interval '5 minutes' THEN NULL ELSE l.ahead END AS ahead, to_char(t.slot_at, 'HH24:MI') AS slot, t.slot_at > now() + interval '5 minutes' AS early, p.minutes, p.counters, p.busy,
          d.self_join, o.arrived, o.late, o.opens, o.closes, o.starts_in
   FROM tickets t JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id
@@ -325,21 +364,41 @@ async function visitView(visit: VisitRow) {
 }
 
 /** The patient's latest visit today. */
-export async function currentVisit(patientId: number) {
-  const { rows: [visit] } = await pool.query(`${VISIT} v.patient_id = $1 ORDER BY v.id DESC LIMIT 1`, [patientId])
+export async function currentVisit(patientId: number, memberId: number | null) {
+  const { rows: [visit] } = await pool.query(`${VISIT} v.patient_id = $1 AND v.member_id IS NOT DISTINCT FROM $2 ORDER BY v.id DESC LIMIT 1`, [patientId, memberId])
   return visit ? visitView(visit) : null
 }
 
-/** For anyone holding the visit's private link. Never includes a name, and stops at midnight. */
+/** For anyone holding the visit's private link. Never includes a name or advice, and stops at midnight. */
 export async function trackVisit(code: string) {
   const { rows: [visit] } = await pool.query(`${VISIT} v.code = $1`, [code])
   if (!visit) throw new HttpError(404, 'This link has ended. Links work only on the day of the visit.')
-  return visitView(visit)
+  const { steps, active, ...rest } = await visitView(visit)
+  const open = ({ advice: _private, ...step }: any) => step
+  return { ...rest, steps: steps.map(open), active: active && open(active) }
+}
+
+/** People here today or booked, by part of a name, phone number or token. Staff find only their own queues' patients. */
+export async function searchPatients(user: User, text: string) {
+  const like = `%${text.replace(/[\\%_]/g, '\\$&')}%`, digits = text.replace(/\D/g, '')
+  const { rows } = await pool.query(
+    `WITH found AS (
+       SELECT DISTINCT ON (t.visit_id) 'ticket' AS kind, t.id, t.queue_id, v.patient_name AS name, v.phone, t.status,
+              q.prefix || '-' || lpad(t.number::text, 3, '0') AS label, NULL::date AS day
+       FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN queues q ON q.id = t.queue_id WHERE t.day = current_date ORDER BY t.visit_id, t.id DESC),
+     booked AS (
+       SELECT 'appointment', a.id, a.queue_id, a.patient_name, a.phone, a.status, to_char(a.at, 'HH24:MI'), a.day FROM appointments a WHERE a.status = 'booked' AND a.day >= current_date)
+     SELECT f.kind, f.id, f.queue_id AS "queueId", f.name, f.phone, f.status, f.label, f.day, q.name AS queue, d.color
+     FROM (SELECT * FROM found UNION ALL SELECT * FROM booked) f JOIN queues q ON q.id = f.queue_id JOIN departments d ON d.id = q.department_id
+     WHERE (f.name ILIKE $1 OR f.label ILIKE $1 OR (length($2) >= 4 AND regexp_replace(f.phone, '\\D', '', 'g') LIKE '%' || $2 || '%'))
+       AND ($4 OR EXISTS (SELECT 1 FROM staff_queues s WHERE s.queue_id = q.id AND s.user_id = $3))
+     ORDER BY f.day NULLS FIRST, f.status IN ('waiting', 'called', 'serving', 'skipped') DESC, f.name LIMIT 8`, [like, digits, user.id, user.role !== 'staff'])
+  return rows
 }
 
 export async function rateVisit(code: string, rating: number) {
   const visit = await trackVisit(code)
-  if (visit.active || !visit.steps.some((s) => s.status === 'done')) throw new HttpError(409, 'You can rate the visit once it’s finished.')
+  if (visit.active || !visit.steps.some((s: { status: string }) => s.status === 'done')) throw new HttpError(409, 'You can rate the visit once it’s finished.')
   await pool.query('INSERT INTO feedback (visit_id, rating) VALUES ($1, $2) ON CONFLICT (visit_id) DO UPDATE SET rating = $2', [visit.id, rating])
   return { ...visit, rating }
 }
@@ -366,7 +425,8 @@ export async function hospitalMap() {
 
 export async function visitHistory(patientId: number) {
   const { rows } = await pool.query(
-    `SELECT v.id, v.day, json_agg(json_build_object('department', d.name, 'queue', q.name, 'color', d.color, 'status', t.status) ORDER BY t.id) AS steps
+    `SELECT v.id, v.day, CASE WHEN v.member_id IS NOT NULL THEN v.patient_name END AS person,
+            json_agg(json_build_object('department', d.name, 'queue', q.name, 'color', d.color, 'status', t.status, 'advice', t.advice) ORDER BY t.id) AS steps
      FROM visits v JOIN tickets t ON t.visit_id = v.id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id
      WHERE v.patient_id = $1 GROUP BY v.id ORDER BY v.id DESC LIMIT 50`, [patientId])
   return rows
@@ -374,11 +434,11 @@ export async function visitHistory(patientId: number) {
 
 // Patients who are nearly up and haven't been told yet. Marks them as told.
 // Waits until the doctor is due within 15 minutes; arriving triggers it too.
-export async function takeNearlyUp(queueId: number): Promise<{ patient_id: number; prefix: string; number: number }[]> {
+export async function takeNearlyUp(queueId: number): Promise<{ patient_id: number; prefix: string; number: number; person: string | null }[]> {
   const { rows } = await pool.query(
     `UPDATE tickets t SET near_notified = true FROM (${LINE}) l, queues q, (${TODAY}) o
      WHERE o.queue_id = t.queue_id AND o.starts_in <= 15 AND l.id = t.id AND q.id = t.queue_id AND t.queue_id = $1 AND l.ahead <= 2
        AND NOT t.near_notified AND t.status = 'waiting' AND t.patient_id IS NOT NULL
-     RETURNING t.patient_id, q.prefix, t.number`, [queueId])
+     RETURNING t.patient_id, q.prefix, t.number, (SELECT name FROM members m WHERE m.id = t.member_id) AS person`, [queueId])
   return rows
 }

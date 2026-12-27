@@ -5,6 +5,7 @@ import { changedDays } from './appointments.ts'
 import { hashPassword, type User } from './auth.ts'
 import { pool, tx } from './db.ts'
 import { HttpError } from './errors.ts'
+import { hospitalSetup } from './hospital.ts'
 import { email, id, name, password, time } from './validate.ts'
 
 export const departmentBody = z.object({
@@ -42,7 +43,7 @@ export async function readSetup() {
     `SELECT u.id, u.name, u.email, u.role, coalesce(array_agg(q.id ORDER BY q.id) FILTER (WHERE q.id IS NOT NULL), '{}') AS "queueIds"
      FROM users u LEFT JOIN staff_queues s ON s.user_id = u.id LEFT JOIN queues q ON q.id = s.queue_id AND q.archived_at IS NULL
      WHERE u.role <> 'patient' AND u.active GROUP BY u.id ORDER BY u.name`)
-  return { departments, queues, people, days: await changedDays() }
+  return { departments, queues, people, days: await changedDays(), hospital: await hospitalSetup() }
 }
 
 const need = (rowCount: number | null, what: string) => { if (!rowCount) throw new HttpError(404, `That ${what} no longer exists.`) }

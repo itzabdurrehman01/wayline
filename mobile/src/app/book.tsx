@@ -8,7 +8,7 @@ import { useSession } from '../lib/session'
 
 /** Books a time, or moves an appointment when `move` holds its number. */
 export default function Book() {
-  const { call } = useSession()
+  const { call, member, people } = useSession()
   const { queue, name, move } = useLocalSearchParams<{ queue: string; name: string; move?: string }>()
   const [days, setDays] = useState<FreeDay[] | null>(null)
   const [day, setDay] = useState('')
@@ -23,7 +23,7 @@ export default function Book() {
     if (!chosen) return
     setBusy(true); setError('')
     try {
-      await call(move ? `/my/appointments/${move}/move` : '/my/appointments', { queueId: Number(queue), day: chosen.day, time })
+      await call(move ? `/my/appointments/${move}/move` : '/my/appointments', { queueId: Number(queue), day: chosen.day, time, ...(!move && { memberId: member }) })
       router.back()
     } catch (e) {
       setError((e as Error).message); setBusy(false); setTime('')
@@ -40,6 +40,7 @@ export default function Book() {
     <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 18, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
         <Title>{name}</Title>
+        {member !== null && !move && <Bold>For {people.find((p) => p.id === member)?.name}</Bold>}
         {!days && !error && <ActivityIndicator color={C.ink} />}
         {days && !chosen && <Body>There are no free times in the next two weeks. You can still join the queue on the day.</Body>}
         {chosen && days && <>

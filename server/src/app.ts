@@ -13,6 +13,8 @@ import * as queue from './queue.ts'
 import { readInsights, recentActivity } from './insights.ts'
 import { announce, background, broadcast, disconnectUser, notify, refreshPatient } from './realtime.ts'
 import * as booking from './appointments.ts'
+import { assertKiosk, hospitalBody, hospitalInfo, kioskCode, newKioskCode, saveHospital } from './hospital.ts'
+import { addPerson, findPerson, listPeople, removePerson } from './people.ts'
 import { resetPassword, sendResetCode } from './reset.ts'
 import { serveSites } from './static.ts'
 import { email, id, name, password, phone, day, time } from './validate.ts'
@@ -37,7 +39,8 @@ export function createApp(demo = config.demo) {
 
   app.get('/api/health', async (_req, res) => { await pool.query('SELECT 1'); res.json({ ok: true }) })
 
-  app.get('/api/config', (_req, res) => { res.json({ demo }) })
+  app.get('/api/config', async (_req, res) => { res.json({ demo, ...(demo && { kiosk: await kioskCode() }) }) })
+  app.get('/api/hospital', async (_req, res) => { res.json(await hospitalInfo()) })
 
   if (demo) {
     const off = () => { throw new HttpError(403, 'This is switched off in the public demo.') }
@@ -86,6 +89,15 @@ export function createApp(demo = config.demo) {
 
   app.get('/api/queues/:id/slots', async (req, res) => { res.json(await booking.freeSlots(id.parse(req.params.id))) })
   app.get('/api/map', async (_req, res) => { res.json(await queue.hospitalMap()) })
+  app.post('/api/kiosk/:code', limitBy(150, 'The kiosk is busy. Please go to reception.'), async (req, res) => {
+    await assertKiosk(req.params.code as string)
+    const { queueId, ...patientDetails } = z.object({ queueId: id, name, phone }).parse(req.body)
+    const change = await queue.addWalkIn(null, queueId, patientDetails)
+    await announce(change)
+    const { rows: [v] } = await pool.query('SELECT v.code FROM visits v JOIN tickets t ON t.visit_id = v.id WHERE t.id = $1', [change.ticketId])
+    const visit = await queue.trackVisit(v.code)
+    res.status(201).json({ code: v.code, token: visit.active.token, ahead: visit.active.ahead, wait: visit.active.wait })
+  })
   const code = z.string().regex(/^[0-9a-f]{32}$/, 'That link isn’t valid.')
   app.get('/api/track/:code', async (req, res) => { res.json(await queue.trackVisit(code.parse(req.params.code))) })
   app.post('/api/track/:code/feedback', async (req, res) => {
@@ -95,7 +107,17 @@ export function createApp(demo = config.demo) {
 
   // ---- Patients ----
   const patient = requireRole('patient')
-  app.get('/api/my/visit', patient, async (req, res) => { res.json(await queue.currentVisit(req.user.id)) })
+  // Every request can be for someone else on the account: ?member=3 or { memberId: 3 }.
+  const memberId = id.nullish()
+  const personIn = async (req: Request) => findPerson(req.user, req.method === 'GET' ? memberId.parse(req.query.member || null) : memberId.parse(req.body?.memberId))
+  const visitOf = async (req: Request) => queue.currentVisit(req.user.id, (await personIn(req)).memberId)
+  app.get('/api/my/people', patient, async (req, res) => { res.json(await listPeople(req.user)) })
+  app.post('/api/my/people', patient, async (req, res) => {
+    const added = await addPerson(req.user, z.object({ name }).parse(req.body).name)
+    res.status(201).json({ id: added, people: await listPeople(req.user) })
+  })
+  app.delete('/api/my/people/:id', patient, async (req, res) => { await removePerson(req.user, id.parse(req.params.id)); res.json(await listPeople(req.user)) })
+  app.get('/api/my/visit', patient, async (req, res) => { res.json(await visitOf(req)) })
   app.get('/api/my/history', patient, async (req, res) => { res.json(await queue.visitHistory(req.user.id)) })
   app.post('/api/my/push-token', patient, async (req, res) => {
     const { token } = z.object({ token: z.string().regex(/^Expo(nent)?PushToken\[.+\]$/).max(200) }).parse(req.body)
@@ -109,19 +131,20 @@ export function createApp(demo = config.demo) {
   })
   app.post('/api/my/join', patient, async (req, res) => {
     const { queueId } = z.object({ queueId: id }).parse(req.body)
-    await announce(await queue.joinQueue(req.user, queueId))
-    res.status(201).json(await queue.currentVisit(req.user.id))
+    await announce(await queue.joinQueue(req.user, queueId, await personIn(req)))
+    res.status(201).json(await visitOf(req))
   })
   app.post('/api/my/scan', patient, async (req, res) => {
     const { code } = z.object({ code: z.string().max(200) }).parse(req.body)
-    await announce(await queue.scan(req.user, code))
-    res.json(await queue.currentVisit(req.user.id))
+    await announce(await queue.scan(req.user, code, await personIn(req)))
+    res.json(await visitOf(req))
   })
   app.post('/api/my/leave', patient, async (req, res) => {
     const { ticketId } = z.object({ ticketId: id }).parse(req.body)
-    if ((await queue.getTicket(ticketId)).patient_id !== req.user.id) throw new HttpError(404, 'That token isn’t yours.')
+    const ticket = await queue.getTicket(ticketId)
+    if (ticket.patient_id !== req.user.id) throw new HttpError(404, 'That token isn’t yours.')
     await announce(await queue.act(req.user, ticketId, 'leave'))
-    res.json(await queue.currentVisit(req.user.id))
+    res.json(await queue.currentVisit(req.user.id, ticket.member_id))
   })
 
   const when = z.object({ day, time })
@@ -130,13 +153,14 @@ export function createApp(demo = config.demo) {
     if (found.patient_id !== req.user.id) throw new HttpError(404, 'That appointment isn’t yours.')
     return found
   }
-  app.get('/api/my/appointments', patient, async (req, res) => { res.json(await booking.myAppointments(req.user.id)) })
+  app.get('/api/my/appointments', patient, async (req, res) => { res.json(await booking.myAppointments(req.user.id, (await personIn(req)).memberId)) })
   app.post('/api/my/appointments', patient, async (req, res) => {
     const { queueId, ...w } = when.extend({ queueId: id }).parse(req.body)
     const { rowCount } = await pool.query('SELECT 1 FROM queues q JOIN departments d ON d.id = q.department_id WHERE q.id = $1 AND d.self_join', [queueId])
     if (!rowCount) throw new HttpError(403, 'You need a referral for this department.')
-    await announce(await booking.book(req.user, queueId, { patientId: req.user.id, name: req.user.name, phone: req.user.phone }, w))
-    res.status(201).json(await booking.myAppointments(req.user.id))
+    const person = await personIn(req)
+    await announce(await booking.book(req.user, queueId, { patientId: req.user.id, ...person, phone: req.user.phone }, w))
+    res.status(201).json(await booking.myAppointments(req.user.id, person.memberId))
   })
   app.post('/api/my/appointments/:id/:action', patient, async (req, res) => {
     const action = z.enum(['move', 'late', 'cancel']).parse(req.params.action)
@@ -144,7 +168,7 @@ export function createApp(demo = config.demo) {
     await announce(action === 'move' ? await booking.move(req.user, b, when.parse(req.body))
       : action === 'late' ? await booking.runLate(req.user, b, z.object({ minutes: z.number().int().min(5).max(30) }).parse(req.body).minutes)
       : await booking.cancel(req.user, b))
-    res.json(await booking.myAppointments(req.user.id))
+    res.json(await booking.myAppointments(req.user.id, b.member_id))
   })
 
   // ---- Staff ----
@@ -156,6 +180,11 @@ export function createApp(demo = config.demo) {
       [req.user.id, req.user.role !== 'staff'])
     res.json(rows)
   })
+  app.get('/api/staff/search', staff, async (req, res) => {
+    const text = z.string().trim().max(80).parse(req.query.q ?? '')
+    res.json(text.length < 2 ? [] : await queue.searchPatients(req.user, text))
+  })
+  app.get('/api/staff/kiosk', requireRole('reception', 'admin'), async (_req, res) => { res.json({ code: await kioskCode() }) })
   app.use('/api/staff/queues/:id', staff, async (req, _res, next) => {
     await assertQueueAccess(req.user, id.parse(req.params.id))
     next()
@@ -209,6 +238,17 @@ export function createApp(demo = config.demo) {
     }
     res.json(await queue.queueBoard(queueId))
   })
+  app.post('/api/staff/queues/:id/move', async (req, res) => {
+    const { to, ticketIds } = z.object({ to: id, ticketIds: z.array(id).min(1).max(200).optional() }).parse(req.body)
+    const queueId = id.parse(req.params.id)
+    const { moved, ...change } = await queue.moveTickets(req.user, queueId, to, ticketIds)
+    await announce(change)
+    const { rows } = await pool.query(
+      `SELECT t.patient_id, q.name, q.prefix || '-' || lpad(t.number::text, 3, '0') AS token, (SELECT name FROM members m WHERE m.id = t.member_id) AS person
+       FROM tickets t JOIN queues q ON q.id = t.queue_id WHERE t.id = ANY($1) AND t.patient_id IS NOT NULL`, [moved])
+    for (const r of rows) background(notify(r.patient_id, `${r.person ? `${r.person} is` : 'You’re'} now with ${r.name}`, `The new token is ${r.token}. You don’t need to do anything.`))
+    res.json(await queue.queueBoard(queueId))
+  })
   app.post('/api/staff/queues/:id/appointments', requireRole('reception', 'admin'), async (req, res) => {
     const { name: patientName, phone: patientPhone, ...w } = z.object({ name, phone, day, time }).parse(req.body)
     const queueId = id.parse(req.params.id)
@@ -220,17 +260,17 @@ export function createApp(demo = config.demo) {
     const b = await booking.getBooking(id.parse(req.params.id))
     await assertQueueAccess(req.user, b.queue_id)
     await announce(action === 'arrive' ? await booking.arrive(req.user, b.id) : await booking.cancel(req.user, b))
-    if (action === 'cancel' && b.patient_id) background(notify(b.patient_id, 'Your appointment was cancelled', `${b.queue}, ${b.day} at ${b.time}. Book another time in the app, or call the hospital.`))
+    if (action === 'cancel' && b.patient_id) background(notify(b.patient_id, b.member_id ? `${b.patient_name}’s appointment was cancelled` : 'Your appointment was cancelled', `${b.queue}, ${b.day} at ${b.time}. Book another time in the app, or call the hospital.`))
     refreshPatient(b.patient_id)
     res.json(await queue.queueBoard(b.queue_id))
   })
   app.post('/api/staff/tickets/:id/:action', staff, async (req, res) => {
     const action = z.enum(['check-in', 'recall', 'start', 'complete', 'skip', 'restore', 'no-show']).parse(req.params.action)
-    const body = z.object({ route: z.array(id).max(6).optional() }).parse(req.body ?? {})
+    const body = z.object({ route: z.array(id).max(6).optional(), advice: z.string().trim().max(500, 'Keep the advice under 500 characters.').optional() }).parse(req.body ?? {})
     const ticketId = id.parse(req.params.id)
     const { queue_id: queueId } = await queue.getTicket(ticketId)
     await assertQueueAccess(req.user, queueId)
-    await announce(await queue.act(req.user, ticketId, action, body.route), action)
+    await announce(await queue.act(req.user, ticketId, action, body.route, body.advice), action)
     res.json(await queue.queueBoard(queueId))
   })
 
@@ -252,6 +292,8 @@ export function createApp(demo = config.demo) {
   })
   app.get('/api/admin/activity', admin, async (_req, res) => { res.json(await recentActivity()) })
   app.get('/api/admin/setup', admin, async (_req, res) => { res.json(await setup.readSetup()) })
+  app.put('/api/admin/hospital', admin, async (req, res) => { await saveHospital(hospitalBody.parse(req.body)); res.json({}) })
+  app.post('/api/admin/kiosk', admin, async (_req, res) => { await newKioskCode(); res.json({}) })
   app.post('/api/admin/days', admin, async (req, res) => {
     const body = z.object({
       queueIds: z.array(id).min(1, 'Choose at least one queue.').max(200), day, opens: time.nullable(), closes: time.nullable(),
@@ -261,7 +303,7 @@ export function createApp(demo = config.demo) {
     const { inTheWay, cancelled } = await booking.changeDay(req.user, body)
     if (!inTheWay) await announce({ queueIds: body.queueIds })
     for (const b of cancelled) if (b.patient_id) {
-      background(notify(b.patient_id, 'Your appointment was cancelled', `${b.queue} isn’t available on ${b.day} at ${b.time}. Book another time in the app.`))
+      background(notify(b.patient_id, b.member_id ? `${b.patient_name}’s appointment was cancelled` : 'Your appointment was cancelled', `${b.queue} isn’t available on ${b.day} at ${b.time}. Book another time in the app.`))
       refreshPatient(b.patient_id)
     }
     res.json({ saved: !inTheWay, inTheWay, toCall: cancelled.filter((b) => !b.patient_id).length })
@@ -301,10 +343,10 @@ export function createApp(demo = config.demo) {
   serveSites(app)
 
   const CONFLICTS: Record<string, string> = {
-    one_active_ticket_per_patient: 'You’re already in a queue. Leave it before joining another.',
+    one_active_ticket_per_patient: 'This person is already in a queue. Leave it before joining another.',
     one_patient_per_counter: 'Finish with the current patient first.',
     one_booking_per_slot: 'Someone has just booked that time. Choose another.',
-    one_booking_per_patient_day: 'You already have an appointment here that day.',
+    one_booking_per_patient_day: 'This person already has an appointment here that day.',
     users_email_key: 'That email already has an account.',
     departments_name_key: 'A department with that name already exists.',
     queues_prefix_key: 'Another queue already uses that token prefix.',

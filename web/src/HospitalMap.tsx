@@ -7,7 +7,7 @@ type Line = {
   waiting: number; served: number; wait: { low: number; high: number }; rooms: { id: number; name: string }[]
 }
 type Person = { visit: number; queueId: number; token: string; status: 'waiting' | 'called' | 'serving'; roomId: number | null; checkedIn: boolean }
-type Data = { lines: Line[]; people: Person[] }
+export type Data = { lines: Line[]; people: Person[] }
 type Point = [number, number]
 type Station = { line: Line; x: number; y: number; h: number; tail: number }
 
@@ -82,12 +82,12 @@ function plan(lines: Line[], width: number) {
   return { stations, paths, titles, height: height + 20, wide }
 }
 
-export function HospitalMap({ highlight }: { highlight?: number }) {
+export function HospitalMap({ highlight, onData }: { highlight?: number; onData?: (d: Data) => void }) {
   const [ids, setIds] = useState<number[]>([])
   const { data, error } = useLive<Data>('/map', ids)
   const box = useRef<HTMLDivElement>(null)
   const width = useWidth(box)
-  useEffect(() => { if (data) setIds(data.lines.map((l) => l.id)) }, [data])
+  useEffect(() => { if (data) { setIds(data.lines.map((l) => l.id)); onData?.(data) } }, [data, onData])
   const layout = useMemo(() => data && width ? plan(data.lines, width) : null, [data, width])
 
   const placed = layout && data ? data.people.flatMap((p) => {
@@ -117,7 +117,7 @@ export function HospitalMap({ highlight }: { highlight?: number }) {
             return (
               <g key={s.line.id} style={lineStyle(s.line.color)}>
                 <text x={s.tail} y={s.y - 26} className="map-note">{s.line.waiting ? s.x - s.tail < 175 ? `${s.line.waiting} waiting` : `${s.line.waiting} waiting, ${waitText(s.line.wait)}` : 'No wait'}</text>
-                <rect x={s.x} y={top} width={SIGN} height={s.h} rx="6" className="map-sign" />
+                <rect x={s.x} y={top} width={SIGN} height={s.h} rx="10" className="map-sign" />
                 <text x={s.x + 14} y={top + 24} className="map-name">{s.line.name}</text>
                 {s.line.rooms.map((r, i) => {
                   const inside = data.people.find((p) => p.roomId === r.id && p.status !== 'waiting')

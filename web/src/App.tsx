@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from 'react-router'
+import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Overview, Setup } from './Admin.tsx'
-import { api, getToken, setToken, useLive, useOnline, type Department, type QueueRef, type User } from './api.ts'
+import { api, dayName, getToken, setToken, useLive, useOnline, type Department, type Found, type QueueRef, type User } from './api.ts'
 import { Console } from './Console.tsx'
 import { Display } from './Display.tsx'
 import { Insights } from './Insights.tsx'
+import { Kiosk } from './Kiosk.tsx'
 import { Landing } from './Landing.tsx'
 import { Poster } from './Poster.tsx'
 import { Tour } from './Tour.tsx'
@@ -17,6 +18,7 @@ export function App() {
       <Route path="/" element={<Landing />} />
       <Route path="/tour" element={<Tour />} />
       <Route path="/track/:code" element={<Track />} />
+      <Route path="/kiosk/:code" element={<Kiosk />} />
       <Route path="/display/:id" element={<Display />} />
       <Route path="*" element={<Staff />} />
     </Routes>
@@ -120,18 +122,32 @@ const PatientNotice = ({ onLeave }: { onLeave: () => void }) => (
 
 type Jump = { to: string; name: string; group: string }
 
-/** Ctrl+K: type part of a name to go straight there. */
+const STATE: Record<string, string> = { waiting: 'Waiting', called: 'Called now', serving: 'Being seen', skipped: 'Skipped', done: 'Finished', no_show: 'Missed', cancelled: 'Left' }
+const toJump = (f: Found): Jump => ({
+  to: f.kind === 'ticket' ? `/queue/${f.queueId}?ticket=${f.id}` : `/queue/${f.queueId}?booking=${f.id}`, name: f.name,
+  group: `${f.kind === 'ticket' ? `${f.label}, ${STATE[f.status].toLowerCase()}` : `booked ${dayName(f.day!)} at ${f.label}`}, ${f.queue}`,
+})
+
+/** Ctrl+K: type part of a patient's name, phone or token, or of a page's name, to go straight there. */
 function QuickJump({ places, onClose }: { places: Jump[]; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const navigate = useNavigate()
   const [text, setText] = useState('')
   const [at, setAt] = useState(0)
   useEffect(() => { dialog.current?.showModal() }, [])
-  const found = places.filter((p) => `${p.name} ${p.group}`.toLowerCase().includes(text.trim().toLowerCase()))
+  const [people, setPeople] = useState<Jump[]>([])
+  const wanted = text.trim()
+  useEffect(() => {
+    if (wanted.length < 2) return setPeople([])
+    let current = true
+    const timer = setTimeout(() => { api<Found[]>(`/staff/search?q=${encodeURIComponent(wanted)}`).then((f) => { if (current) setPeople(f.map(toJump)) }).catch(() => { if (current) setPeople([]) }) }, 180)
+    return () => { current = false; clearTimeout(timer) }
+  }, [wanted])
+  const found = [...people, ...places.filter((p) => `${p.name} ${p.group}`.toLowerCase().includes(wanted.toLowerCase()))]
   const go = (p?: Jump) => { if (p) { dialog.current?.close(); navigate(p.to) } }
   return (
     <dialog ref={dialog} className="jump" onClose={onClose} aria-label="Go to">
-      <input autoFocus placeholder="Go to a queue or page" role="combobox" aria-expanded="true" aria-controls="places" aria-activedescendant={found[at] && `place-${at}`} value={text}
+      <input autoFocus placeholder="Patient name, phone, token or page" role="combobox" aria-expanded="true" aria-controls="places" aria-activedescendant={found[at] && `place-${at}`} value={text}
         onChange={(e) => { setText(e.target.value); setAt(0) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (found.length) setAt((n) => (n + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length) }
@@ -145,17 +161,20 @@ function QuickJump({ places, onClose }: { places: Jump[]; onClose: () => void })
 
 function QueuePage({ user }: { user: User }) {
   const id = Number(useParams().id)
-  return <Console key={id} user={user} id={id} />
+  const [search] = useSearchParams()
+  return <Console key={id} user={user} id={id} focus={Number(search.get('ticket')) || undefined} />
 }
 
 function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [queues, setQueues] = useState<QueueRef[] | null>(null)
   const [error, setError] = useState('')
+  const [kiosk, setKiosk] = useState('')
   const [jumping, setJumping] = useState(false)
   const online = useOnline()
   const { data: live } = useLive<Department[]>('/departments', queues?.map((q) => q.id) ?? [])
   const load = () => api<QueueRef[]>('/staff/queues').then(setQueues).catch((e) => setError(e.message))
   useEffect(() => { void load() }, [])
+  useEffect(() => { if (user.role !== 'staff') api<{ code: string }>('/staff/kiosk').then((k) => setKiosk(k.code)).catch(() => {}) }, [user.role])
   useEffect(() => {
     const press = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) setJumping(true) } }
     window.addEventListener('keydown', press)
@@ -165,14 +184,14 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const departments = [...new Map(queues.map((q) => [q.departmentId, q])).values()]
   const home = user.role === 'admin' ? '/admin' : queues[0] ? `/queue/${queues[0].id}` : null
   const waiting = (id: number) => live?.flatMap((d) => d.queues).find((q) => q.id === id)?.waiting
-  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/setup', 'Departments and staff']] : []
+  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/setup', 'Hospital setup']] : []
   const places = [...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: q.department })),
     ...queues.map((q) => ({ to: `/queue/${q.id}/poster`, name: `${q.name} poster`, group: 'Check-in posters' })), ...departments.map((d) => ({ to: `/display/${d.departmentId}`, name: `${d.department} screen`, group: 'Waiting-room screens' }))]
   return (
     <div className="shell">
       <header className="top">
         <Link to="/" aria-label="Wayline home"><Brand /></Link>
-        <button className="search" onClick={() => setJumping(true)}>Go to…<kbd>Ctrl K</kbd></button>
+        <button className="search" onClick={() => setJumping(true)}>Find a patient…<kbd>Ctrl K</kbd></button>
         <span className="who">{user.name}</span>
         <ThemeButton />
         <button onClick={onLogout}>Log out</button>
@@ -186,6 +205,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
             <a href={`/display/${d.departmentId}`} target="_blank" className="quiet">Waiting-room screen</a>
           </section>
         ))}
+        {kiosk && <section style={lineStyle('var(--soft)')}><h2>Entrance</h2><a href={`/kiosk/${kiosk}`} target="_blank">Open the kiosk</a></section>}
       </nav>
       <main>
         {!online && <p className="offline" role="alert">Connection lost. This page may be out of date until it reconnects.</p>}

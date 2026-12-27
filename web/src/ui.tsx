@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type RefObject } from 'react'
-import { api, type User, setToken } from './api.ts'
+import { api, type Department, type User, setToken } from './api.ts'
 import { useTheme } from './theme.ts'
 
 export const lineStyle = (color?: string) => ({ '--line': color }) as CSSProperties
@@ -40,11 +40,29 @@ export async function enterDemo(role: string): Promise<User> {
 }
 
 export const DEMO_ROLES = [
-  { role: 'reception', name: 'Reception', button: 'Work reception', does: 'Add walk-ins, check people in, and see every queue' },
-  { role: 'doctor', name: 'Doctor', button: 'See patients', does: 'Call the next patient, then send them to the lab or pharmacy' },
-  { role: 'lab', name: 'Laboratory', button: 'Run the lab', does: 'Run two booths and receive patients sent by doctors' },
-  { role: 'pharmacy', name: 'Pharmacy', button: 'Run the pharmacy', does: 'Serve two windows at the last stop' },
-  { role: 'admin', name: 'Administrator', button: 'Run the hospital', does: 'Watch the whole hospital, study waits, and manage staff' },
+  { role: 'reception', name: 'Reception', does: 'Add walk-ins, find anyone, move patients between doctors', color: '#10262b' },
+  { role: 'doctor', name: 'Doctor', does: 'Call the next patient, then send them on', color: '#1d5fc4' },
+  { role: 'lab', name: 'Laboratory', does: 'Run two booths for patients sent by doctors', color: '#b3246b' },
+  { role: 'pharmacy', name: 'Pharmacy', does: 'Serve two windows at the last stop', color: '#1a7a4c' },
+  { role: 'admin', name: 'Administrator', does: 'Watch the hospital, study waits, set it up', color: '#10262b' },
 ]
 
-export const waitText = (w: { low: number; high: number }) => w.low < 5 ? `up to ${w.high} min` : `${w.low} to ${w.high} min`
+export const waitText = (w: { low: number; high: number }) => w.low < 5 ? `up to ${w.high} min` : w.low >= w.high ? `${w.high} min` : `${w.low} to ${w.high} min`
+
+/** Why nobody can join this queue now, or null if they can. */
+export const closedReason = (q: Department['queues'][number]) => q.hours === 'off' ? 'Not working today' : q.hours === 'finished' ? 'Finished for today'
+  : q.status === 'closed' ? 'Closed to new patients' : q.status === 'paused' ? 'Paused for now' : q.full ? 'Full for today' : null
+
+export type Hospital = { name: string; address: string; phone: string; emergency: string; notice: string }
+
+/** The hospital's details and notice, checked again every minute. */
+export function useHospital() {
+  const [hospital, setHospital] = useState<Hospital | null>(null)
+  useEffect(() => {
+    const load = () => { api<Hospital>('/hospital').then(setHospital).catch(() => {}) } // the next try is soon
+    load()
+    const timer = setInterval(load, 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return hospital
+}

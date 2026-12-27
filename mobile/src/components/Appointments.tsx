@@ -6,7 +6,7 @@ import { useSession } from '../lib/session'
 import { Body, Bold, Button, C, ErrorText, Title } from './ui'
 
 export function Appointments() {
-  const { call, visit } = useSession()
+  const { call, visit, member } = useSession()
   const [list, setList] = useState<Appointment[]>([])
   const [error, setError] = useState('')
   const [asking, setAsking] = useState<{ id: number; about: 'late' | 'cancel' } | null>(null)
@@ -14,9 +14,9 @@ export function Appointments() {
   // Runs when the screen opens and whenever the server says something about this patient changed.
   useFocusEffect(useCallback(() => {
     let current = true
-    call<Appointment[]>('/my/appointments').then((a) => { if (current) { setList(a); setError('') } }).catch((e) => { if (current) setError(e.message) })
+    call<Appointment[]>(`/my/appointments${member ? `?member=${member}` : ''}`).then((a) => { if (current) { setList(a); setError('') } }).catch((e) => { if (current) setError(e.message) })
     return () => { current = false }
-  }, [call, visit]))
+  }, [call, visit, member]))
 
   async function act(a: Appointment, action: 'late' | 'cancel', minutes?: number) {
     setBusy(true)
@@ -26,12 +26,12 @@ export function Appointments() {
   if (!list.length) return <ErrorText>{error}</ErrorText>
   return (
     <View style={{ gap: 14 }}>
-      <Title>{list.length === 1 ? 'Your appointment' : 'Your appointments'}</Title>
+      <Title>{list.length === 1 ? 'Appointment' : 'Appointments'}</Title>
       <ErrorText>{error}</ErrorText>
       {list.map((a) => {
         const about = asking?.id === a.id ? asking.about : null
         return (
-          <View key={a.id} style={{ backgroundColor: C.paper, borderLeftWidth: 8, borderLeftColor: a.color, padding: 16, gap: 10 }}>
+          <View key={a.id} style={{ backgroundColor: C.paper, borderRadius: 14, borderLeftWidth: 8, borderLeftColor: a.color, padding: 16, gap: 10 }}>
             <View>
               <Title>{a.today ? 'Today' : dayName(a.day)} at {a.time}</Title>
               <Bold>{a.queue}</Bold>

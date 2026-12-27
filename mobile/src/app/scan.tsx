@@ -7,7 +7,7 @@ import { Body, Button, ErrorText } from '../components/ui'
 import { useSession } from '../lib/session'
 
 export default function Scan() {
-  const { change } = useSession()
+  const { change, member, people } = useSession()
   const [permission, requestPermission] = useCameraPermissions()
   const [error, setError] = useState('')
   const handled = useRef(false) // the camera reports the same code many times a second
@@ -15,7 +15,7 @@ export default function Scan() {
   async function onScan(code: string) {
     if (handled.current) return
     handled.current = true
-    try { await change('/my/scan', { code }); router.back() } catch (e) { setError((e as Error).message) }
+    try { await change('/my/scan', { code, memberId: member }); router.back() } catch (e) { setError((e as Error).message) }
   }
   if (!permission) return null
   return (
@@ -24,7 +24,7 @@ export default function Scan() {
         <Body>Wayline needs the camera to read the check-in poster. You can also check in at reception.</Body>
         <Button onPress={requestPermission}>Allow camera</Button>
       </> : <>
-        <Body>Point the camera at the poster by your waiting area.</Body>
+        <Body>Point the camera at the poster by your waiting area{member ? ` to check in ${people.find((p) => p.id === member)?.name}` : ''}.</Body>
         <View style={{ flex: 1, borderRadius: 6, overflow: 'hidden' }}>
           <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { void onScan(data) }} />
         </View>

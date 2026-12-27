@@ -15,7 +15,7 @@ export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | n
 export type Step = Stop & {
   arrival: Arrival | null
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped' | 'done' | 'no_show' | 'cancelled'
-  checkedIn: boolean; queueStatus: string; room: string | null; ahead: number | null; wait: Wait | null
+  advice: string | null; checkedIn: boolean; queueStatus: string; room: string | null; ahead: number | null; wait: Wait | null
   slot: string | null; early: boolean // booked for this time, and whether it's still to come
 }
 export type Visit = { id: number; code: string; rating: number | null; steps: Step[]; active: Step | null; planned: Stop[] }
@@ -26,7 +26,10 @@ export type Department = {
 export type Slot = { day: string; time: string; today: boolean }
 export type FreeDay = { day: string; times: string[] }
 export type Appointment = Stop & { id: number; day: string; time: string; today: boolean; lateMinutes: number; lapsed: boolean }
-export type PastVisit = { id: number; day: string; steps: { department: string; queue: string; color: string; status: string }[] }
+export type PastVisit = { id: number; day: string; person: string | null; steps: { department: string; queue: string; color: string; status: string; advice: string | null }[] }
+/** Someone this account looks after. The account's owner has no id. */
+export type Person = { id: number | null; name: string; token: string | null }
+export type HospitalInfo = { name: string; address: string; phone: string; emergency: string; notice: string }
 
 export class ApiError extends Error {
   status: number
@@ -52,7 +55,7 @@ export function arrivalText(a: Arrival | null): string | null {
   return a.opens ? `The doctor isn’t here yet. Hours today: ${a.opens} to ${a.closes}` : 'The doctor isn’t here yet'
 }
 
-export const waitText = ({ low, high }: Wait) => low < 5 ? `Up to ${high} min` : `About ${low} to ${high} min`
+export const waitText = ({ low, high }: Wait) => low < 5 ? `Up to ${high} min` : low >= high ? `About ${high} min` : `About ${low} to ${high} min`
 
 /** "Mon 4 Jan". Written out by hand because phones differ in the date formats they include. */
 export function dayName(day: string) {

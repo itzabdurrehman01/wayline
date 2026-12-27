@@ -56,7 +56,7 @@ export async function broadcast({ queueIds }: Change) {
      AND (status IN ('waiting', 'called', 'serving', 'skipped') OR finished_at > now() - interval '1 minute')`, [queueIds])
   for (const r of rows) io?.to(`user:${r.patient_id}`).emit('visit:changed')
   for (const id of queueIds) for (const t of await takeNearlyUp(id)) {
-    background(notify(t.patient_id, 'Almost your turn', `Token ${t.prefix}-${String(t.number).padStart(3, '0')} is nearly up. Please be near the room.`))
+    background(notify(t.patient_id, t.person ? `Almost ${t.person}’s turn` : 'Almost your turn', `Token ${t.prefix}-${String(t.number).padStart(3, '0')} is nearly up. Please be near the room.`))
   }
 }
 
@@ -68,9 +68,9 @@ export async function announce(change: Change, action?: string) {
   await broadcast(change)
   if ((action === 'called' || action === 'recall') && change.ticketId) {
     const { rows: [t] } = await pool.query(
-      `SELECT t.patient_id, q.prefix, t.number, c.name AS room FROM tickets t JOIN queues q ON q.id = t.queue_id
+      `SELECT t.patient_id, q.prefix, t.number, c.name AS room, (SELECT name FROM members m WHERE m.id = t.member_id) AS person FROM tickets t JOIN queues q ON q.id = t.queue_id
        JOIN counters c ON c.id = t.counter_id WHERE t.id = $1`, [change.ticketId])
-    if (t?.patient_id) background(notify(t.patient_id, 'It’s your turn', `Token ${t.prefix}-${String(t.number).padStart(3, '0')}, please go to ${t.room}.`))
+    if (t?.patient_id) background(notify(t.patient_id, t.person ? `It’s ${t.person}’s turn` : 'It’s your turn', `Token ${t.prefix}-${String(t.number).padStart(3, '0')}, please go to ${t.room}.`))
   }
 }
 
@@ -85,7 +85,7 @@ export function startClock() {
     try {
       const due = await queuesDue(seconds)
       if (due.length) await broadcast({ queueIds: due })
-      for (const r of await takeReminders()) background(notify(r.patient_id, `Your appointment is at ${r.time}`, `${r.queue} is expecting you. If you’re running late, tell us in the app.`))
+      for (const r of await takeReminders()) background(notify(r.patient_id, `${r.person ? `${r.person}’s` : 'Your'} appointment is at ${r.time}`, `${r.queue} is expecting you. If you’re running late, tell us in the app.`))
     } catch (e) { console.error('Clock:', (e as Error).message) }
   }, 30_000)
 }

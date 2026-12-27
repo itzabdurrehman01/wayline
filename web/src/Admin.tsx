@@ -12,8 +12,9 @@ type Day = { queueId: number; day: string; opens: string | null; closes: string 
 type Room = { id?: number; name: string }
 type Queue = { id: number; departmentId: number; name: string; detail: string; prefix: string; dailyLimit: number; minutes: number; rooms: Room[]; hours: Hours[]; booking: Booking | null }
 type Person = { id: number; name: string; email: string; role: 'admin' | 'reception' | 'staff'; queueIds: number[] }
-type Setup = { departments: Dept[]; queues: Queue[]; people: Person[]; days: Day[] }
-type Editing = { kind: 'department'; item?: Dept } | { kind: 'queue'; item?: Queue } | { kind: 'person'; item?: Person } | { kind: 'day' }
+type Setup = { departments: Dept[]; queues: Queue[]; people: Person[]; days: Day[]; hospital: Details }
+type Details = { name: string; address: string; phone: string; emergency: string; notice: string; noticeUntil: string | null }
+type Editing = { kind: 'department'; item?: Dept } | { kind: 'queue'; item?: Queue } | { kind: 'person'; item?: Person } | { kind: 'day' } | { kind: 'hospital' }
 
 const ROLES = { staff: 'Queue staff', reception: 'Reception', admin: 'Administrator' }
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -73,8 +74,13 @@ export function Setup({ onChange }: { onChange: () => void }) {
   }
   return (
     <div className="admin">
-      <h1>Departments and staff</h1>
+      <h1>Hospital setup</h1>
       {(problem || error) && <p className="error" role="alert">{problem || error}</p>}
+      <div className="heading"><h2>{setup.hospital.name || 'Hospital details'}</h2><button onClick={() => setEditing({ kind: 'hospital' })}>Edit details and notice</button></div>
+      <dl className="facts">
+        <div><dt>Address</dt><dd>{setup.hospital.address || 'Not set'}</dd></div><div><dt>Phone</dt><dd>{setup.hospital.phone || 'Not set'}</dd></div><div><dt>Emergency</dt><dd>{setup.hospital.emergency || 'Not set'}</dd></div>
+        <div><dt>Notice</dt><dd>{setup.hospital.notice ? `${setup.hospital.notice}${setup.hospital.noticeUntil ? ` (until ${dayName(setup.hospital.noticeUntil)})` : ''}` : 'None'}</dd></div>
+      </dl>
       <div className="heading"><h2>Departments</h2><button onClick={() => setEditing({ kind: 'department' })}>Add department</button></div>
       <div className="scroll"><table>
         <thead><tr><th>Name</th><th>Location</th><th>Joining</th><th /></tr></thead>
@@ -119,6 +125,7 @@ export function Setup({ onChange }: { onChange: () => void }) {
 
       {editing?.kind === 'department' && <DepartmentForm item={editing.item} onClose={close} onSaved={saved} />}
       {editing?.kind === 'queue' && <QueueForm item={editing.item} departments={setup.departments} onClose={close} onSaved={saved} />}
+      {editing?.kind === 'hospital' && <HospitalForm item={setup.hospital} onClose={close} onSaved={saved} />}
       {editing?.kind === 'day' && <DayForm queues={setup.queues} onClose={close} onSaved={saved} />}
       {editing?.kind === 'person' && <PersonForm item={editing.item} queues={setup.queues} onClose={close} onSaved={saved} />}
     </div>
@@ -229,6 +236,42 @@ function QueueForm({ item, departments, ...p }: FormProps & { item?: Queue; depa
         </>}
       </fieldset>
     </Editor>
+  )
+}
+
+function HospitalForm({ item, onClose, onSaved }: FormProps & { item: Details }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const [replacing, setReplacing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const f = Object.fromEntries(new FormData(e.currentTarget))
+    setBusy(true); setMessage(null)
+    try { await api('/admin/hospital', { ...f, noticeUntil: f.noticeUntil || null }, 'PUT'); onSaved() } catch (err) { setMessage({ ok: false, text: (err as Error).message }); setBusy(false) }
+  }
+  async function replace() {
+    setBusy(true)
+    try { await api('/admin/kiosk', {}); setMessage({ ok: true, text: 'The old kiosk has stopped working. Reload this page, then open the new one from the menu.' }) } catch (err) { setMessage({ ok: false, text: (err as Error).message }) }
+    setBusy(false); setReplacing(false)
+  }
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="hospital-title"><form onSubmit={submit}>
+      <h2 id="hospital-title">Hospital details</h2>
+      <label>Name<input name="name" maxLength={80} defaultValue={item.name} /></label>
+      <label>Address<input name="address" maxLength={160} defaultValue={item.address} /></label>
+      <label>Phone<input name="phone" type="tel" maxLength={30} defaultValue={item.phone} /></label>
+      <label>Emergency phone<input name="emergency" type="tel" maxLength={30} defaultValue={item.emergency} /></label>
+      <label>Notice for everyone<textarea name="notice" rows={2} maxLength={200} defaultValue={item.notice} /><small>Shown on the website, the app, the kiosk and every waiting-room screen.</small></label>
+      <label>Last day to show it (optional)<input name="noticeUntil" type="date" defaultValue={item.noticeUntil ?? ''} /></label>
+      <fieldset><legend>Entrance kiosk</legend>
+        {replacing ? <><p>The kiosk at the entrance stops working until someone opens the new one.</p><div className="row"><button type="button" onClick={() => setReplacing(false)}>Keep it</button><button type="button" className="primary" disabled={busy} onClick={replace}>Replace address</button></div></>
+          : <><small>If its address has been shared by mistake, replace it.</small><button type="button" onClick={() => setReplacing(true)}>Replace kiosk address</button></>}
+      </fieldset>
+      {message && <p className={message.ok ? 'ok' : 'error'} role="status">{message.text}</p>}
+      <div className="dialog-actions"><button type="button" onClick={() => dialog.current?.close()}>Cancel</button><button className="primary" disabled={busy}>Save details</button></div>
+    </form></dialog>
   )
 }
 

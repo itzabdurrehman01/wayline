@@ -4,13 +4,14 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from '
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Rate, ShareVisit } from '../components/AfterVisit'
 import { Appointments } from '../components/Appointments'
+import { Contact, Notice, PersonSwitcher } from '../components/Hospital'
 import { Journey } from '../components/Journey'
 import { Body, Bold, Button, C, ErrorText, F, Title } from '../components/ui'
 import { arrivalText, dayName, waitText, type Department, type Step } from '../lib/api'
 import { useSession } from '../lib/session'
 
 export default function Home() {
-  const { visit, online, alert, dismissAlert, error, refresh, signOut } = useSession()
+  const { visit, online, alert, dismissAlert, error, refresh, signOut, member } = useSession()
   const [refreshing, setRefreshing] = useState(false)
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1 }}>
@@ -23,24 +24,36 @@ export default function Home() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await refresh(); setRefreshing(false) }} />}>
         {!online && <Bold accessibilityRole="alert">You’re offline. Your place is safe, but this may be out of date.</Bold>}
         <ErrorText>{online ? error : ''}</ErrorText>
+        <PersonSwitcher />
+        <Notice />
         {visit === undefined && !error && <ActivityIndicator color={C.ink} />}
         {visit?.active && <Active step={visit.active} />}
         {visit && (visit.active || visit.steps.some((s) => s.status === 'done')) && (
           <View style={{ gap: 14 }}>
-            <Title>{visit.active ? 'Your visit' : 'Today’s visit is finished'}</Title>
+            <Title>{visit.active ? 'The visit' : 'Today’s visit is finished'}</Title>
             <Journey visit={visit} />
+            <Advice steps={visit.steps} />
             {visit.active ? <ShareVisit visit={visit} /> : <Rate visit={visit} />}
           </View>
         )}
-        {visit !== undefined && <Appointments />}
-        {visit !== undefined && !visit?.active && <Join />}
+        {visit !== undefined && <Appointments key={member} />}
+        {visit !== undefined && !visit?.active && <Join key={`join-${member}`} />}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           <Button kind="outline" onPress={() => router.push('/history')}>Past visits</Button>
           <Button kind="outline" onPress={signOut}>Log out</Button>
         </View>
+        <Contact />
       </ScrollView>
     </SafeAreaView>
   )
+}
+
+function Advice({ steps }: { steps: Step[] }) {
+  return steps.filter((s) => s.advice).map((s) => (
+    <View key={s.id} style={{ backgroundColor: C.paper, borderRadius: 14, borderLeftWidth: 8, borderLeftColor: s.color, padding: 16, gap: 4 }}>
+      <Bold>Advice from {s.queue}</Bold><Body>{s.advice}</Body>
+    </View>
+  ))
 }
 
 function headline(step: Step): [string, string] {
@@ -65,7 +78,7 @@ function Active({ step }: { step: Step }) {
   }
   return (
     <View style={{ gap: 14 }}>
-      <View accessibilityLiveRegion="polite" style={{ backgroundColor: step.color, borderRadius: 6, padding: 20, gap: 4 }}>
+      <View accessibilityLiveRegion="polite" style={{ backgroundColor: step.color, borderRadius: 14, padding: 20, gap: 4 }}>
         <Bold style={white}>{step.department}, {step.location.toLowerCase()}</Bold>
         <Body style={white}>{step.queue}</Body>
         <Title style={{ ...white, fontFamily: F.sign, fontSize: 76, lineHeight: 88, letterSpacing: -2 }} adjustsFontSizeToFit numberOfLines={1}>{step.token}</Title>
@@ -92,7 +105,7 @@ function Active({ step }: { step: Step }) {
 }
 
 function Join() {
-  const { call, change, online } = useSession()
+  const { call, change, online, member } = useSession()
   const [departments, setDepartments] = useState<Department[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -105,7 +118,7 @@ function Join() {
 
   async function join(queueId: number) {
     setBusy(true)
-    try { await change('/my/join', { queueId }) } catch (e) { setError((e as Error).message); setBusy(false) }
+    try { await change('/my/join', { queueId, memberId: member }) } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   return (
     <View style={{ gap: 14 }}>

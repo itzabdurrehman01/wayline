@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { useLive, useOnline, type Display as Data } from './api.ts'
-import { lineStyle } from './ui.tsx'
+import { lineStyle, useHospital } from './ui.tsx'
 
 type Room = Data['rooms'][number]
 
@@ -27,6 +27,7 @@ export function Display() {
   const [ids, setIds] = useState<number[]>([])
   const { data, error } = useLive<Data>(`/display/${id}`, ids)
   const online = useOnline()
+  const hospital = useHospital()
   const [now, setNow] = useState(() => new Date())
   const audio = useRef<AudioContext | null>(null)
   const [sound, setSound] = useState(false)
@@ -70,6 +71,7 @@ export function Display() {
         </ul>
         <aside><h2>Next</h2>{data.next.length ? <ol>{data.next.map((t) => <li key={t}>{t}</li>)}</ol> : <p>Nobody is waiting</p>}</aside>
       </div>
+      {hospital?.notice && <p className="display-notice">{hospital.notice}</p>}
     </main>
   )
 }

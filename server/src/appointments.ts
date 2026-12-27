@@ -39,26 +39,26 @@ async function assertFree(db: Db, queueId: number, w: When) {
   if (!rowCount) throw new HttpError(409, 'That time isn’t free any more. Choose another.')
 }
 
-type Person = { patientId: number | null; name: string; phone?: string | null }
+type Person = { patientId: number | null; memberId?: number | null; name: string; phone?: string | null }
 export const book = (actor: User, queueId: number, person: Person, w: When): Promise<Change> => tx(async (db) => {
   await lockQueue(db, queueId)
   await assertFree(db, queueId, w)
   if (person.patientId) {
     // Locking the person stops two quick requests from passing the limit together.
     await db.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [person.patientId])
-    const { rows: [{ count }] } = await db.query(`SELECT count(*) FROM appointments WHERE patient_id = $1 AND status = 'booked' AND day >= current_date`, [person.patientId])
-    if (count >= MOST_BOOKINGS) throw new HttpError(409, `You can have ${MOST_BOOKINGS} appointments at a time. Cancel one to book another.`)
+    const { rows: [{ count }] } = await db.query(`SELECT count(*) FROM appointments WHERE patient_id = $1 AND member_id IS NOT DISTINCT FROM $2 AND status = 'booked' AND day >= current_date`, [person.patientId, person.memberId ?? null])
+    if (count >= MOST_BOOKINGS) throw new HttpError(409, `Each person can have ${MOST_BOOKINGS} appointments at a time. Cancel one to book another.`)
   }
-  await db.query('INSERT INTO appointments (queue_id, patient_id, patient_name, phone, day, at) VALUES ($1, $2, $3, $4, $5, $6)',
-    [queueId, person.patientId, person.name, person.phone ?? null, w.day, w.time])
+  await db.query('INSERT INTO appointments (queue_id, patient_id, patient_name, phone, day, at, member_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+    [queueId, person.patientId, person.name, person.phone ?? null, w.day, w.time, person.memberId ?? null])
   await log(db, actor.id, queueId, null, 'booked', `${w.day} ${w.time}`)
   return { queueIds: [queueId] }
 })
 
-export type Booking = { id: number; queue_id: number; patient_id: number | null; day: string; time: string; queue: string }
+export type Booking = { id: number; queue_id: number; patient_id: number | null; member_id: number | null; patient_name: string; day: string; time: string; queue: string }
 export async function getBooking(id: number): Promise<Booking> {
   const { rows: [a] } = await pool.query(
-    `SELECT a.id, a.queue_id, a.patient_id, a.day, to_char(a.at, 'HH24:MI') AS time, q.name AS queue
+    `SELECT a.id, a.queue_id, a.patient_id, a.member_id, a.patient_name, a.day, to_char(a.at, 'HH24:MI') AS time, q.name AS queue
      FROM appointments a JOIN queues q ON q.id = a.queue_id WHERE a.id = $1 AND a.status = 'booked' AND a.day >= current_date`, [id])
   if (!a) throw new HttpError(404, 'That appointment is no longer booked.')
   return a
@@ -95,16 +95,16 @@ export const arrive = (actor: User, id: number): Promise<Change> => tx(async (db
   await lockQueue(db, booking.queue_id)
   const { rows: [a] } = await db.query(
     `UPDATE appointments a SET status = 'arrived' WHERE id = $1 AND status = 'booked' AND day = current_date
-     RETURNING patient_id, patient_name, phone, CASE WHEN NOT ${LAPSED} THEN ${DUE}::timestamptz END AS slot`, [id])
+     RETURNING patient_id, member_id, patient_name, phone, CASE WHEN NOT ${LAPSED} THEN ${DUE}::timestamptz END AS slot`, [id])
   if (!a) throw new HttpError(409, 'You can check in only on the day of the appointment.')
-  const { rows: [visit] } = await db.query('INSERT INTO visits (patient_id, patient_name, phone) VALUES ($1, $2, $3) RETURNING id', [a.patient_id, a.patient_name, a.phone])
-  const ticketId = await insertTicket(db, { visitId: visit.id, patientId: a.patient_id, queueId: booking.queue_id, checkedIn: true, slotAt: a.slot })
+  const { rows: [visit] } = await db.query('INSERT INTO visits (patient_id, patient_name, phone, member_id) VALUES ($1, $2, $3, $4) RETURNING id', [a.patient_id, a.patient_name, a.phone, a.member_id])
+  const ticketId = await insertTicket(db, { visitId: visit.id, patientId: a.patient_id, memberId: a.member_id, queueId: booking.queue_id, checkedIn: true, slotAt: a.slot })
   await log(db, actor.id, booking.queue_id, ticketId, 'booking_arrived', booking.time)
   return { queueIds: [booking.queue_id], ticketId }
 })
 
-export async function myAppointments(patientId: number) {
-  const { rows } = await pool.query(`${VIEW} WHERE a.patient_id = $1 AND a.status = 'booked' AND a.day >= current_date ORDER BY a.day, a.at`, [patientId])
+export async function myAppointments(patientId: number, memberId: number | null) {
+  const { rows } = await pool.query(`${VIEW} WHERE a.patient_id = $1 AND a.member_id IS NOT DISTINCT FROM $2 AND a.status = 'booked' AND a.day >= current_date ORDER BY a.day, a.at`, [patientId, memberId])
   return rows
 }
 
@@ -124,7 +124,7 @@ export type DayChange = { queueIds: number[]; day: string; opens: string | null;
 export const changeDay = (actor: User, c: DayChange): Promise<{ inTheWay: number; cancelled: Booking[] }> => tx(async (db) => {
   for (const id of [...new Set(c.queueIds)].sort((a, b) => a - b)) await lockQueue(db, id)
   const { rows: clashes } = await db.query(
-    `SELECT a.id, a.queue_id, a.patient_id, a.day, to_char(a.at, 'HH24:MI') AS time, q.name AS queue FROM appointments a JOIN queues q ON q.id = a.queue_id
+    `SELECT a.id, a.queue_id, a.patient_id, a.member_id, a.patient_name, a.day, to_char(a.at, 'HH24:MI') AS time, q.name AS queue FROM appointments a JOIN queues q ON q.id = a.queue_id
      WHERE a.queue_id = ANY($1) AND a.day = $2 AND a.status = 'booked' AND ($3::time IS NULL OR a.at < $3 OR a.at >= $4)`, [c.queueIds, c.day, c.opens, c.closes])
   if (clashes.length && !c.cancelBooked) return { inTheWay: clashes.length, cancelled: [] }
   await db.query(`UPDATE appointments SET status = 'cancelled' WHERE id = ANY($1)`, [clashes.map((a) => a.id)])
@@ -159,9 +159,9 @@ export async function queuesDue(seconds: number): Promise<number[]> {
 }
 
 /** Patients to remind, about an hour before. Marks them as reminded. */
-export async function takeReminders(): Promise<{ patient_id: number; time: string; queue: string }[]> {
+export async function takeReminders(): Promise<{ patient_id: number; time: string; queue: string; person: string | null }[]> {
   const { rows } = await pool.query(
     `UPDATE appointments a SET reminded = true FROM queues q WHERE q.id = a.queue_id AND a.status = 'booked' AND NOT a.reminded AND a.patient_id IS NOT NULL
-     AND a.day = current_date AND ${DUE} BETWEEN localtimestamp AND localtimestamp + interval '1 hour' RETURNING a.patient_id, to_char(a.at, 'HH24:MI') AS time, q.name AS queue`)
+     AND a.day = current_date AND ${DUE} BETWEEN localtimestamp AND localtimestamp + interval '1 hour' RETURNING a.patient_id, to_char(a.at, 'HH24:MI') AS time, q.name AS queue, (SELECT name FROM members m WHERE m.id = a.member_id) AS person`)
   return rows
 }

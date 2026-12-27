@@ -33,6 +33,9 @@ const PEOPLE = [
 
 export async function seed() {
   await migrate()
+  await pool.query(
+    `UPDATE hospital SET name = 'Harbour Road Hospital', address = '12 Harbour Road', phone = '555 0100', emergency = '555 0199',
+       notice = 'Flu vaccines are given every morning at Outpatients. No appointment needed.' WHERE name = ''`)
   const hash = await hashPassword(DEMO_PASSWORD)
   return tx(async (db) => {
     if ((await db.query('SELECT 1 FROM departments LIMIT 1')).rowCount) return false

@@ -606,3 +606,88 @@ test('the autopilot checks in booked sample patients, but not in the tour’s qu
   const { rows } = await pool.query('SELECT id, status FROM appointments ORDER BY id')
   assert.deepEqual(rows, [{ id: a, status: 'booked' }, { id: b, status: 'arrived' }])
 })
+
+test('one account looks after several people, each with their own place', async () => {
+  const child = (await call('patient', 'POST', '/api/my/people', { name: 'Ali Sample' })).body.id
+  assert.equal((await call('patient', 'POST', '/api/my/join', { queueId: queues.A })).status, 201)
+  const joined = await call('patient', 'POST', '/api/my/join', { queueId: queues.A, memberId: child })
+  assert.equal(joined.body.active.token, 'A-002')
+  assert.equal((await call('patient', 'POST', '/api/my/join', { queueId: queues.B, memberId: child })).status, 409)
+  assert.equal((await call('patient', 'GET', '/api/my/visit')).body.active.token, 'A-001')
+  assert.equal((await call('patient', 'GET', `/api/my/visit?member=${child}`)).body.active.token, 'A-002')
+  assert.deepEqual((await call('patient', 'GET', '/api/my/people')).body.map((p: any) => p.token), ['A-001', 'A-002'])
+  const board = (await call('doctor', 'GET', `/api/staff/queues/${queues.A}`)).body
+  assert.equal(board.tickets[1].patientName, 'Ali Sample')
+  assert.equal((await call('patient', 'DELETE', `/api/my/people/${child}`)).status, 409) // still in line
+  assert.equal((await call('patient', 'POST', '/api/my/leave', { ticketId: joined.body.active.id })).status, 200)
+  assert.equal((await call('patient', 'DELETE', `/api/my/people/${child}`)).body.length, 1)
+  assert.equal((await call('someone-else', 'GET', `/api/my/visit?member=${child}`)).status, 404)
+})
+
+test('moving a line to another doctor keeps its order, priority and patients', async () => {
+  await walkIn('B', 'Already Here')
+  for (const n of ['First One', 'Second One']) await walkIn('A', n)
+  await walkIn('A', 'Urgent One', 'Emergency')
+  const move = (who: string, body: object) => call(who, 'POST', `/api/staff/queues/${queues.A}/move`, body)
+  assert.equal((await move('reception', { to: queues.L })).status, 400) // another department
+  assert.equal((await move('lab', { to: queues.B })).status, 403)
+  const left = (await move('doctor', { to: queues.B })).body
+  assert.equal(left.tickets.length, 0)
+  const names = (await call('reception', 'GET', `/api/staff/queues/${queues.B}`)).body.tickets.map((t: any) => [t.token, t.patientName])
+  assert.deepEqual(names, [['B-002', 'Urgent One'], ['B-001', 'Already Here'], ['B-003', 'First One'], ['B-004', 'Second One']])
+  assert.equal((await move('doctor', { to: queues.B })).status, 409) // nobody left
+  const screen = (await call(null, 'GET', '/api/display/1')).body.next
+  assert.deepEqual(screen, ['B-002', 'B-001', 'B-003', 'B-004']) // the order they will be called in
+
+  // Two staff moving lines in opposite directions at once must not block each other.
+  await walkIn('A', 'Crossing Over')
+  const both = await Promise.all([move('reception', { to: queues.B }), call('reception', 'POST', `/api/staff/queues/${queues.B}/move`, { to: queues.A })])
+  assert.ok(both.every((r) => r.status === 200 || r.status === 409))
+  const { rows: [{ count }] } = await pool.query(`SELECT count(*) FROM tickets WHERE status = 'waiting'`)
+  assert.equal(count, 5)
+})
+
+test('staff find patients by name, phone or token, but only in their own queues', async () => {
+  await call('reception', 'POST', `/api/staff/queues/${queues.A}/walk-in`, { name: 'Zara Iqbal', phone: '0300 123 4567' })
+  await bookedAt('B', 'Zara Later', 60)
+  const find = async (who: string, q: string) => (await call(who, 'GET', `/api/staff/search?q=${encodeURIComponent(q)}`)).body.map((r: any) => r.name)
+  assert.deepEqual(await find('reception', 'zara'), ['Zara Iqbal', 'Zara Later'])
+  assert.deepEqual(await find('reception', '1234567'), ['Zara Iqbal'])
+  assert.deepEqual(await find('reception', 'a-001'), ['Zara Iqbal'])
+  assert.deepEqual(await find('doctor', 'zara'), ['Zara Iqbal'])
+  assert.deepEqual(await find('lab', 'zara'), [])
+  assert.deepEqual(await find('reception', '%%'), [])
+  assert.equal((await call('patient', 'GET', '/api/staff/search?q=zara')).status, 403)
+})
+
+test('the kiosk can add patients and nothing else, until its address is replaced', async () => {
+  const { code } = (await call('reception', 'GET', '/api/staff/kiosk')).body
+  const add = (queueId: number, c = code) => call(null, 'POST', `/api/kiosk/${c}`, { queueId, name: 'Kiosk Person' })
+  const { status, body } = await add(queues.A)
+  assert.deepEqual([status, body.token, body.ahead], [201, 'A-001', 0])
+  assert.equal(JSON.stringify(body).includes('Kiosk Person'), false)
+  assert.equal((await add(queues.L)).status, 403)
+  assert.equal((await add(queues.A, 'f'.repeat(32))).status, 404)
+  assert.equal((await call('admin', 'POST', '/api/admin/kiosk')).status, 200)
+  assert.equal((await add(queues.A)).status, 404)
+})
+
+test('advice reaches the patient, but not the shared link', async () => {
+  const { body: visit } = await call('patient', 'POST', '/api/my/scan', { code: (await call('reception', 'GET', `/api/staff/queues/${queues.A}/qr`)).body.code })
+  await callNext('doctor', 'A')
+  await call('doctor', 'POST', `/api/staff/tickets/${visit.active.id}/start`)
+  await call('doctor', 'POST', `/api/staff/tickets/${visit.active.id}/complete`, { advice: 'Rest for two days.' })
+  assert.equal((await call('patient', 'GET', '/api/my/visit')).body.steps[0].advice, 'Rest for two days.')
+  assert.equal(JSON.stringify((await call(null, 'GET', `/api/track/${visit.code}`)).body).includes('Rest'), false)
+  assert.equal((await call('patient', 'GET', '/api/my/history')).body[0].steps[0].advice, 'Rest for two days.')
+})
+
+test('a hospital notice ends after its last day', async () => {
+  const save = (noticeUntil: string | null) => call('admin', 'PUT', '/api/admin/hospital', { name: 'Test Hospital', notice: 'Car park closed', noticeUntil })
+  const shown = async () => (await call(null, 'GET', '/api/hospital')).body.notice
+  await save(null)
+  assert.equal(await shown(), 'Car park closed')
+  await save('2020-01-01')
+  assert.equal(await shown(), '')
+  assert.equal((await call('reception', 'PUT', '/api/admin/hospital', { name: 'X' })).status, 403)
+})

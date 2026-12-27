@@ -11,12 +11,13 @@ export type Ticket = {
 export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
 export type Appointment = { id: number; day: string; time: string; lateMinutes: number; lapsed: boolean; today: boolean; patientName: string; phone: string | null }
 export type Board = {
-  bookable: boolean; appointments: Appointment[]
+  bookable: boolean; appointments: Appointment[]; moveTo: { id: number; name: string; waiting: number }[]
   arrival: Arrival | null
   id: number; name: string; detail: string; status: 'open' | 'paused' | 'closed'; dailyLimit: number
   department: string; location: string; color: string; counters: { id: number; name: string }[]; tickets: Ticket[]
   today: { served: number; noShows: number; averageWait: number | null }
 }
+export type Found = { kind: 'ticket' | 'appointment'; id: number; queueId: number; name: string; phone: string | null; status: string; label: string; day: string | null; queue: string; color: string }
 export type Department = {
   id: number; name: string; location: string; color: string; selfJoin: boolean
   queues: {

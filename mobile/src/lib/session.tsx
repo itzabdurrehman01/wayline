@@ -1,7 +1,7 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AppState, Vibration } from 'react-native'
 import { io } from 'socket.io-client'
-import { API_URL, ApiError, request, type User, type Visit } from './api'
+import { API_URL, ApiError, request, type Person, type User, type Visit } from './api'
 import { getPushToken } from './push'
 import { loadToken, saveToken } from './storage'
 
@@ -12,7 +12,10 @@ type Session = {
   signIn: (path: '/auth/login' | '/auth/register' | '/auth/demo', body: object) => Promise<void>
   signOut: () => Promise<void>
   refresh: () => Promise<void>
-  call: <T>(path: string, body?: unknown) => Promise<T>
+  call: <T>(path: string, body?: unknown, method?: string) => Promise<T>
+  people: Person[]
+  member: number | null // whose visit is on screen; null is the account's owner
+  selectPerson: (id: number | null) => void
   change: (path: string, body: unknown) => Promise<void>
 }
 const Context = createContext<Session | null>(null)
@@ -30,21 +33,39 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState(true)
   const [alert, setAlert] = useState<Alert | null>(null)
   const [error, setError] = useState('')
+  const [people, setPeople] = useState<Person[]>([])
+  const [member, setMember] = useState<number | null>(null)
+  const shown = useRef<number | null>(null) // read after waiting, so a slow answer never lands on another person's screen
   const pushToken = useRef<string | null>(null)
 
   const clear = useCallback(async () => {
     await saveToken(null)
     setToken(null); setUser(null); setVisit(undefined); setAlert(null); setError('')
+    shown.current = null; setMember(null); setPeople([])
   }, [])
 
-  const call = useCallback(async <T,>(path: string, body?: unknown) => {
-    try { return await request<T>(token, path, body) }
+  const call = useCallback(async <T,>(path: string, body?: unknown, method?: string) => {
+    try { return await request<T>(token, path, body, method) }
     catch (e) { if (e instanceof ApiError && e.status === 401) await clear(); throw e }
   }, [token, clear])
 
   const refresh = useCallback(async () => {
-    try { setVisit(await call<Visit | null>('/my/visit')); setError('') } catch (e) { setError((e as Error).message) }
+    const id = shown.current
+    try {
+      const [next, everyone] = await Promise.all([call<Visit | null>(`/my/visit${id ? `?member=${id}` : ''}`), call<Person[]>('/my/people')])
+      setPeople(everyone)
+      if (shown.current === id) { setVisit(next); setError('') }
+    } catch (e) {
+      if (id && shown.current === id && e instanceof ApiError && e.status === 404) { shown.current = null; setMember(null); return void refresh() } // removed on another phone
+      if (shown.current === id) setError((e as Error).message)
+    }
   }, [call])
+
+  const selectPerson = useCallback((id: number | null) => {
+    shown.current = id
+    setMember(id); setVisit(undefined); setError('')
+    void refresh()
+  }, [refresh])
 
   // Stay signed in without a connection: only the server can end a session.
   useEffect(() => {
@@ -81,7 +102,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [token, user, refresh])
 
   const value = useMemo<Session>(() => ({
-    ready, user, visit, online, alert, error, call, refresh,
+    ready, user, visit, online, alert, error, call, refresh, people, member, selectPerson,
     dismissAlert: () => setAlert(null),
     signIn: async (path, body) => {
       const res = await request<{ token: string; user: User }>(null, path, body)
@@ -93,7 +114,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (pushToken.current) await request(token, '/my/push-token', { token: pushToken.current }, 'DELETE').catch(() => {})
       await clear()
     },
-    change: async (path, body) => { setVisit(await call<Visit | null>(path, body)); setError('') },
-  }), [ready, user, visit, online, alert, error, call, refresh, token, clear])
+    change: async (path, body) => {
+      const id = shown.current
+      const next = await call<Visit | null>(path, body)
+      if (shown.current === id) { setVisit(next); setError('') }
+      void refresh() // the other people's tokens may have changed too
+    },
+  }), [ready, user, visit, online, alert, error, call, refresh, people, member, selectPerson, token, clear])
   return <Context value={value}>{children}</Context>
 }

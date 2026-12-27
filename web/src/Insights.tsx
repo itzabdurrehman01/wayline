@@ -127,9 +127,9 @@ function Busy({ data }: { data: Data['busy'] }) {
 
 type Activity = { id: string; at: string; action: string; detail: string | null; actor: string | null; byPatient: boolean; queue: string; color: string; token: string | null }
 function sentence(a: Activity) {
-  const who = a.byPatient ? 'A patient' : a.actor ?? 'Someone', token = a.token ?? ''
+  const who = a.byPatient || a.action === 'kiosk' ? 'A patient' : a.actor ?? 'Someone', token = a.token ?? ''
   const done: Record<string, string> = {
-    joined: `joined as ${token}`, walk_in: `added ${token}`, called: `called ${token}`, 'check-in': `checked in ${token}`, recall: `called ${token} again`, start: `started with ${token}`,
+    joined: `joined as ${token}`, walk_in: `added ${token}`, kiosk: `took ${token} at the kiosk`, moved: `moved a patient here as ${token}`, called: `called ${token}`, 'check-in': `checked in ${token}`, recall: `called ${token} again`, start: `started with ${token}`,
     complete: `finished with ${token}`, skip: `skipped ${token}`, restore: `put ${token} back`, 'no-show': `marked ${token} as a no-show`, leave: `left the queue (${token})`, referred: `sent a patient here as ${token}`,
     booked: `booked ${a.detail}`, booking_cancelled: `cancelled the appointment on ${a.detail}`, booking_moved: `moved an appointment from ${a.detail}`, booking_late: `is running late (${a.detail})`,
     booking_arrived: `checked in ${token}, booked for ${a.detail}`, day_changed: `changed hours: ${a.detail}`,

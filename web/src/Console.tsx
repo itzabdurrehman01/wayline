@@ -1,7 +1,8 @@
-import QRCode from 'qrcode'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { api, dayName, useLive, type Appointment, type Arrival, type Board, type Department, type Ticket, type User } from './api.ts'
+import { printSlip, Slip, type SlipData } from './Slip.tsx'
+import { lineStyle } from './ui.tsx'
 
 const since = (iso: string, now: number) => Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000))
 
@@ -14,8 +15,13 @@ export function Console({ user, id, focus, embedded }: Props) {
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState<Ticket | null>(null)
+  const [moving, setMoving] = useState<Ticket | 'all' | null>(null)
   const [now, setNow] = useState(Date.now)
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(t) }, [])
+
+  // Arriving from a search, bring that patient into view once.
+  const shown = !!board
+  useEffect(() => { if (shown && focus && !embedded) document.querySelector('.line .focus')?.scrollIntoView({ block: 'center' }) }, [shown, focus, embedded])
 
   // N, S and F press the main button, unless someone is typing or a dialog is open.
   useEffect(() => {
@@ -93,7 +99,8 @@ export function Console({ user, id, focus, embedded }: Props) {
       <div className="columns">
         <section>
           {!embedded && <Appointments list={board.appointments} busy={busy} onAct={(a, action) => run(`/staff/appointments/${a.id}/${action}`)} />}
-          <h2>Waiting ({waiting.length})</h2>
+          <div className="heading"><h2>Waiting ({waiting.length})</h2>
+            {!embedded && waiting.length > 1 && board.moveTo.length > 0 && <button onClick={() => setMoving('all')}>Move everyone</button>}</div>
           {waiting.length === 0 && <p>The queue is empty.</p>}
           <ol className="line">
             {waiting.map((t) => (
@@ -101,7 +108,10 @@ export function Console({ user, id, focus, embedded }: Props) {
                 <b>{t.token}</b>
                 <span>{t.patientName}{t.slot && <small className="slot">Booked for {t.slot}</small>}{t.priority && <em>Priority: {t.priorityReason}</em>}</span>
                 <span className="muted">{t.checkedIn ? `${since(t.joinedAt, now)} min` : 'Not here yet'}</span>
-                {!t.checkedIn && <button disabled={busy} onClick={() => act(t, 'check-in')}>Check in</button>}
+                <span className="acts">
+                  {!embedded && board.moveTo.length > 0 && <button className="plain" disabled={busy} aria-label={`Move ${t.patientName} to another queue`} onClick={() => setMoving(t)}>Move</button>}
+                  {!t.checkedIn && <button disabled={busy} onClick={() => act(t, 'check-in')}>Check in</button>}
+                </span>
               </li>
             ))}
           </ol>
@@ -127,7 +137,9 @@ export function Console({ user, id, focus, embedded }: Props) {
         </aside>}
       </div>
       {sending && <Finish ticket={sending} here={id} onClose={() => setSending(null)}
-        onFinish={async (route) => { if (await act(sending, 'complete', { route })) setSending(null); else setSending(null) }} />}
+        onFinish={async (route, advice) => { await act(sending, 'complete', { route, advice }); setSending(null) }} />}
+      {moving && <Move who={moving === 'all' ? `everyone waiting for ${board.name}` : moving.patientName} count={moving === 'all' ? waiting.length : 1} board={board} onClose={() => setMoving(null)}
+        onMove={async (to) => { await run(`/staff/queues/${id}/move`, { to, ticketIds: moving === 'all' ? undefined : [moving.id] }); setMoving(null) }} />}
     </div>
   )
 }
@@ -190,7 +202,7 @@ function AddPatient({ board, onAdded }: { board: Board; onAdded: (b: Board) => v
     <>
       <h2>Add a patient</h2>
       {board.bookable && <div className="segments" role="group" aria-label="When"><button aria-pressed={!later} onClick={() => setLater(false)}>Here now</button><button aria-pressed={later} onClick={() => setLater(true)}>Book a time</button></div>}
-      {later ? <BookFor board={board} onAdded={onAdded} /> : <WalkIn queueId={board.id} onAdded={onAdded} />}
+      {later ? <BookFor board={board} onAdded={onAdded} /> : <WalkIn board={board} onAdded={onAdded} />}
     </>
   )
 }
@@ -224,16 +236,15 @@ function BookFor({ board, onAdded }: { board: Board; onAdded: (b: Board) => void
   )
 }
 
-function WalkIn({ queueId, onAdded }: { queueId: number; onAdded: (b: Board) => void }) {
-  const [message, setMessage] = useState<{ ok: boolean; text: string; link?: string; image?: string } | null>(null)
+function WalkIn({ board: here, onAdded }: { board: Board; onAdded: (b: Board) => void }) {
+  const [message, setMessage] = useState<{ ok: boolean; text: string; slip?: SlipData } | null>(null)
   const [priority, setPriority] = useState(false)
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
     try {
-      const { token, code, board } = await api<{ token: string; code: string; board: Board }>(`/staff/queues/${queueId}/walk-in`, Object.fromEntries(new FormData(form)))
-      const link = `${location.origin}/track/${code}`
-      setMessage({ ok: true, text: `Added. Their token is ${token}.`, link, image: await QRCode.toDataURL(link, { width: 320, margin: 1 }) })
+      const { token, code, board } = await api<{ token: string; code: string; board: Board }>(`/staff/queues/${here.id}/walk-in`, Object.fromEntries(new FormData(form)))
+      setMessage({ ok: true, text: `Added. Their token is ${token}.`, slip: { token, code, queue: here.name, place: `${here.department}, ${here.location.toLowerCase()}` } })
       form.reset(); setPriority(false); onAdded(board)
     } catch (err) { setMessage({ ok: false, text: (err as Error).message }) }
   }
@@ -245,14 +256,15 @@ function WalkIn({ queueId, onAdded }: { queueId: number; onAdded: (b: Board) => 
       {priority && <label>Reason<input name="priorityReason" required placeholder="Emergency, elderly, disability" /></label>}
       <button className="primary">Add patient</button>
       {message && <p className={message.ok ? 'ok' : 'error'} role="status">{message.text}</p>}
-      {message?.link && <div className="follow"><img src={message.image} alt="QR code to follow this token" /><p>No app? They can scan this to follow their place on any phone. <a href={message.link} target="_blank">Open it here</a></p></div>}
+      {message?.slip && <><Slip {...message.slip} /><button type="button" onClick={printSlip}>Print token</button></>}
     </form>
   )
 }
 
-function Finish({ ticket, here, onClose, onFinish }: { ticket: Ticket; here: number; onClose: () => void; onFinish: (route: number[]) => Promise<void> }) {
+function Finish({ ticket, here, onClose, onFinish }: { ticket: Ticket; here: number; onClose: () => void; onFinish: (route: number[], advice?: string) => Promise<void> }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [departments, setDepartments] = useState<Department[]>([])
+  const [advice, setAdvice] = useState('')
   const [route, setRoute] = useState<number[]>(ticket.route)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -275,12 +287,31 @@ function Finish({ ticket, here, onClose, onFinish }: { ticket: Ticket; here: num
           )
         })}
       </div>
+      <label>Advice for the patient (optional)<textarea rows={2} maxLength={500} value={advice} onChange={(e) => setAdvice(e.target.value)} placeholder="Take with food. Come back in a week." /><small>Shown only in the patient’s own app.</small></label>
       <div className="dialog-actions">
         <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-        <button className="primary" disabled={busy || (!departments.length && route.length > 0)} onClick={async () => { setBusy(true); await onFinish(route) }}>
+        <button className="primary" disabled={busy || (!departments.length && route.length > 0)} onClick={async () => { setBusy(true); await onFinish(route, advice.trim() || undefined) }}>
           {stops.length ? `Finish and send to ${stops[0].department}` : 'Finish visit'}
         </button>
       </div>
+    </dialog>
+  )
+}
+
+function Move({ who, count, board, onClose, onMove }: { who: string; count: number; board: Board; onClose: () => void; onMove: (to: number) => Promise<void> }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [to, setTo] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="move-title">
+      <h2 id="move-title">Move {who}?</h2>
+      <p>{count > 1 ? 'They join the end of the new line in the same order, with new tokens.' : 'They join the end of the new line with a new token.'} Urgent cases and booked times are kept, and people with the app are told.</p>
+      <div className="choices">{board.moveTo.map((q) => (
+        <button key={q.id} type="button" aria-pressed={to === q.id} style={lineStyle(board.color)} onClick={() => setTo(q.id)}><strong>{q.name}</strong><span className="muted">{q.waiting} waiting</span></button>
+      ))}</div>
+      <div className="dialog-actions"><button type="button" onClick={() => dialog.current?.close()}>Go back</button>
+        <button className="primary" disabled={busy || !to} onClick={async () => { setBusy(true); await onMove(to!) }}>{count > 1 ? `Move ${count} patients` : 'Move patient'}</button></div>
     </dialog>
   )
 }

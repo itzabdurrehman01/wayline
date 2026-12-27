@@ -25,8 +25,8 @@ export function Field({ label, ...p }: TextInputProps & { label: string }) {
 const s = StyleSheet.create({
   body: { fontFamily: F.body, fontSize: 17, lineHeight: 24, color: C.ink },
   title: { fontFamily: F.sign, fontSize: 26, lineHeight: 32, color: C.ink },
-  button: { minHeight: 52, borderRadius: 4, paddingHorizontal: 18, justifyContent: 'center', backgroundColor: C.ink, borderWidth: 1.5, borderColor: C.ink },
+  button: { minHeight: 52, borderRadius: 10, paddingHorizontal: 18, justifyContent: 'center', backgroundColor: C.ink, borderWidth: 1.5, borderColor: C.ink },
   outline: { backgroundColor: 'transparent' },
   light: { backgroundColor: '#fff', borderColor: '#fff' },
-  input: { minHeight: 50, borderWidth: 1.5, borderColor: C.ink, borderRadius: 4, backgroundColor: '#fff', paddingHorizontal: 12, fontFamily: F.body, fontSize: 17, color: C.ink },
+  input: { minHeight: 50, borderWidth: 1.5, borderColor: C.ink, borderRadius: 10, backgroundColor: '#fff', paddingHorizontal: 12, fontFamily: F.body, fontSize: 17, color: C.ink },
 })

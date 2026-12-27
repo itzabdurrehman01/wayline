@@ -14,10 +14,11 @@ Patients join a doctor's queue from their phone, see their place change live, an
 
 - **Patients** join from anywhere, see their place and expected wait, check in by QR code, are told when to go in, follow each next stop, share their progress with family, and rate the visit.
 - **Appointments** share the line with walk-ins. Patients book, move or cancel a time, say they're running late, and get a reminder an hour before.
-- **People without the app** get a QR code at reception that opens a private tracking page.
-- **Staff** call, recall, skip, finish and refer patients, with keyboard shortcuts and quick jump (Ctrl+K).
+- **Families** share one account. Each child or parent gets their own place in line, and alerts say whose turn it is.
+- **People without the app** take a printed token from the entrance kiosk or reception. Its QR code opens a private tracking page.
+- **Staff** call, recall, skip, finish and refer patients, with keyboard shortcuts. They find any patient by name, phone or token (Ctrl+K), move a whole line to another doctor, and leave advice the patient reads in the app.
 - **Waiting rooms** get a full-screen board with a chime and spoken announcements.
-- **Administrators** watch a live map of the hospital, study waits, busy hours, no-shows and ratings over 7, 30 or 90 days, download them as CSV, see an activity log, and manage departments, rooms, hours, days off and staff.
+- **Administrators** watch a live map of the hospital, study waits, busy hours, no-shows and ratings over 7, 30 or 90 days, download them as CSV, see an activity log, and manage departments, rooms, hours, days off, staff, and a notice shown on every screen.
 - Light and dark colours, keyboard and screen-reader support, and layouts from phone to TV.
 
 ## The parts
@@ -55,7 +56,9 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **Honest appointments.** Each slot has one booking, enforced by a unique index. Booked places are kept when walk-ins fill the day. Coming over 15 minutes late loses the slot unless the patient said so first.
 - **Days off.** Changing a day warns about bookings in the way, then cancels them and tells those patients.
 - **Wait estimates.** People ahead × the average of the last 20 consultations ÷ rooms, shown as a range.
-- **Tracking links** hold a random code, show tokens but no name, and stop at midnight.
+- **Moving a line** locks both queues in the same order every time, so two moves in opposite directions can't block each other.
+- **The kiosk** has no login. Its address holds a secret that can only add patients, and administrators can replace it.
+- **Tracking links** hold a random code, show tokens but no name or advice, and stop at midnight.
 - **Living demo.** With `DEMO_MODE=true`, an autopilot plays the staff of every queue except one, only while someone is watching, and steps aside where a visitor is working. Past visits are simulated queue by queue and are invented.
 - **Audit log.** Every queue change is stored with who made it and when.
 
