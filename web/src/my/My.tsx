@@ -24,7 +24,7 @@ function Frame() {
   const { language, member, visit, online, alert, dismiss, demo } = useSession()
   const saved = (useLocation().state as { saved?: string } | null)?.saved
   // Where each kind of news is read.
-  const ABOUT: Record<string, string> = { answered: '/my/ask', repeatReady: '/my/record/medicines', repeatRefused: '/my/record/medicines', result: '/my/record/results', corrected: '/my/record/results', reminder: '/my/appointments' }
+  const ABOUT: Record<string, string> = { answered: '/my/ask', repeatReady: '/my/record/medicines', repeatRefused: '/my/record/medicines', result: '/my/record/results', corrected: '/my/record/results', reminder: '/my/appointments', vaccine: '/my/record/vaccines' }
   return (
     <div className="my" lang={language} dir={language === 'ur' ? 'rtl' : 'ltr'}>
       <a className="my-skip" href="#page">{t('Skip to the page')}</a>

@@ -9,3 +9,4 @@ server/public/
 backups/
 test-results/
 playwright-report/
+.shots/

@@ -7,6 +7,7 @@ import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
 import { autopilotUser } from './autopilot.ts'
 import { addSample, SAMPLE_NAMES } from './demo-care.ts'
+import { fillFamilies, guestFamily } from './demo-family.ts'
 import { fillRequests, guestPast } from './demo-guest.ts'
 import { tidyHouse } from './demo-house.ts'
 
@@ -26,7 +27,7 @@ export async function demoUser(role: (typeof DEMO_ROLES)[number]): Promise<{ use
   const { rows: [user] } = await pool.query(
     `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'patient') RETURNING id, name`,
     [`Guest ${randomInt(1000, 10_000)}`, `guest-${randomBytes(8).toString('hex')}@demo.invalid`, await hashPassword(randomBytes(24).toString('hex'))])
-  await guestPast(user).catch((e) => console.error('Sample past not added:', e.message)) // the demo works without it
+  await guestPast(user).then(() => guestFamily(user)).catch((e) => console.error('Sample past not added:', e.message)) // the demo works without it
   return { user: (await userById(user.id))!, version: 0 }
 }
 
@@ -34,6 +35,7 @@ export async function demoUser(role: (typeof DEMO_ROLES)[number]): Promise<{ use
 async function tidy(actor: User) {
   await tidyHouse(await autopilotUser())
   await fillRequests()
+  await fillFamilies(actor)
   await pool.query(
     `UPDATE queues q SET status = 'open' WHERE status <> 'open'
      AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.queue_id = q.id AND a.action = 'status' AND a.at > now() - interval '30 minutes')`)

@@ -14,6 +14,7 @@ import { readInsights, recentActivity } from './insights.ts'
 import { announce, background, broadcast, disconnectUser, refreshPatient } from './realtime.ts'
 import * as booking from './appointments.ts'
 import { deskRoutes } from './desk-routes.ts'
+import { familyRoutes } from './family-routes.ts'
 import { calendarFor, calendarPath } from './calendar.ts'
 import { clerkHost, wrongPortal } from './clerk.ts'
 import { portalRoutes } from './portal-routes.ts'
@@ -249,6 +250,7 @@ export function createApp(demo = config.demo) {
     res.json(await appointmentsOf(req.user.id, b.member_id))
   })
 
+  familyRoutes(app) // before the general /api/care/files and /api/care/:what/:id routes
   recordRoutes(app)
   billingRoutes(app, demo)
   wardRoutes(app)

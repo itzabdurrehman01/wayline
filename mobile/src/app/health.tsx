@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { PersonSwitcher } from '../components/Hospital'
 import { Options } from '../components/Options'
+import { FamilyCards } from '../components/FamilyCards'
 import { Repeats } from '../components/Repeats'
 import { Medicine, Results } from '../components/Medical'
 import { Body, Bold, Button, C, ErrorText, Field, Title } from '../components/ui'
@@ -68,6 +69,7 @@ export default function HealthRecord() {
           {health.orders.length > 0 && <Card title={t('Test results')}>{health.orders.map((o) => <Results key={o.id} order={o} day={o.today ? t('Today') : dayName(o.day)} />)}
             <Body style={{ color: C.soft }}>{t('A value outside the usual range isn’t always a problem. Ask your doctor what it means for you.')}</Body></Card>}
           <Repeats key={member ?? 0} health={health} />
+          <FamilyCards key={`family-${member ?? 0}`} />
           {health.prescriptions.length > 0 && <Card title={t('Prescribed medicines')}>{health.prescriptions.map((m) => <Medicine key={m.id} item={m} day={m.today ? t('Today') : dayName(m.day)} />)}</Card>}
           {health.diagnoses.length > 0 && <Card title={t('What doctors found')}>{health.diagnoses.map((d) => <View key={d.id}><Bold>{d.diagnosis}</Bold><Body style={{ color: C.soft }}>{t(d.queue)}{comma()}{dayName(d.day)}</Body></View>)}</Card>}
           {v && <Card title={t('Latest readings')}>

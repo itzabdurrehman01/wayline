@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { api, dayName, HOUSE, useLive, WARDS, type Consultation, type Department, type Order, type PatientFile, type Prescription, type TestInfo, type User, type Vitals } from './api.ts'
 import { OnTheWay } from './Ambulances.tsx'
 import { PatientBlood } from './Blood.tsx'
+import { FamilyPart } from './Family.tsx'
 import { EmergencyList } from './Triage.tsx'
 import { Level, lineStyle, useDemo, useHospital } from './ui.tsx'
 import { useOutages } from './Upkeep.tsx'
@@ -52,6 +53,7 @@ export function Record({ fileId, watch: queues, onStay }: { fileId: number; watc
           {can.includes('lab') && <LabWork orders={file.orders!} send={send} />}
           {can.includes('pharmacy') && <Dispensing list={file.prescriptions!} send={send} />}
           {nurse && <VitalsForm fileId={p.id} send={send} />}
+          {(clinic || nurse) && <FamilyPart key={p.id} fileId={p.id} watch={watch} />}
           {clinic && <History file={file} />}
         </div>
         <aside>

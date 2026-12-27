@@ -42,6 +42,11 @@ async function access(db: Db, user: User, fileId: number): Promise<Set<Kind>> {
   const { rowCount: staying } = await db.query(
     `SELECT 1 FROM stays s WHERE s.file_id = $1 AND (s.status IN ('waiting', 'in') OR s.left_at::date = current_date)
        AND ($3 = 'nurse' OR s.doctor_id = $2 OR EXISTS (SELECT 1 FROM operations o WHERE o.stay_id = s.id AND o.surgeon_id = $2 AND o.status = 'booked'))`, [fileId, user.id, user.role])
+  if (!rows.length && !staying) {
+    // A newborn has no visits of their own yet, so whoever looks after the mother can open the file.
+    const { rows: [born] } = await db.query(`SELECT p.file_id AS mother FROM births b JOIN pregnancies p ON p.id = b.pregnancy_id WHERE b.baby_file_id = $1 AND b.born_at > now() - interval '28 days'`, [fileId])
+    if (born) return access(db, user, born.mother)
+  }
   if (!rows.length && !staying) throw new HttpError(403, 'You can open a patient’s file only on a day they’re with you.')
   return new Set(user.role === 'nurse' ? ['nurse'] : [...rows.map((r) => r.kind), ...(staying ? ['clinic' as const] : [])])
 }
@@ -129,10 +134,11 @@ export async function removeNote(user: User, fileId: number, noteId: number) {
 
 export async function addVitals(user: User, fileId: number, r: z.infer<typeof vitalsBody>) {
   need(await access(pool, user, fileId), 'clinic', 'nurse')
-  await pool.query(
+  const { rowCount } = await pool.query(
     `INSERT INTO vitals (visit_id, by_id, temperature, systolic, diastolic, pulse, oxygen, weight)
      SELECT v.id, $2, $3, $4, $5, $6, $7, $8 FROM visits v LEFT JOIN stays s ON s.visit_id = v.id AND s.status IN ('waiting', 'in')
      WHERE v.file_id = $1 AND (v.day = current_date OR s.id IS NOT NULL) ORDER BY s.id IS NULL, v.id DESC LIMIT 1`, [fileId, user.id, r.temperature, r.systolic, r.diastolic, r.pulse, r.oxygen, r.weight])
+  if (!rowCount) throw new HttpError(409, 'Readings belong to a visit. Ask reception to add one for this patient first.')
 }
 
 /** The consultation being held now. Locked, so it can't end while something is added to it. */

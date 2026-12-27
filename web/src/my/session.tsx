@@ -18,7 +18,7 @@ export type Appointment = Stop & { id: number; day: string; time: string; today:
 export type HealthNote = { id: number; kind: 'allergy' | 'condition' | 'medicine'; name: string; detail: string; mine: boolean }
 export type TestLine = { name: string; value: string; unit: string; usual: string; outside: boolean }
 export type Health = {
-  patient: { id: number; number: string; name: string; born: string | null; sex: string | null; bloodGroup: string | null }
+  patient: { id: number; number: string; name: string; born: string | null; age: number | null; sex: string | null; bloodGroup: string | null }
   notes: HealthNote[]
   vitals: { id: number; day: string; temperature: number | null; systolic: number | null; diastolic: number | null; pulse: number | null; oxygen: number | null; weight: number | null }[]
   diagnoses: { id: number; day: string; queue: string; diagnosis: string }[]

@@ -11,6 +11,7 @@ import { bundle, recordOf } from './fhir.ts'
 import { NUMBER } from './files.ts'
 import type { Person } from './people.ts'
 import { ownFile } from './records.ts'
+import { DOSES } from './vaccines.ts'
 
 export async function readPrivacy(user: User, person: Person) {
   const fileId = await ownFile(user, person)
@@ -45,6 +46,8 @@ export async function everything(user: User) {
     choices: await rows(`SELECT kind, given, at FROM consents WHERE user_id = $1 OR file_id IN (SELECT id FROM patient_files WHERE owner_id = $1) ORDER BY id`),
     questions: await rows(`SELECT topic, text, at, answer, answered_at AS "answeredAt" FROM questions WHERE user_id = $1 ORDER BY id DESC`),
     repeatMedicines: await rows(`SELECT p.medicine, r.note, r.at, r.status, r.reply FROM repeat_requests r JOIN prescriptions p ON p.id = r.prescription_id WHERE r.user_id = $1 ORDER BY r.id DESC`),
+    vaccinations: await rows(`SELECT f.name, v.dose, v.given_on AS day, v.place, v.batch FROM vaccinations v JOIN patient_files f ON f.id = v.file_id WHERE f.owner_id = $1 AND v.removed_at IS NULL ORDER BY f.id, v.given_on`),
+    pregnancies: await rows(`SELECT f.name, p.due_on AS "dueOn", p.status, (SELECT count(*) FROM pregnancy_visits c WHERE c.pregnancy_id = p.id) AS visits FROM pregnancies p JOIN patient_files f ON f.id = p.file_id WHERE f.owner_id = $1 ORDER BY p.id DESC`),
     openedBy: await rows(`SELECT f.name AS file, u.name AS by, w.at FROM file_views w JOIN users u ON u.id = w.user_id JOIN patient_files f ON f.id = w.file_id WHERE f.owner_id = $1
       UNION ALL SELECT f.name, c.name, r.at FROM connection_reads r JOIN connections c ON c.id = r.connection_id JOIN patient_files f ON f.id = r.file_id WHERE f.owner_id = $1 ORDER BY at DESC`),
     records: await Promise.all(files.map(async (f) => ({ name: f.name, number: f.number, fhir: bundle(await recordOf(f.id), 'collection') }))),
@@ -70,6 +73,7 @@ export function copyPage(d: Awaited<ReturnType<typeof everything>>, token: strin
   table('Your choices', d.choices.map((c) => [day(c.at), c.kind === 'texts' ? 'Text messages' : 'Sharing with other health systems', c.given ? 'Yes' : 'No']))}${
   table('Appointments', d.appointments.map((a) => [day(a.day), a.time, a.name, a.with, a.status]))}${table('Bills', d.bills.map((b) => [day(b.day), b.name, `Total ${(b.total / 100).toFixed(2)}`, `Paid ${(b.paid / 100).toFixed(2)}`]))}${
   table('Your questions', d.questions.map((q) => [day(q.at), q.text, q.answer ?? 'Not answered yet']))}${table('Medicines asked for again', d.repeatMedicines.map((r) => [day(r.at), r.medicine, r.status, r.reply]))}${
+  table('Vaccinations', d.vaccinations.map((v) => [day(v.day), v.name, DOSES[v.dose]?.name ?? v.dose, v.place]))}${table('Pregnancies', d.pregnancies.map((p) => [p.name, `Due ${day(p.dueOn)}`, `${p.visits} visits`]))}${
   table('Who opened your files', d.openedBy.map((o) => [day(o.at), o.by, o.file]))}</section>${d.records.map(person).join('')}</html>`
 }
 
@@ -128,6 +132,8 @@ export const eraseOld = () => tx(async (db) => {
     `DELETE FROM ward_tasks WHERE stay_id IN (${stays})`, `UPDATE ward_medicines SET note = '', allergy_reason = NULL WHERE stay_id IN (${stays})`,
     `UPDATE ward_doses SET note = CASE WHEN given THEN '' ELSE 'Erased' END WHERE medicine_id IN (SELECT id FROM ward_medicines WHERE stay_id IN (${stays}))`,
     `UPDATE repeat_requests SET note = '', reply = CASE WHEN status = 'refused' THEN 'Erased' ELSE '' END WHERE prescription_id IN (SELECT id FROM prescriptions WHERE visit_id IN (${visits}))`,
+    'DELETE FROM vaccinations WHERE file_id = ANY($1)', 'DELETE FROM vaccine_reminders WHERE file_id = ANY($1)', 'UPDATE births SET note = \'\', baby_file_id = NULL WHERE baby_file_id = ANY($1)',
+    `DELETE FROM pregnancy_visits WHERE pregnancy_id IN (SELECT id FROM pregnancies WHERE file_id = ANY($1))`, `UPDATE pregnancies SET watch = '', end_note = '' WHERE file_id = ANY($1)`,
     `UPDATE bills SET policy = '' WHERE visit_id IN (${visits})`,
     `UPDATE blood_requests SET reason = '' WHERE file_id = ANY($1)`, `UPDATE appointments SET patient_name = 'Erased', phone = NULL WHERE file_id = ANY($1)`,
     `UPDATE visits SET patient_name = 'Erased', phone = NULL WHERE file_id = ANY($1)`,

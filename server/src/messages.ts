@@ -86,6 +86,10 @@ const MESSAGES = {
     en: (f) => [`${f.person ? `${f.person}’s` : 'Your'} medicine is approved`, 'Open your medicines and take a token for the pharmacy.'],
     ur: (f) => [`${f.person ? `${f.person} کی` : 'آپ کی'} دوا منظور ہو گئی ہے`, 'اپنی دوائیں کھولیں اور فارمیسی کا ٹوکن لیں۔'],
   },
+  vaccine: {
+    en: (f) => [`${f.person} has a vaccination due`, `From ${dayText(f.day!, 'en')}. Bring the vaccination card. It’s free.`],
+    ur: (f) => [`${f.person} کے حفاظتی ٹیکے لگنے ہیں`, `${dayText(f.day!, 'ur')} سے۔ ٹیکوں کا کارڈ ساتھ لائیں۔ یہ مفت ہیں۔`],
+  },
   repeatRefused: {
     en: () => ['The doctor replied about a medicine', 'Open your medicines to read what to do next.'],
     ur: () => ['ڈاکٹر نے دوا کے بارے میں جواب دیا ہے', 'آگے کیا کرنا ہے، یہ پڑھنے کے لیے اپنی دوائیں کھولیں۔'],
@@ -96,4 +100,4 @@ export type Kind = keyof typeof MESSAGES
 export const wordsFor = (kind: Kind, language: Language, facts: Facts) => (MESSAGES[kind][language] as Words)(facts)
 
 /** Worth a text. The rest only reach the app. Health news is never texted: a number can be mistyped or shared. */
-export const TEXTED: ReadonlySet<Kind> = new Set(['joined', 'near', 'called', 'late', 'moved', 'booked', 'cancelled', 'reminder'])
+export const TEXTED: ReadonlySet<Kind> = new Set(['joined', 'near', 'called', 'late', 'moved', 'booked', 'cancelled', 'reminder', 'vaccine'])

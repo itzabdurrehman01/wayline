@@ -36,6 +36,8 @@ const My = lazy(() => import('./my/My.tsx').then((m) => ({ default: m.My }))) //
 const page = <K extends keyof typeof import('./Worklists.tsx')>(name: K) => lazy(() => import('./Worklists.tsx').then((m) => ({ default: m[name] as React.ComponentType<{ user: User; watch: number[] }> })))
 const report = <K extends keyof typeof import('./Reports.tsx')>(name: K) => lazy(() => import('./Reports.tsx').then((m) => ({ default: m[name] as React.ComponentType<{ watch: number[] }> })))
 const OnDuty = page('OnDuty'), Arrivals = page('Arrivals'), Questions = page('Questions'), NursingRound = page('NursingRound'), ResultsInbox = page('ResultsInbox'), Repeats = page('Repeats'), EmergencyBoard = page('EmergencyBoard'), ServiceWork = page('ServiceWork')
+const family = <K extends 'Vaccines' | 'Maternity'>(name: K) => lazy(() => import('./Family.tsx').then((m) => ({ default: m[name] })))
+const Vaccines = family('Vaccines'), Maternity = family('Maternity')
 const CashierBooks = report('CashierBooks'), Machines = report('Machines'), PatientVoice = report('PatientVoice'), AuditTrail = report('AuditTrail')
 const PublicCredits = () => <Credits demo={useDemo()} />
 
@@ -135,7 +137,7 @@ function QueuePage({ user }: { user: User }) {
 const PAGE_ICON: Record<string, IconName> = {
   '/admin': 'building', '/admin/notices': 'megaphone', '/admin/insights': 'chart', '/admin/money': 'money', '/admin/prices': 'receipt', '/wards': 'bed', '/admin/wards': 'scissors', '/admin/supplies': 'pill', '/admin/messages': 'chat', '/admin/privacy': 'shield', '/admin/system': 'pulse', '/admin/setup': 'gear',
   '/admin/voice': 'heart', '/admin/audit': 'search', '/arrivals': 'calendar', '/questions': 'chat', '/round': 'check', '/results': 'flask', '/repeats': 'pill', '/board': 'siren', '/worklist': 'check', '/books': 'money', '/machines': 'chart', '/on-duty': 'user',
-  '/monitors': 'pulse', '/theatres': 'scissors', '/rota': 'calendar', '/jobs': 'wrench', '/stock': 'box', '/blood': 'drop', '/ambulances': 'van',
+  '/monitors': 'pulse', '/maternity': 'heart', '/vaccines': 'drop', '/theatres': 'scissors', '/rota': 'calendar', '/jobs': 'wrench', '/stock': 'box', '/blood': 'drop', '/ambulances': 'van',
 }
 function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [queues, setQueues] = useState<QueueRef[] | null>(null)
@@ -177,7 +179,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const place = (q: QueueRef) => q.branchId !== branches[0]?.id && branches.length > 1 ? `${q.department}, ${branches.find((b) => b.id === q.branchId)?.name}` : q.department
   const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/notices', 'Notices'], ['/admin/insights', 'Insights'], ['/admin/voice', 'What patients say'], ['/admin/audit', 'Who did what'], ['/admin/money', 'Money'], ['/admin/prices', 'Prices'], ['/wards', 'Beds'], ['/admin/wards', 'Wards and theatres'], ['/admin/supplies', 'Medicines and equipment'], ['/admin/messages', 'Messages and languages'], ['/admin/privacy', 'Records and privacy'], ['/admin/system', 'System health'], ['/admin/setup', 'Hospital setup']]
     : [...(may('insights') ? [['/admin/insights', 'Insights']] : []), ...(may('money') ? [['/admin/money', 'Money']] : [])]
-  const wards = nurse || doctor ? [['/wards', 'Beds and patients'], ['/monitors', 'Bedside monitors'], ['/theatres', 'Operating theatres']] : []
+  const wards = nurse || doctor ? [['/wards', 'Beds and patients'], ['/monitors', 'Bedside monitors'], ['/maternity', 'Maternity'], ['/vaccines', 'Child vaccinations'], ['/theatres', 'Operating theatres']] : []
   // The work of this job, first in the menu and on the first page.
   const work = [...(user.role === 'reception' ? [['/arrivals', 'Today’s bookings']] : []), ...(desk ? [['/questions', 'Patient questions']] : []), ...(nurse ? [['/round', 'Your round']] : []), ...(nurse || user.portal === 'emergency' ? [['/board', 'Emergency board']] : []),
     ...(doctor ? [['/results', 'Results to read'], ['/repeats', 'Medicines asked for']] : []), ...(works('lab') ? [['/worklist', 'Tests to do']] : works('pharmacy') ? [['/worklist', 'Medicines to prepare']] : []), ...(cashier ? [['/books', 'Your books']] : []), ...(support ? [['/machines', 'Machine history']] : [])]
@@ -231,6 +233,8 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
             <Route path="/wards/:id" element={<WardPage user={user} />} />
             <Route path="/stay/:id" element={<StayPage user={user} />} />
             <Route path="/stay/:id/letter" element={<DischargeLetter />} />
+            <Route path="/maternity" element={<Maternity />} />
+            <Route path="/vaccines" element={<Vaccines />} />
             <Route path="/monitors" element={<MonitorBoard />} />
             <Route path="/monitors/:id" element={<MonitorPage />} />
             <Route path="/theatres" element={<DayInTheatre user={user} />} />

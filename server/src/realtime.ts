@@ -6,7 +6,8 @@ import { config } from './config.ts'
 import { pool } from './db.ts'
 import { pulse, report } from './problems.ts'
 import { takeNearlyUp, type Change } from './queue.ts'
-import { tellBooking, tellTicket } from './tell.ts'
+import { takeVaccineReminders } from './family.ts'
+import { tellBooking, tellTicket, tellUser } from './tell.ts'
 
 let io: Server | undefined
 
@@ -103,7 +104,8 @@ export async function announce(change: Change, action?: string) {
 
 /** Moves booked patients up when their time comes, and sends reminders. */
 export function startClock() {
-  let last = Date.now()
+  let last = Date.now(), looked = 0
+  const daytime = async () => (await pool.query(`SELECT date_part('hour', now()) BETWEEN 9 AND 18 AS yes`)).rows[0].yes as boolean
   return setInterval(async () => {
     // The demo's database may sleep while nobody is looking.
     if (config.demo && !watching()) return
@@ -113,6 +115,11 @@ export function startClock() {
       const due = await queuesDue(seconds)
       if (due.length) await broadcast({ queueIds: due })
       for (const bookingId of await takeReminders()) background(tellBooking(bookingId, 'reminder'))
+      // Families hear about vaccinations in the daytime, not at two in the morning.
+      if (!config.demo && Date.now() - looked > 60 * 60_000 && await daytime()) {
+        looked = Date.now()
+        for (const { owner, ...facts } of await takeVaccineReminders()) background(tellUser(owner, 'vaccine', facts))
+      }
       pulse.clock = new Date()
     } catch (e) { report('background', e, 'Clock') }
   }, 30_000)

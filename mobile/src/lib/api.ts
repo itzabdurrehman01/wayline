@@ -35,7 +35,7 @@ export type HospitalInfo = { name: string; address: string; phone: string; emerg
 
 export type HealthNote = { id: number; kind: 'allergy' | 'condition' | 'medicine'; name: string; detail: string; mine: boolean }
 export type Health = {
-  patient: { id: number; number: string; name: string; born: string | null; sex: string | null; bloodGroup: string | null }
+  patient: { id: number; number: string; name: string; born: string | null; age: number | null; sex: string | null; bloodGroup: string | null }
   notes: HealthNote[]
   vitals: { id: number; day: string; temperature: number | null; systolic: number | null; diastolic: number | null; pulse: number | null; oxygen: number | null; weight: number | null }[]
   diagnoses: { id: number; day: string; queue: string; diagnosis: string }[]
