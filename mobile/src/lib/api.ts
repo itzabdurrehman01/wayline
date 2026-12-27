@@ -26,7 +26,7 @@ export type Department = {
 }
 export type Slot = { day: string; time: string; today: boolean }
 export type FreeDay = { day: string; times: string[] }
-export type Appointment = Stop & { id: number; day: string; time: string; today: boolean; lateMinutes: number; lapsed: boolean }
+export type Appointment = Stop & { id: number; day: string; time: string; today: boolean; lateMinutes: number; lapsed: boolean; calendar: string }
 export type PastVisit = { id: number; day: string; person: string | null; steps: { department: string; queue: string; color: string; status: string; advice: string | null }[] }
 /** Someone this account looks after. The account's owner has no id. */
 export type Person = { id: number | null; name: string; token: string | null }
@@ -59,12 +59,16 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(token: string | null, path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
+  // A weak signal can leave a request hanging for minutes.
+  const slow = new AbortController(), timer = setTimeout(() => slow.abort(), 15_000)
   const res = await fetch(`${API_URL}/api${path}`, {
-    method,
+    method, signal: slow.signal,
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }).catch(() => { throw new ApiError(t('Can’t reach the hospital. Check your connection.'), 0) })
+  }).catch(() => { clearTimeout(timer); throw new ApiError(t('Can’t reach the hospital. Check your connection.'), 0) })
   const data = await res.json().catch(() => null)
+  clearTimeout(timer)
+  if (slow.signal.aborted) throw new ApiError(t('Can’t reach the hospital. Check your connection.'), 0)
   if (!res.ok) throw new ApiError(t(data?.error ?? 'Something went wrong. Try again.'), res.status)
   return data
 }

@@ -1,13 +1,13 @@
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
-import { View } from 'react-native'
+import { Linking, View } from 'react-native'
 import { dayName, place, t } from '../lib/language'
-import type { Appointment } from '../lib/api'
-import { useSession } from '../lib/session'
+import { API_URL, type Appointment } from '../lib/api'
+import { today, useSession } from '../lib/session'
 import { Body, Bold, Button, C, ErrorText, Title } from './ui'
 
 export function Appointments() {
-  const { call, visit, member } = useSession()
+  const { kept, later, visit, member } = useSession()
   const [list, setList] = useState<Appointment[]>([])
   const [error, setError] = useState('')
   const [asking, setAsking] = useState<{ id: number; about: 'late' | 'cancel' } | null>(null)
@@ -15,13 +15,18 @@ export function Appointments() {
   // Runs when the screen opens and whenever the server says something about this patient changed.
   useFocusEffect(useCallback(() => {
     let current = true
-    call<Appointment[]>(`/my/appointments${member ? `?member=${member}` : ''}`).then((a) => { if (current) { setList(a); setError('') } }).catch((e) => { if (current) setError(e.message) })
+    kept<Appointment[]>(`appointments.${member ?? 'me'}`, `/my/appointments${member ? `?member=${member}` : ''}`, 14 * 24 * 60 * 60_000).then((a) => {
+      if (!current) return
+      // An old copy may have been made on another day.
+      setList(a.old ? a.data.filter((x) => x.day >= today()).map((x) => ({ ...x, today: x.day === today() })) : a.data); setError('')
+    }).catch((e) => { if (current) setError(e.message) })
     return () => { current = false }
-  }, [call, visit, member]))
+  }, [kept, visit, member]))
 
   async function act(a: Appointment, action: 'late' | 'cancel', minutes?: number) {
     setBusy(true)
-    try { setList(await call<Appointment[]>(`/my/appointments/${a.id}/${action}`, { minutes })); setError(''); setAsking(null) } catch (e) { setError((e as Error).message) }
+    const label = action === 'late' ? t('{n} min late for {name}', { n: minutes!, name: t(a.queue) }) : t('Cancel {name}, {day}', { name: t(a.queue), day: dayName(a.day) })
+    try { const next = await later<Appointment[]>(`/my/appointments/${a.id}/${action}`, { minutes }, label); if (next !== 'waiting') setList(next); setError(''); setAsking(null) } catch (e) { setError((e as Error).message) }
     setBusy(false)
   }
   if (!list.length) return <ErrorText>{error}</ErrorText>
@@ -53,6 +58,7 @@ export function Appointments() {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {a.today && !a.lapsed && <Button kind="outline" onPress={() => setAsking({ id: a.id, about: 'late' })}>{t('I’m running late')}</Button>}
                 <Button kind="outline" onPress={() => router.push({ pathname: '/book', params: { queue: a.queueId, name: a.queue, move: a.id } })}>{t('Move')}</Button>
+                <Button kind="outline" onPress={() => { void Linking.openURL(`${API_URL}/api${a.calendar}`) }}>{t('Add to calendar')}</Button>
                 <Button kind="outline" onPress={() => setAsking({ id: a.id, about: 'cancel' })}>{t('Cancel')}</Button>
               </View>
             </>}

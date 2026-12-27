@@ -28,26 +28,29 @@ export const provider = {
   },
 }
 
-/** Tried once: a turn called ten minutes ago is worse than no text, and a retry could arrive twice. */
-export async function sendText(phone: string, kind: Kind, body: string) {
-  if (!textsOn()) return
+/** Tried once: a turn called ten minutes ago is worse than no text, and a retry could arrive twice.
+ * `kept` is what administrators may read later, when that differs. */
+export async function sendText(phone: string, kind: Kind, body: string, kept = body): Promise<'sent' | 'demo' | 'failed'> {
+  if (!textsOn()) return 'failed'
   const to = fullNumber(phone)
-  const id = await tx(async (db) => {
+  const { id, status } = await tx(async (db) => {
     // One at a time for each number, so the daily limit holds.
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [to ?? phone])
     await db.query(`DELETE FROM texts WHERE at < now() - interval '30 days'`)
     const { rows: [{ count }] } = await db.query(`SELECT count(*) FROM texts WHERE phone = $1 AND status <> 'failed' AND at > now() - interval '1 day'`, [to ?? phone])
     const problem = !to ? 'The number needs its country code.' : count >= MOST_A_DAY ? `This number already had ${MOST_A_DAY} texts in a day.` : ''
-    const status = problem ? 'failed' : config.demo ? 'demo' : 'sending'
-    const { rows: [row] } = await db.query('INSERT INTO texts (phone, kind, body, status, problem) VALUES ($1, $2, $3, $4, $5) RETURNING id', [to ?? phone, kind, body, status, problem])
-    return status === 'sending' ? row.id as number : null
+    const status = problem ? 'failed' as const : config.demo ? 'demo' as const : 'sending' as const
+    const { rows: [row] } = await db.query('INSERT INTO texts (phone, kind, body, status, problem) VALUES ($1, $2, $3, $4, $5) RETURNING id', [to ?? phone, kind, kept, status, problem])
+    return { id: row.id as number, status }
   })
-  if (!id) return
+  if (status !== 'sending') return status
   try {
     await provider.send(to!, body)
     await pool.query(`UPDATE texts SET status = 'sent' WHERE id = $1`, [id])
+    return 'sent'
   } catch (e) {
     await pool.query(`UPDATE texts SET status = 'failed', problem = $2 WHERE id = $1`, [id, (e as Error).message.slice(0, 200)])
+    return 'failed'
   }
 }
 

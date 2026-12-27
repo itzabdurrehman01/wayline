@@ -436,7 +436,16 @@ test('texts need consent and a full number, and can be ended from the link', () 
 test('app users choose their language and texts, and a new number asks again', () => withTexts(async (sent) => {
   const save = (body: object) => call('patient', 'PUT', '/api/my/settings', body)
   assert.equal((await save({ texts: true })).status, 400)
-  assert.deepEqual((await save({ texts: true, phone: '+92 300 7654321', language: 'ur' })).body, { language: 'ur', texts: true, phone: '+92 300 7654321', textsOn: true })
+  const asked = await save({ texts: true, phone: '+92 300 7654321', language: 'ur' })
+  assert.deepEqual([asked.body.texts, asked.body.confirming], [false, '+92 300 7654321'])
+  assert.equal((await save({ texts: true, phone: '+92 300 7654321' })).status, 429) // one code a minute
+  const confirm = (code: string) => call('patient', 'POST', '/api/my/settings/confirm', { code })
+  const code = sent[0].body.match(/\d{6}/)![0]
+  assert.equal((await confirm(code === '000000' ? '000001' : '000000')).status, 400)
+  assert.deepEqual((await confirm(code)).body, { language: 'en', texts: true, phone: '+92 300 7654321', textsOn: true })
+  assert.equal((await confirm(code)).status, 400)
+  assert.doesNotMatch(JSON.stringify((await call('admin', 'GET', '/api/admin/texts')).body), new RegExp(code))
+  await save({ language: 'ur' })
   const { body } = await call('patient', 'POST', '/api/my/join', { queueId: queues.A })
   await call('reception', 'POST', `/api/staff/tickets/${body.active.id}/check-in`)
   await callNext('doctor', 'A')
@@ -444,6 +453,47 @@ test('app users choose their language and texts, and a new number asks again', (
   assert.ok(sent.every((t) => t.to === '+923007654321'))
   assert.equal((await save({ phone: '+92 300 1111111' })).body.texts, false)
 }))
+
+test('a phone code stops working after five guesses, and a number that fails can be corrected at once', () => withTexts(async (sent) => {
+  const save = () => call('patient', 'PUT', '/api/my/settings', { texts: true, phone: '+92 300 7654321' })
+  await pool.query('DELETE FROM phone_checks')
+  const works = provider.send
+  provider.send = async () => { throw new Error('No such number') }
+  assert.equal((await save()).status, 502)
+  provider.send = works
+  assert.equal((await save()).status, 200)
+  const code = sent[0].body.match(/\d{6}/)![0], wrong = code === '000000' ? '000001' : '000000'
+  const confirm = (c: string) => call('patient', 'POST', '/api/my/settings/confirm', { code: c })
+  await Promise.all(Array.from({ length: 5 }, () => confirm(wrong)))
+  assert.equal((await confirm(code)).status, 400)
+  assert.equal((await call('patient', 'GET', '/api/my/settings')).body.texts, false)
+}))
+
+test('app bookings are emailed with a calendar file that later changes replace', async () => {
+  const original = mailer.send, emails: { subject: string; calendar: string }[] = []
+  mailer.send = async (_to, subject, _text, calendar) => { emails.push({ subject, calendar: calendar ?? '' }) }
+  try {
+    const [free] = (await call(null, 'GET', `/api/queues/${queues.A}/slots`)).body
+    const { body: [mine] } = await call('patient', 'POST', '/api/my/appointments', { queueId: queues.A, day: free.day, time: free.times[0] })
+    await until(() => emails.length === 1)
+    await call('patient', 'POST', `/api/my/appointments/${mine.id}/move`, { day: free.day, time: free.times[1] })
+    await until(() => emails.length === 2)
+    const file = await fetch(`${base}/api${mine.calendar}`)
+    assert.match(file.headers.get('content-type')!, /text\/calendar/)
+    const text = await file.text()
+    // The hospital's local time must come out as the right moment anywhere in the world.
+    const { rows: [a] } = await pool.query('SELECT (day + at)::timestamptz AS starts FROM appointments WHERE id = $1', [mine.id])
+    assert.ok(text.includes(`DTSTART:${a.starts.toISOString().replace(/[-:]|\.\d+/g, '')}\r\n`))
+    assert.ok(text.split('\r\n').every((l) => Buffer.byteLength(l) <= 75))
+    await call('patient', 'POST', `/api/my/appointments/${mine.id}/cancel`)
+    await until(() => emails.length === 3)
+    assert.equal((await call('patient', 'POST', `/api/my/appointments/${mine.id}/cancel`)).status, 200) // a phone with a weak signal may repeat itself
+    assert.deepEqual(emails.map((e) => e.subject), ['Your appointment is booked', 'Your appointment has moved', 'Your appointment was cancelled'])
+    assert.equal(new Set(emails.map((e) => e.calendar.match(/UID:.*/)![0])).size, 1)
+    assert.match(emails[2].calendar, /STATUS:CANCELLED/)
+    assert.equal((await fetch(`${base}/api/calendar/${mine.id}/${'0'.repeat(32)}.ics`)).status, 404)
+  } finally { mailer.send = original }
+})
 
 test('one number gets at most 20 texts a day, even all at once, and failures are explained', () => withTexts(async (sent) => {
   await Promise.all(Array.from({ length: 30 }, () => sendText('+923001234567', 'called', 'Hello')))
@@ -727,7 +777,7 @@ test('one account looks after several people, each with their own place', async 
   const board = (await call('doctor', 'GET', `/api/staff/queues/${queues.A}`)).body
   assert.equal(board.tickets[1].patientName, 'Ali Sample')
   assert.equal((await call('patient', 'DELETE', `/api/my/people/${child}`)).status, 409) // still in line
-  assert.equal((await call('patient', 'POST', '/api/my/leave', { ticketId: joined.body.active.id })).status, 200)
+  for (let i = 0; i < 2; i++) assert.equal((await call('patient', 'POST', '/api/my/leave', { ticketId: joined.body.active.id })).status, 200) // the second is a repeat after a lost answer
   assert.equal((await call('patient', 'DELETE', `/api/my/people/${child}`)).body.length, 1)
   assert.equal((await call('someone-else', 'GET', `/api/my/visit?member=${child}`)).status, 404)
 })

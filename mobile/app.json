@@ -9,10 +9,11 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.example.wayline"
+      "bundleIdentifier": "io.github.itzabdurrehman01.wayline"
     },
     "android": {
-      "package": "com.example.wayline",
+      "allowBackup": false,
+      "package": "io.github.itzabdurrehman01.wayline",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",

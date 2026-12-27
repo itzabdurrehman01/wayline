@@ -13,6 +13,8 @@ import * as queue from './queue.ts'
 import { readInsights, recentActivity } from './insights.ts'
 import { announce, background, broadcast, disconnectUser, refreshPatient } from './realtime.ts'
 import * as booking from './appointments.ts'
+import { calendarFor, calendarPath } from './calendar.ts'
+import { confirmPhone, sendPhoneCode } from './phones.ts'
 import { assertKiosk, hospitalBody, hospitalInfo, kioskCode, newKioskCode, saveHospital } from './hospital.ts'
 import { addPerson, findPerson, listPeople, removePerson } from './people.ts'
 import { billingRoutes } from './billing-routes.ts'
@@ -138,11 +140,23 @@ export function createApp(demo = config.demo) {
   app.get('/api/my/settings', patient, async (req, res) => { res.json(await settings(req.user.id)) })
   app.put('/api/my/settings', patient, async (req, res) => {
     const body = z.object({ language: language.optional(), texts: z.boolean().optional(), phone }).parse(req.body)
-    if (body.texts) assertTextable({ texts: true, phone: body.phone ?? req.user.phone })
+    if (body.texts) {
+      const number = body.phone ?? req.user.phone
+      assertTextable({ texts: true, phone: number })
+      const now = await settings(req.user.id)
+      if (!config.demo && !(now.texts && now.phone === number)) { // the demo never sends anything, so there'd be no code to read
+        await sendPhoneCode(req.user.id, number!, body.language ?? now.language)
+        return void res.json({ ...now, confirming: number })
+      }
+    }
     // A new number means asking again, so texts never follow to someone who didn't agree.
     await pool.query(
       `UPDATE users SET language = coalesce($2, language), texts = coalesce($3, CASE WHEN $4::text IS DISTINCT FROM phone AND $4 IS NOT NULL THEN false END, texts), phone = coalesce($4, phone) WHERE id = $1`,
       [req.user.id, body.language ?? null, body.texts ?? null, body.phone ?? null])
+    res.json(await settings(req.user.id))
+  })
+  app.post('/api/my/settings/confirm', patient, async (req, res) => {
+    await confirmPhone(req.user.id, z.object({ code: z.string().trim().max(10) }).parse(req.body).code)
     res.json(await settings(req.user.id))
   })
   app.get('/api/my/people', patient, async (req, res) => { res.json(await listPeople(req.user)) })
@@ -177,7 +191,8 @@ export function createApp(demo = config.demo) {
     const { ticketId } = z.object({ ticketId: id }).parse(req.body)
     const ticket = await queue.getTicket(ticketId)
     if (ticket.patient_id !== req.user.id) throw new HttpError(404, 'That token isn’t yours.')
-    await announce(await queue.act(req.user, ticketId, 'leave'))
+    // A phone with a weak signal may send this again, not knowing the first one arrived.
+    if (ticket.status !== 'cancelled') await announce(await queue.act(req.user, ticketId, 'leave'))
     res.json(await queue.currentVisit(req.user.id, ticket.member_id))
   })
 
@@ -187,22 +202,34 @@ export function createApp(demo = config.demo) {
     if (found.patient_id !== req.user.id) throw new HttpError(404, 'That appointment isn’t yours.')
     return found
   }
-  app.get('/api/my/appointments', patient, async (req, res) => { res.json(await booking.myAppointments(req.user.id, (await personIn(req)).memberId)) })
+  const appointmentsOf = async (userId: number, member: number | null) => (await booking.myAppointments(userId, member)).map((a) => ({ ...a, calendar: calendarPath(a.id) }))
+  app.get('/api/calendar/:id/:key.ics', async (req, res) => {
+    const file = await calendarFor(id.parse(req.params.id), String(req.params.key))
+    res.type('text/calendar; charset=utf-8').set({ 'content-disposition': 'attachment; filename="appointment.ics"', 'cache-control': 'no-store' }).send(file)
+  })
+  app.get('/api/my/appointments', patient, async (req, res) => { res.json(await appointmentsOf(req.user.id, (await personIn(req)).memberId)) })
   app.post('/api/my/appointments', patient, async (req, res) => {
     const { queueId, ...w } = when.extend({ queueId: id }).parse(req.body)
     const { rowCount } = await pool.query('SELECT 1 FROM queues q JOIN departments d ON d.id = q.department_id WHERE q.id = $1 AND d.self_join', [queueId])
     if (!rowCount) throw new HttpError(403, 'You need a referral for this department.')
     const person = await personIn(req)
-    await announce(await booking.book(req.user, queueId, { patientId: req.user.id, ...person, phone: req.user.phone }, w))
-    res.status(201).json(await booking.myAppointments(req.user.id, person.memberId))
+    const { bookingId, ...change } = await booking.book(req.user, queueId, { patientId: req.user.id, ...person, phone: req.user.phone }, w)
+    await announce(change)
+    background(tellBooking(bookingId, 'booked', true))
+    res.status(201).json(await appointmentsOf(req.user.id, person.memberId))
   })
   app.post('/api/my/appointments/:id/:action', patient, async (req, res) => {
     const action = z.enum(['move', 'late', 'cancel']).parse(req.params.action)
+    if (action === 'cancel') { // the same request again, after its first answer was lost
+      const { rows: [done] } = await pool.query(`SELECT member_id FROM appointments WHERE id = $1 AND patient_id = $2 AND status = 'cancelled'`, [id.parse(req.params.id), req.user.id])
+      if (done) return void res.json(await appointmentsOf(req.user.id, done.member_id))
+    }
     const b = await mine(req)
     await announce(action === 'move' ? await booking.move(req.user, b, when.parse(req.body))
       : action === 'late' ? await booking.runLate(req.user, b, z.object({ minutes: z.number().int().min(5).max(30) }).parse(req.body).minutes)
       : await booking.cancel(req.user, b))
-    res.json(await booking.myAppointments(req.user.id, b.member_id))
+    if (action !== 'late') background(tellBooking(b.id, action === 'move' ? 'rebooked' : 'cancelled', true))
+    res.json(await appointmentsOf(req.user.id, b.member_id))
   })
 
   recordRoutes(app)

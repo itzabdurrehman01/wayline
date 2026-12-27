@@ -1,0 +1,11 @@
+{
+  "name": "Wayline",
+  "short_name": "Wayline",
+  "description": "Your place in the hospital queue, live.",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#e8eef0",
+  "theme_color": "#ffffff",
+  "icons": [{ "src": "/app/icon.png", "sizes": "1024x1024", "type": "image/png" }]
+}

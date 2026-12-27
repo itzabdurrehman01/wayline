@@ -55,7 +55,7 @@ Not with the free setup, and not before a privacy and security review for your c
 
 - Start with a new, empty database, and set `DEMO_MODE` to `false`. Demo accounts have a published password.
 - Create the first administrator with `npm run create-admin -- "Full Name" name@example.com` in `server/`, with `DATABASE_URL` and `JWT_SECRET` set.
-- Set `SMTP_URL` and `MAIL_FROM`, or password resets won't arrive.
+- Set `SMTP_URL` and `MAIL_FROM`, or password resets and appointment emails with calendar files won't arrive.
 - To offer text messages, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM`, plus `PHONE_COUNTRY` (92 for Pakistan) so local numbers work. Twilio charges for each text, and Urdu texts cost more because fewer letters fit in one. On hosts other than Railway, set `PUBLIC_URL` so links in texts work. Texts are never sent while `DEMO_MODE` is on.
 - Have a fluent speaker check the Urdu in `server/src/messages.ts`, `web/src/urdu.ts` and `mobile/src/lib/language.ts`.
 - Use paid plans with backups. Run one app instance only: live updates aren't shared between several.

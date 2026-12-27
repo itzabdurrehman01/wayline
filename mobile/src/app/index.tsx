@@ -13,8 +13,10 @@ import { dayName, isUrdu, place, t } from '../lib/language'
 import { arrivalText, waitText, type Department, type Step } from '../lib/api'
 import { useSession } from '../lib/session'
 
+const clock = (at: number) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
+
 export default function Home() {
-  const { visit, online, alert, dismissAlert, error, refresh, signOut, member } = useSession()
+  const { visit, online, alert, dismissAlert, error, refresh, signOut, member, simple, updated, waiting, undoWaiting } = useSession()
   const [refreshing, setRefreshing] = useState(false)
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1 }}>
@@ -25,19 +27,24 @@ export default function Home() {
       )}
       <ScrollView contentContainerStyle={{ padding: 16, gap: 24, width: '100%', maxWidth: 560, alignSelf: 'center' }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await refresh(); setRefreshing(false) }} />}>
-        {!online && <Bold accessibilityRole="alert">{t('You’re offline. Your place is safe, but this may be out of date.')}</Bold>}
+        {!online && <Bold accessibilityRole="alert">{updated ? t('You’re offline. This is from {time}. Your place is safe.', { time: clock(updated) }) : t('You’re offline. Your place is safe, but this may be out of date.')}</Bold>}
+        {waiting.map((w) => (
+          <View key={w.id} style={{ backgroundColor: C.amber, borderRadius: 14, padding: 16, gap: 8 }}>
+            <Bold>{t('Waiting for a signal: {what}', { what: w.label })}</Bold><Body>{t('We’ll send it as soon as you’re connected.')}</Body>
+            <Button kind="outline" onPress={() => undoWaiting(w.id)}>{t('Undo')}</Button>
+          </View>
+        ))}
         <ErrorText>{online ? error : ''}</ErrorText>
         <PersonSwitcher />
-        <Notice />
+        {!simple && <Notice />}
         {visit === undefined && !error && <ActivityIndicator color={C.ink} />}
         {visit?.active && <Active step={visit.active} />}
         {visit && (visit.active || visit.steps.some((s) => s.status === 'done')) && (
           <View style={{ gap: 14 }}>
-            <Title>{visit.active ? t('The visit') : t('Today’s visit is finished')}</Title>
-            <Journey visit={visit} />
+            {!(simple && visit.active) && <><Title>{visit.active ? t('The visit') : t('Today’s visit is finished')}</Title><Journey visit={visit} /></>}
             <Advice steps={visit.steps} />
             <TodayMedical key={`medical-${member}`} />
-            {visit.active ? <ShareVisit visit={visit} /> : <Rate visit={visit} />}
+            {!simple && (visit.active ? <ShareVisit visit={visit} /> : <Rate visit={visit} />)}
           </View>
         )}
         {visit !== undefined && <BillDue key={`bill-${member}`} />}
@@ -46,7 +53,7 @@ export default function Home() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           <Button kind="outline" onPress={() => router.push('/health')}>{t('Health record')}</Button>
           <Button kind="outline" onPress={() => router.push('/bills')}>{t('Bills')}</Button>
-          <Button kind="outline" onPress={() => router.push('/history')}>{t('Past visits')}</Button>
+          {!simple && <Button kind="outline" onPress={() => router.push('/history')}>{t('Past visits')}</Button>}
           <Button kind="outline" onPress={() => router.push('/settings')}>{`${t('Settings')} (${isUrdu() ? 'English' : 'اردو'})`}</Button>
           <Button kind="outline" onPress={signOut}>{t('Log out')}</Button>
         </View>
@@ -75,14 +82,14 @@ function headline(step: Step): [string, string] {
 }
 
 function Active({ step }: { step: Step }) {
-  const { change } = useSession()
+  const { later, refresh } = useSession()
   const [leaving, setLeaving] = useState(false)
   const [error, setError] = useState('')
   const [title, detail] = headline(step)
   const doctor = step.status === 'waiting' ? arrivalText(step.arrival) : null
   const white = { color: '#fff' }
   async function leave() {
-    try { await change('/my/leave', { ticketId: step.id }) } catch (e) { setError((e as Error).message); setLeaving(false) }
+    try { if (await later('/my/leave', { ticketId: step.id }, t('Leave the queue for {name}', { name: t(step.queue) })) === 'waiting') setLeaving(false); else await refresh() } catch (e) { setError((e as Error).message); setLeaving(false) }
   }
   return (
     <View style={{ gap: 14 }}>

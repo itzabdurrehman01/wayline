@@ -21,8 +21,10 @@ Patients join a doctor's queue from their phone, see their place change live, an
 - **Staff** call, recall, skip, finish and refer patients, with keyboard shortcuts. They find any patient by name, phone or token (Ctrl+K), move a whole line to another doctor, and leave advice the patient reads in the app.
 - **One patient file** follows each person across visits. Nurses record readings while people wait, doctors write notes, prescribe and order tests, and the lab and pharmacy see the work before the patient arrives. Results and medicines appear in the patient's app.
 - **Bills build themselves** from finished consultations, test results and medicines handed over. Cashiers take cash or card, give discounts and refunds with a reason, split a bill with an insurer, print it, and count the drawer at the end. Patients see their bill in the app.
-- **English and Urdu,** right to left, in the patient app, the kiosk, printed tokens and tracking pages, side by side on waiting-room screens. The app also has larger text. The Urdu is a draft that a fluent speaker still has to check.
+- **English and Urdu,** right to left, in the patient app, the kiosk, printed tokens and tracking pages, side by side on waiting-room screens. The app also has larger text and a simpler home screen. The Urdu is a draft that a fluent speaker still has to check.
 - **Text messages** for people without the app: their place, their turn, and their appointments, only if they ask.
+- **Weak connections.** The patient app opens without a signal and shows the last known place, with its time. Leaving, cancelling or running late is sent once the signal returns.
+- **Calendar files** come with appointment emails, and from a button in the app.
 - **Waiting rooms** get a full-screen board with a chime and spoken announcements, in both languages if the device has an Urdu voice.
 - **Administrators** watch a live map of the hospital, study waits, busy hours, no-shows and ratings over 7, 30 or 90 days, download them as CSV, see an activity log, and manage departments, rooms, hours, days off, staff, and a notice shown on every screen.
 - Light and dark colours, keyboard and screen-reader support, and layouts from phone to TV.
@@ -72,8 +74,9 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **Payments are only ever added.** A mistake is put right by a refund, which goes back the way it was paid. Each change locks the bill, and a repeated press counts once.
 - **Cash drawers** are counted before the expected amount is shown, and any difference needs a note.
 - **Online payment is pretend.** The public demo shows the flow without asking for a card or moving money, and it's switched off everywhere else.
-- **Texts need consent.** Reception or the patient ticks a box, any text about today's visit links to a page that stops them, one number gets at most 20 a day, and health results are never texted. Each is tried once, because a late "it's your turn" is worse than none. Numbers aren't confirmed with a code yet. The public demo writes texts but never sends one.
+- **Texts need consent.** Reception or the patient ticks a box, any text about today's visit links to a page that stops them, one number gets at most 20 a day, and health results are never texted. Each is tried once, because a late "it's your turn" is worse than none. Patients who turn texts on in the app first read back a code sent to that number. At the desk and kiosk the number is taken as given. The public demo writes texts but never sends one.
 - **Translations fall back to English,** one phrase at a time. The hospital's own names, such as rooms and departments, are translated by its administrator. What clinicians write is never translated.
+- **What a phone keeps** for weak connections is the place in line, appointments and family names, never health records or bills. Logging out erases it. A change sent twice, because the first answer got lost, counts once.
 - **Tracking links** hold a random code, show tokens but no name or advice, and stop at midnight.
 - **Living demo.** With `DEMO_MODE=true`, an autopilot plays the staff of every queue except one, only while someone is watching, and steps aside where a visitor is working. Past visits are simulated queue by queue and are invented.
 - **Audit log.** Every queue change is stored with who made it and when.
@@ -102,6 +105,7 @@ The whole system builds into one container with a password-free public demo. [DE
 
 ## Not built yet
 
+- Video visits, which need an account with a video service
 - Short-lived login tokens with refresh
 - Push alerts while the app is closed. The code is in place, but needs `npx eas-cli@latest init`, Firebase and Apple credentials, and a development build (remote push doesn't work in Expo Go on Android)
 - Real online payment, which needs an account with a payment provider
@@ -109,6 +113,6 @@ The whole system builds into one container with a password-free public demo. [DE
 
 ## Hospital roadmap
 
-[PLAN.md](PLAN.md) lists seven phases. A weak-connection mode, calendar files and an Android build are next, then emergency and wards, and stock and equipment.
+[PLAN.md](PLAN.md) lists seven phases. Emergency and wards are next, then stock, people and equipment, and running it for real.
 
 Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands.

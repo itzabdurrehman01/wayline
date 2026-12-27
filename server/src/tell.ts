@@ -1,5 +1,6 @@
 // Finds who a message is for, writes it in their language, and sends it to
 // their app and, if they asked, by text.
+import { emailBooking } from './calendar.ts'
 import { config } from './config.ts'
 import { pool } from './db.ts'
 import { TEXTED, wordsFor, type Facts, type Kind, type Language } from './messages.ts'
@@ -9,12 +10,17 @@ import { urduNames } from './wording.ts'
 
 type Reader = { patientId: number | null; phone: string | null; texts: boolean; language: Language }
 
-async function deliver(to: Reader, kind: Kind, facts: Facts, text = true) {
+async function localise(to: Reader, facts: Facts) {
   const f = { ...facts, app: !!to.patientId }
   if (to.language === 'ur') {
     const names = await urduNames()
     for (const k of ['queue', 'room'] as const) if (f[k]) f[k] = names[f[k]!] ?? f[k]
   }
+  return f
+}
+
+async function deliver(to: Reader, kind: Kind, facts: Facts, text = true) {
+  const f = await localise(to, facts)
   const [title, body] = wordsFor(kind, to.language, f)
   const byText = text && to.texts && to.phone && TEXTED.has(kind)
   await Promise.all([
@@ -34,12 +40,14 @@ export async function tellTicket(ticketId: number, kind: Kind, extra: Facts = {}
   if (t) await deliver(t, kind, { person: t.person, token: t.token, queue: t.queue, room: t.room, link: `${config.publicUrl}/track/${t.code}`, ...extra }, !(kind === 'near' && t.new))
 }
 
-export async function tellBooking(bookingId: number, kind: Kind) {
+/** `self` is when they did it themselves in the app: they've seen it, so it's only emailed, with a calendar file. */
+export async function tellBooking(bookingId: number, kind: Kind, self = false) {
   const { rows: [a] } = await pool.query(
     `SELECT a.patient_id AS "patientId", CASE WHEN a.texts THEN coalesce(a.phone, u.phone) ELSE u.phone END AS phone, a.texts OR coalesce(u.texts, false) AS texts, coalesce(u.language, a.language) AS language,
-            m.name AS person, q.name AS queue, a.day, to_char(a.at, 'HH24:MI') AS time
+            m.name AS person, q.name AS queue, a.day, to_char(a.at, 'HH24:MI') AS time, u.email
      FROM appointments a JOIN queues q ON q.id = a.queue_id LEFT JOIN members m ON m.id = a.member_id LEFT JOIN users u ON u.id = a.patient_id WHERE a.id = $1`, [bookingId])
-  if (a) await deliver(a, kind, a)
+  if (!a) return
+  await Promise.all([!self && deliver(a, kind, a), a.email && emailBooking(bookingId, a.email, kind, a.language, await localise(a, a))])
 }
 
 /** News for someone with an account that isn't about one place in line. */

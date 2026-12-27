@@ -24,6 +24,9 @@ const URDU: Record<string, string> = {
   'Leave the queue? You’ll lose token {token}.': 'قطار چھوڑ دیں؟ ٹوکن {token} ختم ہو جائے گا۔', 'Leave the queue': 'قطار چھوڑیں', 'Keep my place': 'میری جگہ رہنے دیں',
   'The doctor is here': 'ڈاکٹر موجود ہیں', 'The doctor is running about {n} min late': 'ڈاکٹر تقریباً {n} منٹ دیر سے آئیں گے', 'The doctor isn’t here yet. Hours today: {a} to {b}': 'ڈاکٹر ابھی نہیں آئے۔ آج کے اوقات: {a} سے {b}', 'The doctor isn’t here yet': 'ڈاکٹر ابھی نہیں آئے',
   'Up to {n} min': '{n} منٹ تک', 'About {n} min': 'تقریباً {n} منٹ', 'About {a} to {b} min': 'تقریباً {a} سے {b} منٹ',
+  'You’re offline. This is from {time}. Your place is safe.': 'آپ آف لائن ہیں۔ یہ معلومات {time} کی ہیں۔ آپ کی جگہ محفوظ ہے۔',
+  'Waiting for a signal: {what}': 'سگنل کا انتظار ہے: {what}', 'We’ll send it as soon as you’re connected.': 'رابطہ ہوتے ہی ہم اسے بھیج دیں گے۔', 'Undo': 'واپس لیں', 'This couldn’t be done: {what}': 'یہ نہیں ہو سکا: {what}', 'It was from another day.': 'یہ کسی اور دن کا تھا۔',
+  '{n} min late for {name}': '{name} کے لیے {n} منٹ دیر', 'Cancel {name}, {day}': '{name}، {day} کی منسوخی', 'Leave the queue for {name}': '{name} کی قطار چھوڑنا',
   // Joining and booking
   'Who would you like to see?': 'آپ کس سے ملنا چاہتے ہیں؟', 'Not working today': 'آج چھٹی ہے', 'Finished for today': 'آج کا وقت ختم ہو گیا', 'Full for today': 'آج جگہ نہیں ہے', 'Paused': 'رکا ہوا', 'Closed': 'بند',
   '{n} waiting. {wait}': '{n} لوگ منتظر۔ {wait}', 'Next appointment: today at {time}': 'اگلی اپائنٹمنٹ: آج {time}', 'Next appointment: {day} at {time}': 'اگلی اپائنٹمنٹ: {day}، {time}', 'Join now': 'شامل ہوں', 'Book': 'وقت لیں',
@@ -34,7 +37,7 @@ const URDU: Record<string, string> = {
   'Appointment': 'اپائنٹمنٹ', 'Appointments': 'اپائنٹمنٹس', 'Today at {time}': 'آج {time}', '{day} at {time}': '{day}، {time}',
   'Your time has passed. Check in when you arrive and you’ll join the end of the line.': 'آپ کا وقت گزر گیا ہے۔ پہنچنے پر آمد درج کریں، آپ قطار کے آخر میں شامل ہوں گے۔', 'We’ve told them you’re about {n} min late. Your turn is kept.': 'ہم نے بتا دیا ہے کہ آپ تقریباً {n} منٹ دیر سے آئیں گے۔ آپ کی باری محفوظ ہے۔',
   'How late will you be?': 'آپ کو کتنی دیر ہو گی؟', '{n} min': '{n} منٹ', 'Cancel this appointment? Someone else can then take the time.': 'یہ اپائنٹمنٹ منسوخ کریں؟ پھر یہ وقت کوئی اور لے سکے گا۔', 'Cancel appointment': 'اپائنٹمنٹ منسوخ کریں', 'Keep it': 'رہنے دیں',
-  'I’m running late': 'مجھے دیر ہو رہی ہے', 'Move': 'وقت بدلیں', 'Cancel': 'منسوخ کریں',
+  'Add to calendar': 'کیلنڈر میں ڈالیں', 'I’m running late': 'مجھے دیر ہو رہی ہے', 'Move': 'وقت بدلیں', 'Cancel': 'منسوخ کریں',
   // The visit
   'Done': 'مکمل', 'You are here': 'آپ یہاں ہیں', 'Your turn': 'آپ کی باری', 'Being seen': 'معائنہ جاری', 'Skipped': 'باری گزر گئی', 'Missed': 'باری نکل گئی', 'Left the queue': 'قطار چھوڑ دی', 'Later': 'بعد میں',
   'How was your visit?': 'آپ کا تجربہ کیسا رہا؟', 'Very bad': 'بہت برا', 'Bad': 'برا', 'Fine': 'ٹھیک', 'Good': 'اچھا', 'Very good': 'بہت اچھا', 'Thank you. The hospital sees your score without your name.': 'شکریہ۔ ہسپتال کو نمبر آپ کے نام کے بغیر دکھائی دیتا ہے۔',
@@ -67,6 +70,9 @@ const URDU: Record<string, string> = {
   // Settings
   'Language': 'زبان', 'This Urdu is a draft. If something isn’t clear, ask the staff.': 'یہ اردو ترجمہ ابھی ابتدائی ہے۔ کوئی بات واضح نہ ہو تو عملے سے پوچھیں۔', 'Text size': 'حروف کا سائز', 'Normal': 'عام', 'Large': 'بڑا',
   'Text messages': 'ایس ایم ایس', 'Get a text when your turn is near, when you’re called and about your appointments. Health results are never texted.': 'باری قریب ہونے پر، بلائے جانے پر اور اپائنٹمنٹ کے بارے میں ایس ایم ایس پائیں۔ ٹیسٹ کے نتائج کبھی ایس ایم ایس نہیں کیے جاتے۔',
+  'Home screen': 'پہلی سکرین', 'Everything': 'سب کچھ', 'Only what I need now': 'صرف ابھی کی ضرورت',
+  'We sent a code to {phone}. Enter it to turn on texts.': 'ہم نے {phone} پر کوڈ بھیجا ہے۔ ایس ایم ایس شروع کرنے کے لیے اسے لکھیں۔', '6-digit code': '6 ہندسوں کا کوڈ', 'Confirm number': 'نمبر کی تصدیق کریں', 'Use another number': 'دوسرا نمبر لکھیں',
+  'Wait a minute before asking for another code.': 'دوسرا کوڈ مانگنے سے پہلے ایک منٹ انتظار کریں۔', 'We couldn’t text that number. Check it and try again.': 'اس نمبر پر ایس ایم ایس نہیں جا سکا۔ نمبر دیکھ کر دوبارہ کوشش کریں۔', 'That code is wrong or has expired. Ask for a new one.': 'کوڈ غلط ہے یا اس کا وقت ختم ہو گیا ہے۔ نیا کوڈ مانگیں۔',
   'This is a demo, so no text is really sent.': 'یہ ایک ڈیمو ہے، اس لیے کوئی ایس ایم ایس نہیں بھیجا جاتا۔', 'Mobile number with country code': 'ملک کے کوڈ کے ساتھ موبائل نمبر', 'Turn on texts': 'ایس ایم ایس شروع کریں', 'Turn off texts': 'ایس ایم ایس بند کریں', 'Texts go to {phone}.': 'ایس ایم ایس {phone} پر آئیں گے۔',
   // Things that go wrong
   'Can’t reach the hospital. Check your connection.': 'ہسپتال سے رابطہ نہیں ہو رہا۔ اپنا انٹرنیٹ دیکھیں۔', 'Something went wrong. Try again.': 'کچھ غلط ہو گیا۔ دوبارہ کوشش کریں۔', 'That email and password don’t match.': 'ای میل اور پاس ورڈ مطابقت نہیں رکھتے۔', 'That email already has an account. Log in instead.': 'اس ای میل کا اکاؤنٹ پہلے سے ہے۔ لاگ اِن کریں۔',

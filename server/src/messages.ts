@@ -3,7 +3,7 @@
 export type Language = 'en' | 'ur'
 export type Facts = {
   person?: string | null; token?: string; queue?: string; room?: string | null; minutes?: number
-  day?: string; time?: string; link?: string; app?: boolean
+  day?: string; time?: string; link?: string; app?: boolean; code?: string
 }
 type Words = (f: Facts) => [title: string, body: string]
 
@@ -49,6 +49,14 @@ const MESSAGES = {
   booked: {
     en: (f) => ['Your appointment is booked', `${f.queue}, ${dayText(f.day!, 'en')} at ${f.time}. Please tell reception when you arrive.`],
     ur: (f) => ['آپ کی اپائنٹمنٹ طے ہو گئی ہے', `${f.queue}، ${dayText(f.day!, 'ur')}، وقت ${f.time}۔ پہنچنے پر استقبالیہ کو بتائیں۔`],
+  },
+  rebooked: {
+    en: (f) => ['Your appointment has moved', `${f.queue}, now ${dayText(f.day!, 'en')} at ${f.time}. Please tell reception when you arrive.`],
+    ur: (f) => ['آپ کی اپائنٹمنٹ کا وقت بدل گیا ہے', `${f.queue}، اب ${dayText(f.day!, 'ur')}، وقت ${f.time}۔ پہنچنے پر استقبالیہ کو بتائیں۔`],
+  },
+  code: {
+    en: (f) => ['Your Wayline code', `${f.code} turns on texts for this number. If you didn’t ask for it, ignore this.`],
+    ur: (f) => ['آپ کا وے لائن کوڈ', `${f.code} سے اس نمبر پر ایس ایم ایس شروع ہوں گے۔ اگر آپ نے یہ نہیں مانگا تو اسے نظر انداز کریں۔`],
   },
   cancelled: {
     en: (f) => [f.person ? `${f.person}’s appointment was cancelled` : 'Your appointment was cancelled', `${f.queue}, ${dayText(f.day!, 'en')} at ${f.time}. ${f.app ? 'Book another time in the app, or call the hospital.' : 'Call the hospital to book another time.'}`],
