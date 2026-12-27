@@ -8,6 +8,7 @@ import { pool, tx, type Db } from './db.ts'
 import { HttpError } from './errors.ts'
 import { NUMBER } from './files.ts'
 import { consulting } from './records.ts'
+import { takeStock } from './stock.ts'
 import { allergyClash } from './tests.ts'
 import { id, name, time } from './validate.ts'
 
@@ -51,6 +52,17 @@ async function lockStay(db: Db, stayId: number, ...allowed: string[]): Promise<S
   return s
 }
 const theirDoctor = (user: User, s: Stay) => { if (s.doctor_id !== user.id) throw new HttpError(403, 'Only the doctor responsible for this patient can do this. You can take over their care first.') }
+
+/** The stay, locked, when its own doctor orders something for it. */
+export async function wardOrder(db: Db, user: User, stayId: number): Promise<Stay> {
+  const s = await lockStay(db, stayId, 'waiting', 'in')
+  theirDoctor(user, s)
+  return s
+}
+export const orderWardTests = (user: User, stayId: number, tests: string[]) => tx(async (db) => {
+  const s = await wardOrder(db, user, stayId)
+  await db.query('INSERT INTO lab_orders (visit_id, stay_id, by_id, test) SELECT $1, $2, $3, unnest($4::text[]) ON CONFLICT DO NOTHING', [s.visit_id, stayId, user.id, tests])
+})
 
 // ---- Beds ----
 const PLACE = `LEFT JOIN bed_uses u ON u.stay_id = s.id AND u.to_at IS NULL LEFT JOIN beds b ON b.id = u.bed_id LEFT JOIN wards w ON w.id = b.ward_id`
@@ -150,7 +162,8 @@ export async function readStay(user: User, stayId: number) {
            ARRAY(SELECT n.name FROM health_notes n WHERE n.file_id = s.file_id AND n.kind = 'allergy' AND n.removed_at IS NULL ORDER BY n.id) AS allergies
          FROM stays s JOIN patient_files f ON f.id = s.file_id ${PLACE} WHERE s.id = $1`),
     all(`SELECT m.id, m.medicine, m.dose, (SELECT coalesce(array_agg(to_char(t, 'HH24:MI') ORDER BY t), '{}') FROM unnest(m.times) t) AS times, m.gap_hours AS "gapHours", m.note, m.allergy_reason AS "allergyReason", m.stopped_at AS "stoppedAt", ${by('m.by_id')} AS by,
-           (SELECT max(at) FROM ward_doses o WHERE o.medicine_id = m.id AND o.given) AS "lastGiven" FROM ward_medicines m WHERE m.stay_id = $1 ORDER BY m.stopped_at IS NOT NULL, m.id`),
+           (SELECT max(at) FROM ward_doses o WHERE o.medicine_id = m.id AND o.given) AS "lastGiven",
+           (SELECT json_build_object('status', x.status, 'packs', x.packs, 'note', x.note, 'at', coalesce(x.handled_at, x.asked_at)) FROM ward_supplies x WHERE x.medicine_id = m.id AND x.status <> 'cancelled' ORDER BY x.id DESC LIMIT 1) AS supply FROM ward_medicines m WHERE m.stay_id = $1 ORDER BY m.stopped_at IS NOT NULL, m.id`),
     all(`SELECT o.id, m.medicine, m.dose, o.due_at AS "dueAt", o.given, o.note, o.at, ${by('o.by_id')} AS by FROM ward_doses o JOIN ward_medicines m ON m.id = o.medicine_id WHERE m.stay_id = $1 ORDER BY o.at DESC, o.id DESC LIMIT 40`),
     all(`SELECT x.medicine_id AS "medicineId", x.due_at AS "dueAt" FROM (${DUE}) x WHERE x.stay_id = $1 ORDER BY x.due_at`),
     all(`SELECT id, what, due_at AS "dueAt", repeat_hours AS "repeatHours", done_at AS "doneAt", ${by('done_by')} AS "doneBy" FROM ward_tasks WHERE stay_id = $1 AND removed_at IS NULL AND (done_at IS NULL OR done_at > now() - interval '24 hours') ORDER BY done_at NULLS FIRST, due_at`),
@@ -172,6 +185,8 @@ export const orderMedicine = (user: User, stayId: number, m: z.infer<typeof medi
   if (clash && !m.allergyReason) return `${s.name} is allergic to ${clash}.`
   await db.query('INSERT INTO ward_medicines (stay_id, medicine, dose, times, gap_hours, note, allergy_reason, by_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
     [stayId, m.medicine, m.dose, [...new Set(m.times)].sort(), m.gapHours, m.note, clash ? m.allergyReason : null, user.id])
+  // The pharmacy hears about it at once, so the packs arrive before the first dose.
+  await db.query(`INSERT INTO ward_supplies (medicine_id, asked_by) SELECT max(id), $2 FROM ward_medicines WHERE stay_id = $1`, [stayId, user.id])
   return null
 })
 // A dose that was never recorded must not disappear when its medicine stops.
@@ -191,7 +206,32 @@ export const stopMedicine = (user: User, medicineId: number): Promise<number> =>
   theirDoctor(user, stay)
   await recordMissed(db, user, 'medicine_id', medicineId)
   await db.query('UPDATE ward_medicines SET stopped_at = now(), stopped_by = $2 WHERE id = $1', [medicineId, user.id])
+  await db.query(`UPDATE ward_supplies SET status = 'cancelled' WHERE medicine_id = $1 AND status = 'asked'`, [medicineId])
   return stay.id
+})
+
+// ---- Packs from the pharmacy ----
+export const supplyBody = z.object({ packs: z.number().int().min(1, 'Enter at least 1 pack.').max(50).nullable(), note: maybe(200) }).refine((s) => s.packs !== null || s.note.length > 2, 'Say why it can’t be sent.')
+export async function askForMore(user: User, medicineId: number): Promise<number> {
+  const { rows: [m] } = await pool.query('SELECT stay_id FROM ward_medicines WHERE id = $1', [medicineId])
+  if (!m) throw new HttpError(404, 'That medicine doesn’t exist.')
+  await assertOnStay(user, m.stay_id)
+  return tx(async (db) => {
+    const { stay } = await lockMedicine(db, medicineId)
+    const { rowCount } = await db.query('INSERT INTO ward_supplies (medicine_id, asked_by) VALUES ($1, $2) ON CONFLICT DO NOTHING', [medicineId, user.id])
+    if (!rowCount) throw new HttpError(409, 'The pharmacy has already been asked.')
+    return stay.id
+  })
+}
+/** The pharmacy sends packs, which leave the shelf and join the bill, or says why it can't. */
+export const sendToWard = (user: User, supplyId: number, b: z.infer<typeof supplyBody>) => tx(async (db) => {
+  const { rows: [found] } = await db.query('SELECT m.stay_id, m.medicine FROM ward_supplies x JOIN ward_medicines m ON m.id = x.medicine_id WHERE x.id = $1', [supplyId])
+  if (!found) throw new HttpError(404, 'That request no longer exists.')
+  const s = await lockStay(db, found.stay_id, 'waiting', 'in')
+  const { rowCount } = await db.query(`UPDATE ward_supplies SET status = $2, packs = $3, note = $4, handled_by = $5, handled_at = now() WHERE id = $1 AND status = 'asked'`, [supplyId, b.packs ? 'sent' : 'refused', b.packs, b.note, user.id])
+  if (!rowCount) throw new HttpError(409, 'Someone has already handled this.')
+  if (b.packs) await takeStock(db as pg.PoolClient, user, found.medicine, b.packs, { supply: supplyId })
+  await chargeVisit(db, s.visit_id)
 })
 
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
@@ -260,6 +300,9 @@ export const leaveHospital = (user: User, stayId: number, b: z.infer<typeof leav
   if ((await db.query(`SELECT 1 FROM operations WHERE stay_id = $1 AND status = 'booked'`, [stayId])).rowCount) throw new HttpError(409, 'They still have an operation booked. Mark it as done or cancel it first.')
   await recordMissed(db, user, 'stay_id', stayId)
   await db.query('UPDATE ward_medicines SET stopped_at = now(), stopped_by = $2 WHERE stay_id = $1 AND stopped_at IS NULL', [stayId, user.id])
+  await db.query(`UPDATE ward_supplies SET status = 'cancelled' WHERE status = 'asked' AND medicine_id IN (SELECT id FROM ward_medicines WHERE stay_id = $1)`, [stayId])
+  await db.query(`UPDATE lab_orders SET status = 'cancelled' WHERE stay_id = $1 AND status = 'ordered'`, [stayId])
+  await db.query(`UPDATE scan_orders SET status = 'cancelled' WHERE stay_id = $1 AND status = 'ordered'`, [stayId])
   await db.query('UPDATE ward_tasks SET removed_at = now() WHERE stay_id = $1 AND done_at IS NULL AND removed_at IS NULL', [stayId])
   await db.query('UPDATE visitor_passes SET until = least(until, now()) WHERE stay_id = $1 AND back_at IS NULL', [stayId])
   await leaveBed(db, stayId)

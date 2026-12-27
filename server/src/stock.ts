@@ -37,13 +37,13 @@ export async function readStock() {
   return { medicines, orders, moves, suppliers }
 }
 
-async function move(db: pg.PoolClient, user: User, batchId: number, change: number, kind: string, x: { note?: string; prescription?: number; order?: number } = {}) {
+async function move(db: pg.PoolClient, user: User, batchId: number, change: number, kind: string, x: { note?: string; prescription?: number; order?: number; supply?: number } = {}) {
   await db.query('UPDATE batches SET packs = packs + $2 WHERE id = $1', [batchId, change])
-  await db.query('INSERT INTO stock_moves (batch_id, change, kind, note, prescription_id, order_id, by_id) VALUES ($1, $2, $3, $4, $5, $6, $7)', [batchId, change, kind, x.note ?? '', x.prescription ?? null, x.order ?? null, user.id])
+  await db.query('INSERT INTO stock_moves (batch_id, change, kind, note, prescription_id, order_id, supply_id, by_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [batchId, change, kind, x.note ?? '', x.prescription ?? null, x.order ?? null, x.supply ?? null, user.id])
 }
 
-/** Takes packs for one prescription, the first to expire first. A medicine the hospital doesn't count is left alone. */
-export async function takeStock(db: pg.PoolClient, user: User, medicine: string, wanted: number, prescription: number) {
+/** Takes packs for one prescription or ward patient, the first to expire first. A medicine the hospital doesn't count is left alone. */
+export async function takeStock(db: pg.PoolClient, user: User, medicine: string, wanted: number, where: { prescription?: number; supply?: number }) {
   // Locking the medicine makes two windows take turns, so the last pack is given once.
   const { rows: [m] } = await db.query('SELECT id, name FROM medicines WHERE lower(name) = lower($1) AND archived_at IS NULL FOR UPDATE', [medicine])
   if (!m) return
@@ -53,7 +53,7 @@ export async function takeStock(db: pg.PoolClient, user: User, medicine: string,
   let left = wanted
   for (const b of batches) {
     const take = Math.min(left, b.packs)
-    if (take) await move(db, user, b.id, -take, 'given', { prescription })
+    if (take) await move(db, user, b.id, -take, 'given', where)
     left -= take
   }
 }

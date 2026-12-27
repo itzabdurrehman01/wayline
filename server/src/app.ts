@@ -30,6 +30,7 @@ import { assertKiosk, hospitalBody, hospitalInfo, kioskCode, newKioskCode, saveH
 import { addPerson, findPerson, listPeople, removePerson } from './people.ts'
 import { billingRoutes } from './billing-routes.ts'
 import { recordRoutes } from './records-routes.ts'
+import { scanRoutes } from './scan-routes.ts'
 import { resetPassword, sendResetCode } from './reset.ts'
 import { serveSites } from './static.ts'
 import { tellBooking, tellTicket, tellWaiting } from './tell.ts'
@@ -62,7 +63,9 @@ export function createApp(demo = config.demo) {
     // In a browser, the patient app's QR scanner fetches its decoder from here.
     connectSrc: ["'self'", 'https://fastly.jsdelivr.net', ...(clerkAt ? [clerkAt, `${guards}:*`] : [])],
     scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(clerkAt ? [clerkAt, robots, guards] : [])],
-    ...(clerkAt && { imgSrc: ["'self'", 'data:', 'https://img.clerk.com'], frameSrc: ["'self'", robots, guards], workerSrc: ["'self'", 'blob:'] }),
+    // Scans are fetched with the reader's login, then shown from memory.
+    imgSrc: ["'self'", 'data:', 'blob:', ...(clerkAt ? ['https://img.clerk.com'] : [])],
+    ...(clerkAt && { frameSrc: ["'self'", robots, guards], workerSrc: ["'self'", 'blob:'] }),
   } } }), cors({ origin: config.webOrigins }), express.json({ limit: '20kb' }))
   const loginLimit = limitBy(20, 'Too many attempts. Try again in 15 minutes.', true)
 
@@ -251,6 +254,7 @@ export function createApp(demo = config.demo) {
   })
 
   familyRoutes(app) // before the general /api/care/files and /api/care/:what/:id routes
+  scanRoutes(app, limitBy(60, 'Too many letters opened. Try again in 15 minutes.'))
   recordRoutes(app)
   billingRoutes(app, demo)
   wardRoutes(app)

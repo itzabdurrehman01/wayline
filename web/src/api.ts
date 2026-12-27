@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { io } from 'socket.io-client'
 
-export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support' | 'admin'; can: Permission[]; mustSetUp: boolean; portal: 'patient' | 'reception' | 'nurse' | 'doctor' | 'emergency' | 'lab' | 'pharmacy' | 'cashier' | 'support' | 'admin'; email: string; phone: string | null }
+export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'support' | 'admin'; can: Permission[]; mustSetUp: boolean; portal: 'patient' | 'reception' | 'nurse' | 'doctor' | 'emergency' | 'lab' | 'imaging' | 'pharmacy' | 'cashier' | 'support' | 'admin'; email: string; phone: string | null }
 export type Permission = 'refund' | 'discount' | 'stock' | 'rota' | 'insights' | 'money'
 export type QueueRef = { id: number; name: string; prefix: string; departmentId: number; department: string; color: string; branchId: number }
 export type Ticket = {
@@ -9,7 +9,7 @@ export type Ticket = {
   priority: boolean; priorityReason: string | null; checkedIn: boolean; joinedAt: string; startedAt: string | null
   patientName: string; fileId: number | null; phone: string | null; route: number[]; code: string; slot: string | null; level: number | null
 }
-export type Kind = 'clinic' | 'lab' | 'pharmacy'
+export type Kind = 'clinic' | 'lab' | 'pharmacy' | 'imaging'
 export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
 export type Appointment = { id: number; day: string; time: string; lateMinutes: number; lapsed: boolean; today: boolean; patientName: string; phone: string | null }
 export type Board = {
@@ -41,7 +41,7 @@ export type Prescription = {
   packs: number; inStock: number | null // packs left, or null when this medicine isn't counted
 }
 export type Result = { name: string; value: string; unit: string; usual: string; outside: boolean }
-export type Order = { id: number; visitId: number; ticketId: number; day: string; today: boolean; test: string; name: string; status: 'ordered' | 'done'; results: Result[] | null; note: string; corrected: boolean; queue: string }
+export type Order = { id: number; visitId: number; ticketId: number | null; stayId: number | null; day: string; today: boolean; test: string; name: string; status: 'ordered' | 'done'; results: Result[] | null; note: string; corrected: boolean; queue: string }
 /** Parts the reader may not see are null. */
 export type PatientFile = {
   patient: { id: number; number: string; name: string; born: string | null; age: number | null; sex: string | null; bloodGroup: string | null }

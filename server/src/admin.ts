@@ -12,7 +12,7 @@ import { email, id, name, password, time } from './validate.ts'
 
 export const departmentBody = z.object({
   name, location: z.string().trim().min(1, 'Enter a location.').max(80),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/), selfJoin: z.boolean(), kind: z.enum(['clinic', 'lab', 'pharmacy']).default('clinic'), emergency: z.boolean().default(false),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/), selfJoin: z.boolean(), kind: z.enum(['clinic', 'lab', 'pharmacy', 'imaging']).default('clinic'), emergency: z.boolean().default(false),
   branchId: id.nullish(), // left out: the first branch, or where it is now
 }).refine((d) => !d.emergency || (d.kind === 'clinic' && !d.selfJoin), 'An emergency department is where doctors see patients, and people can’t join it from the app.')
 export const queueBody = z.object({

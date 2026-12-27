@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router'
 import { api, dayName, useLive, WARDS, type User } from './api.ts'
 import { PatientBlood } from './Blood.tsx'
 import { Confirm } from './Console.tsx'
+import { WardTests } from './Scans.tsx'
 import { Record as PatientRecord, type Send } from './Record.tsx'
 import { useDemo, useHospital } from './ui.tsx'
 
@@ -154,7 +155,7 @@ export function WardPage({ user }: { user: User }) {
   )
 }
 
-type Medicine = { id: number; medicine: string; dose: string; times: string[]; gapHours: number | null; note: string; allergyReason: string | null; stoppedAt: string | null; by: string; lastGiven: string | null }
+type Medicine = { supply: { status: 'asked' | 'sent' | 'refused'; packs: number | null; note: string; at: string } | null; id: number; medicine: string; dose: string; times: string[]; gapHours: number | null; note: string; allergyReason: string | null; stoppedAt: string | null; by: string; lastGiven: string | null }
 type Summary = { diagnosis: string; treatment: string; medicines: string; advice: string; usualDoctor: string; at: string; by: string }
 type Stay = {
   id: number; fileId: number; name: string; number: string; status: 'waiting' | 'in' | 'left' | 'cancelled'; reason: string; askedAt: string; admittedAt: string | null; leftAt: string | null; doctor: string; mine: boolean
@@ -192,11 +193,12 @@ export function StayPage({ user }: { user: User }) {
           {active && <section><h2>To do</h2>{due.length ? <ul className="due-list">{due.map((d) => <DueRow key={`${d.kind}${d.id}${d.dueAt}`} d={d} who={false} nurse={nurse && s.status === 'in'} lateMinutes={s.lateMinutes} send={send} />)}</ul> : <p>Nothing is due.</p>}<AddTask stayId={s.id} send={send} /></section>}
           <section><h2>Ward medicines</h2>
             {!s.medicines.length && <p>None ordered.</p>}
-            <ul className="items">{s.medicines.map((m) => <li key={m.id} className={m.stoppedAt ? 'stopped' : ''}><span><strong>{m.medicine}, {m.dose}</strong>{m.gapHours ? `When needed, at least ${m.gapHours} hours apart` : m.times.join(', ')}{m.note && `. ${m.note}`}{m.allergyReason && <em>Given despite an allergy: {m.allergyReason}</em>}<small>{m.stoppedAt ? `Stopped ${when(m.stoppedAt)}` : m.lastGiven ? `Last given ${when(m.lastGiven)}` : 'Not given yet'}</small></span>
-              {!m.stoppedAt && <span className="acts">{s.mine && active && <button className="plain" aria-label={`Stop ${m.medicine}`} onClick={() => send(`/care/ward-medicines/${m.id}/stop`, {})}>Stop</button>}{nurse && m.gapHours && s.status === 'in' && <button aria-label={`Give ${m.medicine} now`} onClick={() => send(`/care/ward-medicines/${m.id}/doses`, { dueAt: null, given: true })}>Give now</button>}</span>}</li>)}</ul>
+            <ul className="items">{s.medicines.map((m) => <li key={m.id} className={m.stoppedAt ? 'stopped' : ''}><span><strong>{m.medicine}, {m.dose}</strong>{m.gapHours ? `When needed, at least ${m.gapHours} hours apart` : m.times.join(', ')}{m.note && `. ${m.note}`}{m.allergyReason && <em>Given despite an allergy: {m.allergyReason}</em>}<small>{m.stoppedAt ? `Stopped ${when(m.stoppedAt)}` : m.lastGiven ? `Last given ${when(m.lastGiven)}` : 'Not given yet'}{!m.stoppedAt && m.supply && `. ${m.supply.status === 'asked' ? 'Pharmacy asked' : m.supply.status === 'sent' ? `${m.supply.packs} ${m.supply.packs === 1 ? 'pack' : 'packs'} sent ${when(m.supply.at)}` : `Pharmacy can’t send it: ${m.supply.note}`}`}</small></span>
+              {!m.stoppedAt && <span className="acts">{s.mine && active && <button className="plain" aria-label={`Stop ${m.medicine}`} onClick={() => send(`/care/ward-medicines/${m.id}/stop`, {})}>Stop</button>}{nurse && active && m.supply?.status !== 'asked' && <button className="plain" aria-label={`Ask the pharmacy for ${m.medicine}`} onClick={() => send(`/care/ward-medicines/${m.id}/ask`, {})}>Ask for more</button>}{nurse && m.gapHours && s.status === 'in' && <button aria-label={`Give ${m.medicine} now`} onClick={() => send(`/care/ward-medicines/${m.id}/doses`, { dueAt: null, given: true })}>Give now</button>}</span>}</li>)}</ul>
             {s.mine && active && <OrderMedicine stayId={s.id} send={send} />}
             {s.doses.length > 0 && <details><summary>Doses recorded ({s.doses.length})</summary><ul className="earlier">{s.doses.map((d) => <li key={d.id}>{when(d.at)}: {d.medicine}, {d.given ? 'given' : 'not given'}{d.dueAt && ` (due ${when(d.dueAt)})`}{d.note && `, ${d.note.toLowerCase()}`}. {d.by}</li>)}</ul></details>}
           </section>
+          <WardTests fileId={s.fileId} stayId={s.id} mine={s.mine && active} />
           {(s.operations.length > 0 || s.mine) && <section><h2>Operations</h2>{s.operations.length ? <ul className="items">{s.operations.map((o) => <li key={o.id}><span><strong>{o.what}</strong>{when(o.startsAt)} to {clock(o.endsAt)}, {o.theatre}, {o.surgeon}</span><span className="muted">{o.status === 'done' ? 'Done' : 'Booked'}</span></li>)}</ul> : <p>None booked.</p>}{active && <Link className="button" to="/theatres">Open the theatre plan</Link>}</section>}
           {active && <PatientBlood fileId={s.fileId} user={user} />}
         </div>

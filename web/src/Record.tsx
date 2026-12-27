@@ -6,6 +6,7 @@ import { PatientBlood } from './Blood.tsx'
 import { FamilyPart } from './Family.tsx'
 import { EmergencyList } from './Triage.tsx'
 import { Level, lineStyle, useDemo, useHospital } from './ui.tsx'
+import { Referrals, ScansPart } from './Scans.tsx'
 import { useOutages } from './Upkeep.tsx'
 import { AskForBed } from './Wards.tsx'
 
@@ -52,13 +53,15 @@ export function Record({ fileId, watch: queues, onStay }: { fileId: number; watc
           {clinic && file.ticketId && <Consulting key={file.ticketId} file={file} ticketId={file.ticketId} send={send} />}
           {can.includes('lab') && <LabWork orders={file.orders!} send={send} />}
           {can.includes('pharmacy') && <Dispensing list={file.prescriptions!} send={send} />}
+          {(can.includes('imaging') || clinic) && <ScansPart key={`scans${p.id}`} fileId={p.id} watch={watch} ticketId={file.ticketId} />}
           {nurse && <VitalsForm fileId={p.id} send={send} />}
           {(clinic || nurse) && <FamilyPart key={p.id} fileId={p.id} watch={watch} />}
+          {(clinic || nurse) && <Referrals key={`letters${p.id}`} fileId={p.id} watch={watch} canWrite={clinic} />}
           {clinic && <History file={file} />}
         </div>
         <aside>
           {file.vitals && <Readings list={file.vitals} age={p.age}>{clinic && <details><summary>Add readings</summary><VitalsForm fileId={p.id} send={send} /></details>}</Readings>}
-          {!(can.length === 1 && can[0] === 'lab') && <Notes file={file} send={send} />}
+          {!(can.length === 1 && (can[0] === 'lab' || can[0] === 'imaging')) && <Notes file={file} send={send} />}
         </aside>
       </div>
     </article>

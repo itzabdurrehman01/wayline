@@ -7,11 +7,12 @@ import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
 import { autopilotUser } from './autopilot.ts'
 import { addSample, SAMPLE_NAMES } from './demo-care.ts'
+import { guestScan } from './demo-scans.ts'
 import { fillFamilies, guestFamily } from './demo-family.ts'
 import { fillRequests, guestPast } from './demo-guest.ts'
 import { tidyHouse } from './demo-house.ts'
 
-export const DEMO_ROLES = ['patient', 'reception', 'nurse', 'doctor', 'emergency', 'lab', 'pharmacy', 'cashier', 'support', 'admin'] as const
+export const DEMO_ROLES = ['patient', 'reception', 'nurse', 'doctor', 'emergency', 'lab', 'imaging', 'pharmacy', 'cashier', 'support', 'admin'] as const
 
 async function staffUser(role: string): Promise<{ user: User; version: number }> {
   const { rows: [row] } = await pool.query(
@@ -27,7 +28,7 @@ export async function demoUser(role: (typeof DEMO_ROLES)[number]): Promise<{ use
   const { rows: [user] } = await pool.query(
     `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'patient') RETURNING id, name`,
     [`Guest ${randomInt(1000, 10_000)}`, `guest-${randomBytes(8).toString('hex')}@demo.invalid`, await hashPassword(randomBytes(24).toString('hex'))])
-  await guestPast(user).then(() => guestFamily(user)).catch((e) => console.error('Sample past not added:', e.message)) // the demo works without it
+  await guestPast(user).then(() => guestFamily(user)).then(() => guestScan(user)).catch((e) => console.error('Sample past not added:', e.message)) // the demo works without it
   return { user: (await userById(user.id))!, version: 0 }
 }
 

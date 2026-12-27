@@ -22,6 +22,7 @@ COPY server/package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY server/migrations ./migrations
 COPY server/models ./models
+COPY server/samples ./samples
 COPY server/src ./src
 COPY --from=web /web/dist ./public/web
 COPY --from=app /mobile/dist ./public/app

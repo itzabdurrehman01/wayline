@@ -1,6 +1,6 @@
 import { expect, request, type Browser, type Page } from '@playwright/test'
 
-export type Role = 'reception' | 'nurse' | 'doctor' | 'emergency' | 'lab' | 'pharmacy' | 'cashier' | 'support' | 'admin'
+export type Role = 'reception' | 'nurse' | 'doctor' | 'emergency' | 'lab' | 'imaging' | 'pharmacy' | 'cashier' | 'support' | 'admin'
 const tokens = new Map<string, Promise<string>>()
 
 /** Staff share one login per run, because the demo allows only so many. Every patient is a new guest. */

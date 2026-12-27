@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { api, dayName, HOUSE, useLive, WARDS, type Result, type User } from './api.ts'
 import { ago } from './Home.tsx'
+import { Picture } from './Scans.tsx'
 import { TriageForm } from './Triage.tsx'
 import { Icon, Level, lineStyle, overdue, type IconName } from './ui.tsx'
 import { Dialog, DueRow, useSend, type Due } from './Wards.tsx'
@@ -91,7 +92,7 @@ export function NursingRound() {
 type Waiting = { id: number; test: string; at: string; name: string }
 type Ready = { id: number; test: string; doneAt: string; corrected: boolean; readAt: string | null; name: string; number: string; outside: boolean }
 export function ResultsInbox({ watch }: { watch: number[] }) {
-  const { data, error, reload } = useList<{ results: Ready[]; waiting: Waiting[] }>('/care/results', [HOUSE, WARDS, ...watch]), { problem, send } = useSend(reload)
+  const { data, error, reload } = useList<{ results: Ready[]; waiting: Waiting[]; scans: ReadyScan[] }>('/care/results', [HOUSE, WARDS, ...watch]), { problem, send } = useSend(reload)
   const [open, setOpen] = useState<{ id: number; results: Result[]; note: string } | null>(null), [failed, setFailed] = useState('')
   if (!data) return <p>{error || 'Loading…'}</p>
   const unread = data.results.filter((r) => !r.readAt), read = data.results.filter((r) => r.readAt)
@@ -99,12 +100,26 @@ export function ResultsInbox({ watch }: { watch: number[] }) {
   const row = (r: Ready) => <li key={r.id} className={r.outside && !r.readAt ? 'watch' : ''}><span><strong>{r.name}</strong><small>{r.test}, {r.number}. {ago(r.doneAt)}</small>{r.corrected && <em>Corrected by the laboratory</em>}</span>{r.outside && <span className="flag">Outside the usual</span>}
     <span className="acts"><button aria-expanded={open?.id === r.id} aria-label={`${open?.id === r.id ? 'Close' : 'Open'} ${r.test} for ${r.name}`} onClick={() => void look(r.id)}>{open?.id === r.id ? 'Close' : 'Open'}</button>{!r.readAt && open?.id === r.id && <button className="primary" aria-label={`Mark ${r.test} for ${r.name} as read`} onClick={async () => { if (await send(`/care/results/${r.id}/read`, {})) setOpen(null) }}>Mark as read</button>}</span>
     {open?.id === r.id && <div className="result-values"><table><tbody>{open.results.map((x) => <tr key={x.name} className={x.outside ? 'outside' : ''}><th scope="row">{x.name}</th><td><b>{x.value} {x.unit}</b></td><td className="muted">Usual: {x.usual}</td></tr>)}</tbody></table>{open.note && <p>{open.note}</p>}</div>}</li>
-  return <div className="wards"><Head title="Results to read">Tests you ordered. Values outside the usual come first. Opening one is recorded in the patient’s file.</Head><Wrong>{failed || problem || error}</Wrong>
+  return <div className="wards"><Head title="Results to read">Tests and scans you ordered. Values outside the usual come first. Opening one is recorded in the patient’s file.</Head><Wrong>{failed || problem || error}</Wrong>
     <section><h2>New ({unread.length})</h2>{unread.length ? <ul className="rows results">{unread.map(row)}</ul> : <Calm title="You’ve read every result.">New ones appear here as soon as the laboratory saves them.</Calm>}</section>
+    <ScanInbox scans={data.scans} send={send} />
     <section><h2>Not back yet ({data.waiting.length})</h2>{data.waiting.length ? <ul className="rows">{data.waiting.map((w) => <li key={w.id}><span><strong>{w.name}</strong><small>{w.test}. Ordered {ago(w.at)}</small></span></li>)}</ul> : <p>The laboratory has nothing of yours to do.</p>}</section>
     {read.length > 0 && <details><summary>Read in the last three days ({read.length})</summary><ul className="rows results">{read.map(row)}</ul></details>}</div>
 }
 
+type ReadyScan = { id: number; scan: string; at: string; doneAt: string | null; done: boolean; corrected: boolean; readAt: string | null; attention: boolean; name: string; number: string }
+/** Scan reports, opened one at a time like the results. */
+function ScanInbox({ scans, send }: { scans: ReadyScan[]; send: ReturnType<typeof useSend>['send'] }) {
+  const [open, setOpen] = useState<{ id: number; findings: string; conclusion: string; images: number[]; file: number } | null>(null), [failed, setFailed] = useState('')
+  const look = async (id: number) => { setFailed(''); try { setOpen(open?.id === id ? null : await api(`/care/reports/${id}`)) } catch (e) { setFailed((e as Error).message) } }
+  const fresh = scans.filter((s) => s.done && !s.readAt), coming = scans.filter((s) => !s.done), read = scans.filter((s) => s.readAt)
+  const row = (s: ReadyScan) => <li key={s.id} className={s.attention && !s.readAt ? 'watch' : ''}><span><strong>{s.name}</strong><small>{s.scan}, {s.number}. {ago(s.doneAt!)}</small>{s.corrected && <em>Corrected</em>}</span>{s.attention && <span className="flag">Read first</span>}
+    <span className="acts"><button aria-expanded={open?.id === s.id} aria-label={`${open?.id === s.id ? 'Close' : 'Open'} ${s.scan} for ${s.name}`} onClick={() => void look(s.id)}>{open?.id === s.id ? 'Close' : 'Open'}</button>{!s.readAt && open?.id === s.id && <button className="primary" aria-label={`Mark ${s.scan} for ${s.name} as read`} onClick={async () => { if (await send(`/care/reports/${s.id}/read`, {})) setOpen(null) }}>Mark as read</button>}</span>
+    {open?.id === s.id && <div className="result-values"><p><strong>{open.conclusion}</strong></p><p className="written">{open.findings}</p>{open.images.length > 0 && <div className="scan-pictures">{open.images.map((i) => <Picture key={i} path={`/care/scans/${s.id}/images/${i}`} name={`${s.scan}, ${s.name}`} sample={false} />)}</div>}</div>}</li>
+  if (!scans.length) return null
+  return <section><h2>Scan reports ({fresh.length})</h2><Wrong>{failed}</Wrong>{fresh.length ? <ul className="rows results">{fresh.map(row)}</ul> : <p>You’ve read every report.</p>}{coming.length > 0 && <p className="muted">Not reported yet: {coming.map((s) => `${s.scan} for ${s.name}`).join('; ')}.</p>}
+    {read.length > 0 && <details><summary>Reports read in the last three days ({read.length})</summary><ul className="rows results">{read.map(row)}</ul></details>}</section>
+}
 type Repeat = { id: number; name: string; number: string; age: number | null; medicine: string; dose: string; howOften: string; days: number | null; direction: string; note: string; at: string; status: string; reply: string; decidedAt: string | null; decidedBy: string | null; queue: string; lastGiven: string; lastSeen: string | null; allergies: string[]; timesThisYear: number }
 export function Repeats() {
   const { data, error, reload } = useList<{ open: Repeat[]; decided: Repeat[] }>('/care/repeats', [HOUSE]), { problem, send } = useSend(reload)
@@ -147,18 +162,24 @@ export function EmergencyBoard({ user, watch }: { user: User; watch: number[] })
 }
 
 // ---- Laboratory and pharmacy ----
-type Work = { id: number; fileId: number; name: string; at: string; doctor: string; what: string; detail?: string; inStock?: number | null; token: string | null; place: 'now' | 'here' | 'coming' | 'later' }
+type Work = { id: number; fileId: number; name: string; at: string; doctor: string; what: string; detail?: string; inStock?: number | null; token: string | null; place: 'ward' | 'now' | 'here' | 'coming' | 'later'; bed?: string; urgent?: boolean }
+type Supply = { id: number; fileId: number; name: string; at: string; who: string; what: string; detail: string; allergyReason: string | null; inStock: number | null; bed: string }
 type Done = { name: string; n: number; minutes: number | null; outside?: number; inStock?: number | null }
-const PLACE = { now: ['At the counter', 'Do these first.'], here: ['Waiting here', 'They’ve checked in.'], coming: ['On their way', 'They have a token but haven’t checked in.'], later: ['Still with a doctor or elsewhere', 'Get ready early if you have time.'] } as const
+const PLACE = { ward: ['On the wards', 'They’re in bed, so go to them.'], now: ['At the counter', 'Do these first.'], here: ['Waiting here', 'They’ve checked in.'], coming: ['On their way', 'They have a token but haven’t checked in.'], later: ['Still with a doctor or elsewhere', 'Get ready early if you have time.'] } as const
 export function ServiceWork({ watch }: { watch: number[] }) {
-  const { data, error, now } = useList<{ kind: 'lab' | 'pharmacy'; work: Work[]; done: Done[] }>('/care/worklist', [...watch, WARDS, HOUSE])
+  const { data, error, now, reload } = useList<{ kind: 'lab' | 'imaging' | 'pharmacy'; work: Work[]; done: Done[]; supplies?: Supply[] }>('/care/worklist', [...watch, WARDS, HOUSE]), { problem, send } = useSend(reload)
+  const [refusing, setRefusing] = useState<Supply | null>(null)
   if (!data) return <p>{error || 'Loading…'}</p>
-  const lab = data.kind === 'lab', none = data.work.filter((w) => w.inStock === 0)
+  const scans = data.kind === 'imaging', lab = data.kind === 'lab' || scans, none = data.work.filter((w) => w.inStock === 0)
   const patients = (list: Work[]) => [...new Map(list.map((w) => [w.fileId, list.filter((x) => x.fileId === w.fileId)])).values()]
-  return <div className="wards"><Head title={lab ? 'Tests to do' : 'Medicines to prepare'}>{lab ? 'Everything ordered today, with the people who are here first.' : 'Prepare before the patient reaches you, and see at once what’s missing.'}</Head><Wrong>{error}</Wrong>
+  return <div className="wards"><Head title={scans ? 'Scans to do' : lab ? 'Tests to do' : 'Medicines to prepare'}>{lab ? 'Everything ordered, with the wards and the people who are here first.' : 'Prepare before the patient reaches you, and see at once what’s missing.'}</Head><Wrong>{problem || error}</Wrong>
     {none.length > 0 && <p className="warning"><strong>Out of stock:</strong> {[...new Set(none.map((w) => w.what.split(',')[0]))].join('; ')}. <Link to="/stock">Open the stock room</Link></p>}
-    {!data.work.length && <section><Calm title={lab ? 'No tests are waiting.' : 'No medicines are waiting.'} icon={lab ? 'flask' : 'pill'}>What doctors order appears here at once.</Calm></section>}
+    {!!data.supplies?.length && <section><h2>For the wards ({data.supplies.length})</h2><p className="muted">Packs you send leave the shelf and join the patient’s bill.</p>
+      <ul className="rows">{data.supplies.map((s) => <li key={s.id}><b className="work-token" /><span><strong>{s.what}</strong><span className="work-line">{s.name}, {s.bed}. {s.detail}</span>{s.allergyReason && <em>Ordered despite an allergy: {s.allergyReason}</em>}<small>{s.who}, {minutes(s.at, now)} min ago. {s.inStock === null ? 'Not counted in stock' : s.inStock ? `${s.inStock} packs left` : 'Out of stock'}</small></span>
+        <form className="send-packs" onSubmit={(e) => { e.preventDefault(); void send(`/care/ward-supplies/${s.id}`, { packs: Number(new FormData(e.currentTarget).get('packs')) }) }}><label>Packs<input name="packs" type="number" min={1} max={50} defaultValue={1} required /></label><button className="primary" disabled={s.inStock === 0} aria-label={`Send ${s.what} for ${s.name}`}>Send</button><button type="button" className="plain" onClick={() => setRefusing(s)} aria-label={`Can’t send ${s.what} for ${s.name}`}>Can’t send</button></form></li>)}</ul></section>}
+    {refusing && <Dialog title={`Can’t send ${refusing.what}`} action="Tell the ward" onClose={() => setRefusing(null)} onSend={async (f) => await send(`/care/ward-supplies/${refusing.id}`, { packs: null, note: f.note }) ? null : 'That didn’t work. Try again.'}><label>Reason<input name="note" required minLength={3} maxLength={200} autoFocus autoComplete="off" placeholder="Out of stock until Monday" /></label></Dialog>}
+    {!data.work.length && !data.supplies?.length && <section><Calm title={scans ? 'No scans are waiting.' : lab ? 'No tests are waiting.' : 'No medicines are waiting.'} icon={scans ? 'scan' : lab ? 'flask' : 'pill'}>What doctors order appears here at once.</Calm></section>}
     {(Object.keys(PLACE) as Work['place'][]).map((k) => { const list = patients(data.work.filter((w) => w.place === k)); return list.length > 0 && <section key={k}><h2>{PLACE[k][0]} ({list.length})</h2><p className="muted">{PLACE[k][1]}</p>
-      <ul className="rows">{list.map((ws) => <li key={ws[0].fileId}><b className="work-token">{ws[0].token ?? ''}</b><span><strong>{ws[0].name}</strong>{ws.map((w) => <span key={w.id} className="work-line">{w.what}{w.detail && `, ${w.detail.toLowerCase()}`}{w.inStock === 0 && <em>Out of stock</em>}</span>)}<small>{ws[0].doctor === 'Autopilot' ? 'Ordered' : `${ws[0].doctor},`} {minutes(ws[0].at, now)} min ago</small></span><Link className="button" to={`/patient/${ws[0].fileId}`} aria-label={`Open ${ws[0].name}`}>{lab ? 'Enter results' : 'Hand over'}</Link></li>)}</ul></section> })}
-    <section><h2>{lab ? 'Finished today' : 'Given today'}</h2>{data.done.length ? <div className="scroll"><table><thead><tr><th>{lab ? 'Test' : 'Medicine'}</th><th>{lab ? 'Done' : 'Given'}</th><th>Usual time from order</th><th>{lab ? 'Outside the usual' : 'Packs left'}</th></tr></thead><tbody>{data.done.map((d) => <tr key={d.name}><th scope="row">{d.name}</th><td>{d.n}</td><td>{d.minutes ?? '–'} min</td><td>{lab ? d.outside : d.inStock ?? 'Not counted'}</td></tr>)}</tbody></table></div> : <p>Nothing yet today.</p>}</section></div>
+      <ul className="rows">{list.map((ws) => <li key={ws[0].fileId}><b className="work-token">{ws[0].token ?? ''}</b><span><strong>{ws[0].name}</strong>{ws.map((w) => <span key={w.id} className="work-line">{w.what}{w.detail && (scans ? `: ${w.detail}` : `, ${w.detail.toLowerCase()}`)}{w.inStock === 0 && <em>Out of stock</em>}{w.urgent && <em>Urgent</em>}</span>)}<small>{ws[0].bed && `${ws[0].bed}. `}{ws[0].doctor === 'Autopilot' ? 'Ordered' : `${ws[0].doctor},`} {minutes(ws[0].at, now)} min ago</small></span><Link className="button" to={`/patient/${ws[0].fileId}`} aria-label={`Open ${ws[0].name}`}>{scans ? 'Take and report' : lab ? 'Enter results' : 'Hand over'}</Link></li>)}</ul></section> })}
+    <section><h2>{lab ? 'Finished today' : 'Given today'}</h2>{data.done.length ? <div className="scroll"><table><thead><tr><th>{scans ? 'Scan' : lab ? 'Test' : 'Medicine'}</th><th>{lab ? 'Done' : 'Given'}</th><th>Usual time from order</th><th>{scans ? 'To read first' : lab ? 'Outside the usual' : 'Packs left'}</th></tr></thead><tbody>{data.done.map((d) => <tr key={d.name}><th scope="row">{d.name}</th><td>{d.n}</td><td>{d.minutes ?? '–'} min</td><td>{lab ? d.outside : d.inStock ?? 'Not counted'}</td></tr>)}</tbody></table></div> : <p>Nothing yet today.</p>}</section></div>
 }

@@ -14,6 +14,13 @@ export const TESTS: Record<string, { name: string; lines: Line[] }> = {
   dengue: { name: 'Dengue rapid test', lines: [{ name: 'Dengue NS1', options: ['Negative', 'Positive'], usual: 'Negative' }] },
 }
 
+// Scans the imaging department can do. `rays` are the ones to avoid in pregnancy; `sample` is the demo's drawing.
+export const SCANS: Record<string, { name: string; rays: boolean; sample: 'chest' | 'bone' | 'spine' | 'ultrasound' | 'head' }> = {
+  'xray-chest': { name: 'Chest X-ray', rays: true, sample: 'chest' }, 'xray-hand': { name: 'Hand or wrist X-ray', rays: true, sample: 'bone' }, 'xray-leg': { name: 'Leg or knee X-ray', rays: true, sample: 'bone' }, 'xray-spine': { name: 'Back X-ray', rays: true, sample: 'spine' },
+  'us-abdomen': { name: 'Abdomen ultrasound', rays: false, sample: 'ultrasound' }, 'us-pregnancy': { name: 'Pregnancy ultrasound', rays: false, sample: 'ultrasound' }, 'us-heart': { name: 'Heart ultrasound (echo)', rays: false, sample: 'ultrasound' },
+  'ct-head': { name: 'Head CT', rays: true, sample: 'head' }, 'ct-chest': { name: 'Chest CT', rays: true, sample: 'chest' }, 'mri-head': { name: 'Head MRI', rays: false, sample: 'head' }, 'mri-spine': { name: 'Back MRI', rays: false, sample: 'spine' },
+}
+
 export type Result = { name: string; value: string; unit: string; usual: string; outside: boolean }
 
 /** Checks each line and marks the values outside the usual range. Returns null if a line is missing or isn't valid. */

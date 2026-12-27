@@ -1,13 +1,14 @@
 import type { Express, Request } from 'express'
 import { z } from 'zod'
 import { requireRole } from './auth.ts'
-import { HOUSE } from './duty.ts'
+import { HOUSE, only } from './duty.ts'
 import { pool } from './db.ts'
 import { findPerson } from './people.ts'
 import { background, broadcast, refreshPatient } from './realtime.ts'
 import { openFile } from './records.ts'
 import { tellUser } from './tell.ts'
 import * as theatre from './theatre.ts'
+import { TESTS } from './tests.ts'
 import { emergencyList, triage, triageBody } from './triage.ts'
 import * as visitors from './visitors.ts'
 import * as wards from './wards.ts'
@@ -60,6 +61,14 @@ export function wardRoutes(app: Express) {
   onStay('cancel', (req, s) => wards.cancelRequest(req.user, s))
   onStay('take-over', (req, s) => wards.takeOver(req.user, s))
   onStay('medicines', async (req, s) => { const warning = await wards.orderMedicine(req.user, s, wards.medicineBody.parse(req.body)); return { saved: !warning, warning } })
+  onStay('tests', (req, s) => wards.orderWardTests(req.user, s, z.object({ tests: z.array(z.string().refine((t) => t in TESTS, 'That test isn’t on the list.')).min(1, 'Choose a test.').max(20) }).parse(req.body).tests))
+  app.post('/api/care/ward-medicines/:id/ask', care, async (req, res) => { await wards.askForMore(req.user, id.parse(req.params.id)); await changed(); res.json({}) })
+  app.post('/api/care/ward-supplies/:id', doctor, async (req, res) => {
+    await only(req.user, 'pharmacy', 'Only the pharmacy can do this.')
+    await wards.sendToWard(req.user, id.parse(req.params.id), wards.supplyBody.parse(req.body))
+    await changed()
+    res.json({})
+  })
   onStay('tasks', (req, s) => wards.addTask(req.user, s, wards.taskBody.parse(req.body)))
   onStay('notes', (req, s) => wards.addStayNote(req.user, s, wards.stayNoteBody.parse(req.body)))
   onStay('leave', async (req, s) => {

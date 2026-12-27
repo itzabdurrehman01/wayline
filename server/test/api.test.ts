@@ -125,18 +125,18 @@ test('the patient hears live when it is their turn', async () => {
 })
 
 test('administrators can add a department, queue and staff member', async () => {
-  const dep = await call('admin', 'POST', '/api/admin/departments', { name: 'Imaging', location: 'Basement', color: '#7A4FBF', selfJoin: false })
-  const q = await call('admin', 'POST', '/api/admin/queues', { departmentId: dep.body.id, name: 'X-ray', prefix: 'x', dailyLimit: 50, minutes: 8, rooms: [{ name: 'X-ray 1' }] })
+  const dep = await call('admin', 'POST', '/api/admin/departments', { name: 'Skin clinic', location: 'Basement', color: '#7A4FBF', selfJoin: false })
+  const q = await call('admin', 'POST', '/api/admin/queues', { departmentId: dep.body.id, name: 'Skin', prefix: 'y', dailyLimit: 50, minutes: 8, rooms: [{ name: 'X-ray 1' }] })
   assert.equal(q.status, 201)
   const person = await call('admin', 'POST', '/api/admin/staff', { name: 'Xan Ray', email: 'xray@demo.test', password: DEMO_PASSWORD, role: 'staff', queueIds: [q.body.id] })
   assert.equal(person.status, 201)
-  assert.equal((await call('admin', 'GET', '/api/admin/overview')).body.queues.length, 7)
+  assert.equal((await call('admin', 'GET', '/api/admin/overview')).body.queues.length, 8)
   // Put things back, which also covers removing all three.
   assert.equal((await call('admin', 'DELETE', `/api/admin/departments/${dep.body.id}`)).status, 409)
   assert.equal((await call('admin', 'DELETE', `/api/admin/queues/${q.body.id}`)).status, 200)
   assert.equal((await call('admin', 'DELETE', `/api/admin/departments/${dep.body.id}`)).status, 200)
   assert.equal((await call('admin', 'DELETE', `/api/admin/staff/${person.body.id}`)).status, 200)
-  assert.equal((await call('admin', 'GET', '/api/admin/overview')).body.queues.length, 6)
+  assert.equal((await call('admin', 'GET', '/api/admin/overview')).body.queues.length, 7)
 })
 
 test('wait estimates grow with the line and shrink with more rooms', () => {

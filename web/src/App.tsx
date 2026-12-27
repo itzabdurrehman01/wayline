@@ -17,6 +17,7 @@ import { BloodBank } from './Blood.tsx'
 import { BillPage, Cashier, MoneyReport, Prices, PrintBill } from './Billing.tsx'
 import { Reach } from './Reach.tsx'
 import { NurseStation, PatientPage, PrintSummary } from './Record.tsx'
+import { PublicLetter, StaffLetter } from './Scans.tsx'
 import { Security } from './Security.tsx'
 import { DataPrivacy, System } from './System.tsx'
 import { Rota } from './Rota.tsx'
@@ -59,6 +60,7 @@ export function App() {
       <Route path="/credits" element={<PublicCredits />} />
       <Route path="/my/*" element={<Suspense fallback={<main className="center"><p>Loading…</p></main>}><My /></Suspense>} />
       <Route path="/tour" element={<Tour />} />
+      <Route path="/referral/:code" element={<PublicLetter />} />
       <Route path="/track/:code" element={<Track />} />
       <Route path="/kiosk/:code" element={<Kiosk />} />
       <Route path="/display/:id" element={<Display />} />
@@ -182,7 +184,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const wards = nurse || doctor ? [['/wards', 'Beds and patients'], ['/monitors', 'Bedside monitors'], ['/maternity', 'Maternity'], ['/vaccines', 'Child vaccinations'], ['/theatres', 'Operating theatres']] : []
   // The work of this job, first in the menu and on the first page.
   const work = [...(user.role === 'reception' ? [['/arrivals', 'Today’s bookings']] : []), ...(desk ? [['/questions', 'Patient questions']] : []), ...(nurse ? [['/round', 'Your round']] : []), ...(nurse || user.portal === 'emergency' ? [['/board', 'Emergency board']] : []),
-    ...(doctor ? [['/results', 'Results to read'], ['/repeats', 'Medicines asked for']] : []), ...(works('lab') ? [['/worklist', 'Tests to do']] : works('pharmacy') ? [['/worklist', 'Medicines to prepare']] : []), ...(cashier ? [['/books', 'Your books']] : []), ...(support ? [['/machines', 'Machine history']] : [])]
+    ...(doctor ? [['/results', 'Results to read'], ['/repeats', 'Medicines asked for']] : []), ...(works('lab') ? [['/worklist', 'Tests to do']] : works('imaging') ? [['/worklist', 'Scans to do']] : works('pharmacy') ? [['/worklist', 'Medicines to prepare']] : []), ...(cashier ? [['/books', 'Your books']] : []), ...(support ? [['/machines', 'Machine history']] : [])]
   const house = [['/on-duty', 'Who’s on duty'], ['/rota', 'Rota'], ['/jobs', 'Repairs and cleaning'], ...(user.role === 'admin' || works('pharmacy') ? [['/stock', 'Medicine stock']] : []), ...(works('lab') ? [['/blood', 'Blood bank']] : []), ...(nurse || support || user.role === 'reception' ? [['/ambulances', 'Ambulances']] : [])]
   const places = [{ to: '/home', name: 'Today', group: 'Your portal' }, ...work.map(([to, name]) => ({ to, name, group: 'Your work' })), ...house.map(([to, name]) => ({ to, name, group: 'Hospital' })), ...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...wards.map(([to, name]) => ({ to, name, group: 'Wards' })), ...(desk ? [{ to: '/visitors', name: 'Visitor passes', group: 'Entrance' }] : []), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: place(q) })), { to: '/profile', name: 'Your profile', group: 'Your account' },
     ...queues.map((q) => ({ to: `/queue/${q.id}/poster`, name: `${q.name} poster`, group: 'Check-in posters' })), ...departments.map((d) => ({ to: `/display/${d.departmentId}`, name: `${place(d)} screen`, group: 'Waiting-room screens' }))]
@@ -233,6 +235,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
             <Route path="/wards/:id" element={<WardPage user={user} />} />
             <Route path="/stay/:id" element={<StayPage user={user} />} />
             <Route path="/stay/:id/letter" element={<DischargeLetter />} />
+            <Route path="/letter/:id" element={<StaffLetter />} />
             <Route path="/maternity" element={<Maternity />} />
             <Route path="/vaccines" element={<Vaccines />} />
             <Route path="/monitors" element={<MonitorBoard />} />

@@ -39,7 +39,7 @@ export async function enterDemo(role: string): Promise<User> {
   return res.user
 }
 
-export type PortalKey = 'patient' | 'reception' | 'nurse' | 'doctor' | 'emergency' | 'lab' | 'pharmacy' | 'cashier' | 'support' | 'admin'
+export type PortalKey = 'patient' | 'reception' | 'nurse' | 'doctor' | 'emergency' | 'lab' | 'imaging' | 'pharmacy' | 'cashier' | 'support' | 'admin'
 export type PortalInfo = { key: PortalKey; name: string; urdu: string; does: string; hello: string; can: string[]; color: string; icon: IconName }
 /** Each portal's name, colour and introduction. The server decides who may open which. */
 export const PORTALS: PortalInfo[] = [
@@ -55,6 +55,8 @@ export const PORTALS: PortalInfo[] = [
     can: ['See patients in order of danger', 'Know when an ambulance is coming', 'Find a free bed at once', 'Open the file in an emergency'] },
   { key: 'lab', name: 'Laboratory', urdu: 'لیبارٹری', does: 'Do the tests, send results, match blood', color: '#b3246b', icon: 'flask', hello: 'Results reach the doctor the moment you save them.',
     can: ['See what was ordered, and why', 'Mark values outside the usual range', 'Match and give out blood', 'Report a broken machine'] },
+  { key: 'imaging', name: 'X-ray and scans', urdu: 'ایکسرے اور اسکین', does: 'Take scans, write reports, send the pictures', color: '#00677f', icon: 'scan', hello: 'The picture and the answer, sent together.',
+    can: ['See what the doctor wants to know', 'Take urgent scans first', 'Send pictures with the report', 'Be warned before X-rays in pregnancy'] },
   { key: 'pharmacy', name: 'Pharmacy', urdu: 'فارمیسی', does: 'Prepare medicines and keep the shelves full', color: '#5b6f0e', icon: 'pill', hello: 'Medicines ready before the patient arrives.',
     can: ['Prepare from the doctor’s list', 'Use the oldest packs first', 'See what is running low', 'Order from suppliers'] },
   { key: 'cashier', name: 'Billing', urdu: 'بلنگ', does: 'Take payments and count the drawer', color: '#7d4a10', icon: 'receipt', hello: 'Every rupee accounted for.',
@@ -69,7 +71,7 @@ export const portalOf = (key?: string) => PORTALS.find((p) => p.key === key)
 const ICONS = {
   heart: 'M12 20S4 15 4 9a4.2 4.2 0 0 1 8-2 4.2 4.2 0 0 1 8 2c0 6-8 11-8 11Z', desk: 'M3 13h18M5 13v7M19 13v7M8 13V9a4 4 0 0 1 8 0v4M12 5V3', pulse: 'M2 12h5l2.5-7 5 14L17 12h5',
   stethoscope: 'M6 3v6a4 4 0 0 0 8 0V3M4.5 3H7M13 3h2.5M10 13v2a5 5 0 0 0 10 0v-1M20 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', siren: 'M6 18v-5a6 6 0 0 1 12 0v5M4 21h16M4 18h16M12 4V2M4.5 7 3 5.8M19.5 7 21 5.800', flask: 'M9 3h6M10 3v6l-5.500 9a2 2 0 0 0 1.700 3h11.600a2 2 0 0 0 1.700-3L14 9V3M7.500 15h9',
-  pill: 'm10.500 20.500 10-10a4.950 4.950 0 0 0-7-7l-10 10a4.950 4.950 0 0 0 7 7ZM8.500 8.500l7 7', receipt: 'M6 2h12v20l-3-2-3 2-3-2-3 2ZM9 7h6M9 11h6M9 15h3', wrench: 'M14.500 6.500a4.500 4.500 0 0 1 6-1.200l-3 3 .5 2 2 .5 3-3a4.500 4.500 0 0 1-6.500 5.400L8 21a2.100 2.100 0 0 1-3-3l7.800-8.500a4.500 4.500 0 0 1 1.700-3Z', building: 'M4 21V5l8-3 8 3v16M2 21h20M12 7v4M10 9h4M9 21v-5h6v5',
+  scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 6v12M8 9.500c2.500-1 5.500-1 8 0M8 13c2.500-1 5.500-1 8 0M9 16.200c2-.700 4-.700 6 0', pill: 'm10.500 20.500 10-10a4.950 4.950 0 0 0-7-7l-10 10a4.950 4.950 0 0 0 7 7ZM8.500 8.500l7 7', receipt: 'M6 2h12v20l-3-2-3 2-3-2-3 2ZM9 7h6M9 11h6M9 15h3', wrench: 'M14.500 6.500a4.500 4.500 0 0 1 6-1.200l-3 3 .5 2 2 .5 3-3a4.500 4.500 0 0 1-6.500 5.400L8 21a2.100 2.100 0 0 1-3-3l7.800-8.500a4.500 4.500 0 0 1 1.700-3Z', building: 'M4 21V5l8-3 8 3v16M2 21h20M12 7v4M10 9h4M9 21v-5h6v5',
   home: 'M3 11 12 3l9 8M5 9.500V21h14V9.500M10 21v-6h4v6', queue: 'M4 6h16M4 12h11M4 18h7M18 15v6M15 18h6', bed: 'M3 5v14M3 14h18v5M21 14v-2a3 3 0 0 0-3-3h-7v5M7 11.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3Z', scissors: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM20 4 8.100 15.900M14.500 14.500 20 20M8.100 8.100 12 12',
   calendar: 'M4 6h16v15H4ZM4 10h16M8 3v4M16 3v4', box: 'm3 7 9-4 9 4v10l-9 4-9-4ZM3 7l9 4 9-4M12 11v10', drop: 'M12 3s7 7 7 12a7 7 0 0 1-14 0c0-5 7-12 7-12Z', van: 'M2 6h12v11H2ZM14 10h4l4 4v3h-8M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM17.500 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 9v4M6 11h4', chart: 'M4 4v16h16M8 16v-4M12 16V8M16 16v-6', money: 'M2 6h20v12H2ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM5.500 12h.01M18.500 12h.01',
   chat: 'M4 4h16v12H9l-5 4Z', shield: 'M12 2 4 5v6c0 5 3.500 9 8 11 4.500-2 8-6 8-11V5Z', gear: 'M12 15.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7ZM12 2v3M12 19v3M2 12h3M19 12h3M4.900 4.900 7 7M17 17l2.100 2.100M4.900 19.100 7 17M17 7l2.100-2.100', bell: 'M6 17V10a6 6 0 0 1 12 0v7l2 2H4ZM10 21h4', user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-4 3.500-6 8-6s8 2 8 6', screen: 'M3 4h18v12H3ZM8 20h8M12 16v4', badge: 'M5 5h14v16H5ZM9 5V3h6v2M12 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8.500 18c.5-2 2-2.500 3.500-2.500s3 .5 3.500 2.500',

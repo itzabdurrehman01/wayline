@@ -4,10 +4,11 @@ import { randomBytes } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { hashPassword } from './auth.ts'
 import { migrate, pool, tx, type Db } from './db.ts'
+import { seedScans } from './demo-scans.ts'
 import { seedHouse } from './demo-house.ts'
 import { seedWards } from './demo-wards.ts'
 import { seedHistory } from './history.ts'
-import { TESTS } from './tests.ts'
+import { SCANS, TESTS } from './tests.ts'
 
 export const DEMO_PASSWORD = 'demo-pass-123'
 
@@ -37,7 +38,7 @@ const PEOPLE = [
 ]
 
 const PRICES: Record<string, Record<string, number>> = {
-  test: { 'blood-count': 30000, sugar: 15000, hba1c: 45000, kidney: 37500, liver: 37500, cholesterol: 35000, thyroid: 55000, urine: 12500, dengue: 47500 },
+  test: { 'blood-count': 30000, sugar: 15000, hba1c: 45000, kidney: 37500, liver: 37500, cholesterol: 35000, thyroid: 55000, urine: 12500, dengue: 47500, 'xray-chest': 60000, 'xray-hand': 50000, 'xray-leg': 60000, 'xray-spine': 80000, 'us-abdomen': 150000, 'us-pregnancy': 150000, 'us-heart': 350000, 'ct-head': 600000, 'ct-chest': 900000, 'mri-head': 1500000, 'mri-spine': 1500000 },
   medicine: { 'Paracetamol 500 mg': 6250, 'Saline nasal spray': 12000, 'Ferrous sulfate 200 mg': 15500, 'Metformin 500 mg': 22250, 'Amlodipine 5 mg': 18500, 'Ibuprofen 400 mg': 9750 },
   other: { 'Wound dressing': 37500, 'Medical certificate': 25000, 'Wheelchair for the day': 20000, 'ECG': 87500 },
 }
@@ -46,7 +47,7 @@ async function seedPrices(db: Db) {
   if ((await db.query(`SELECT 1 FROM services UNION ALL SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'admin@demo.test') LIMIT 1`)).rowCount) return
   await db.query(`INSERT INTO services (kind, ref, name, price) SELECT 'consultation', q.id::text, q.name, CASE q.prefix WHEN 'C' THEN 150000 ELSE 100000 END FROM queues q JOIN departments d ON d.id = q.department_id WHERE d.kind = 'clinic' AND q.archived_at IS NULL`)
   for (const [kind, list] of Object.entries(PRICES)) for (const [name, price] of Object.entries(list)) await db.query(
-    'INSERT INTO services (kind, ref, name, price) VALUES ($1, $2, $3, $4)', [kind, kind === 'test' ? name : name.toLowerCase(), kind === 'test' ? TESTS[name].name : name, price])
+    'INSERT INTO services (kind, ref, name, price) VALUES ($1, $2, $3, $4)', [kind, kind === 'test' ? name : name.toLowerCase(), kind === 'test' ? (TESTS[name] ?? SCANS[name]).name : name, price])
   await db.query(`INSERT INTO payers (name, percent) VALUES ('Khidmat Health Plan (invented)', 80), ('Mehrabad Mills staff plan (invented)', 100) ON CONFLICT DO NOTHING`)
 }
 
@@ -81,6 +82,7 @@ export async function seed() {
       await seedUrdu(db)
       await seedWards(db, hash)
       await seedHouse(db, hash)
+      await seedScans(db, hash)
       return false
     }
     for (const d of DEPARTMENTS) {
@@ -103,6 +105,7 @@ export async function seed() {
     await seedUrdu(db)
     await seedWards(db, hash)
     await seedHouse(db, hash)
+    await seedScans(db, hash)
     return true
   })
 }

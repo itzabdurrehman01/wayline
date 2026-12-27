@@ -7,7 +7,7 @@ import { HttpError } from './errors.ts'
 import { NUMBER } from './files.ts'
 import { openFile } from './records.ts'
 import { IN_STOCK } from './stock.ts'
-import { TESTS } from './tests.ts'
+import { SCANS, TESTS } from './tests.ts'
 import { TARGETS } from './triage.ts'
 import { wardWork } from './wards.ts'
 
@@ -35,9 +35,13 @@ export async function resultsInbox(user: User) {
     `SELECT o.id, o.test, o.done_at AS "doneAt", o.corrected_at IS NOT NULL AS corrected, o.read_at AS "readAt", f.name, ${NUMBER} AS number, o.results @> '[{"outside": true}]' AS outside
      FROM lab_orders o JOIN visits v ON v.id = o.visit_id JOIN patient_files f ON f.id = v.file_id WHERE o.by_id = $1 AND o.status = 'done' AND f.erased_at IS NULL
        AND (o.read_at IS NULL AND o.done_at > now() - interval '14 days' OR o.read_at > now() - interval '3 days') ORDER BY o.read_at IS NOT NULL, outside DESC, coalesce(o.corrected_at, o.done_at) LIMIT 80`, [user.id])
-  const waiting = await rows(`SELECT o.id, o.test, o.at, f.name FROM lab_orders o JOIN visits v ON v.id = o.visit_id JOIN patient_files f ON f.id = v.file_id WHERE o.by_id = $1 AND o.status = 'ordered' AND v.day >= current_date - 1 ORDER BY o.id LIMIT 30`, [user.id])
+  const waiting = await rows(`SELECT o.id, o.test, o.at, f.name FROM lab_orders o JOIN visits v ON v.id = o.visit_id JOIN patient_files f ON f.id = v.file_id WHERE o.by_id = $1 AND o.status = 'ordered' AND o.at::date >= current_date - 1 ORDER BY o.id LIMIT 30`, [user.id])
+  const scans = await rows(
+    `SELECT o.id, o.scan, o.done_at AS "doneAt", o.at, o.status = 'done' AS done, o.corrected_at IS NOT NULL AS corrected, o.read_at AS "readAt", o.attention, f.name, ${NUMBER} AS number
+     FROM scan_orders o JOIN visits v ON v.id = o.visit_id JOIN patient_files f ON f.id = v.file_id WHERE o.by_id = $1 AND f.erased_at IS NULL
+       AND (o.status = 'ordered' AND o.at > now() - interval '2 days' OR o.status = 'done' AND (o.read_at IS NULL AND o.done_at > now() - interval '14 days' OR o.read_at > now() - interval '3 days')) ORDER BY o.attention DESC, coalesce(o.corrected_at, o.done_at, o.at) LIMIT 80`, [user.id])
   const named = (r: { test: string }) => ({ ...r, test: testName(r.test) })
-  return { results: found.map(named), waiting: waiting.map(named) }
+  return { results: found.map(named), waiting: waiting.map(named), scans: scans.map((s) => ({ ...s, scan: SCANS[s.scan]?.name ?? s.scan })) }
 }
 export async function openResult(user: User, orderId: number) {
   const [o] = await rows(`SELECT o.id, o.results, o.note, v.file_id FROM lab_orders o JOIN visits v ON v.id = o.visit_id WHERE o.id = $1 AND o.by_id = $2 AND o.status = 'done'`, [orderId, user.id])
@@ -67,23 +71,36 @@ export async function emergencyBoard(user: User) {
 
 /** Laboratory and pharmacy: everything ordered today for the queues this person works in. */
 export async function serviceWork(user: User) {
-  const lab = await worksIn(user, 'lab'), pharmacy = await worksIn(user, 'pharmacy')
-  if (!lab && !pharmacy) throw new HttpError(403, 'This list is for the laboratory and the pharmacy.')
+  const [lab, imaging, pharmacy] = await Promise.all([worksIn(user, 'lab'), worksIn(user, 'imaging'), worksIn(user, 'pharmacy')])
+  if (!lab && !imaging && !pharmacy) throw new HttpError(403, 'This list is for the laboratory, imaging and the pharmacy.')
   const list = (table: string, columns: string, kind: string) => rows(
     `SELECT p.id, v.file_id AS "fileId", v.patient_name AS name, p.at, ${by('p.by_id')} AS doctor, ${columns}, t.token, coalesce(t.place, 'later') AS place
      FROM ${table} p JOIN visits v ON v.id = p.visit_id
      LEFT JOIN LATERAL (SELECT ${TOKEN} AS token, CASE WHEN t.status IN ('called', 'serving') THEN 'now' WHEN t.checked_in_at IS NOT NULL THEN 'here' ELSE 'coming' END AS place
        FROM tickets t JOIN queues q ON q.id = t.queue_id JOIN staff_queues s ON s.queue_id = q.id AND s.user_id = $1 WHERE t.visit_id = v.id AND t.status IN ('waiting', 'called', 'serving', 'skipped') LIMIT 1) t ON true
-     WHERE p.status = 'ordered' AND v.day = current_date AND EXISTS (SELECT 1 FROM staff_queues s JOIN queues q ON q.id = s.queue_id JOIN departments d ON d.id = q.department_id WHERE s.user_id = $1 AND d.kind = '${kind}' AND (q.id = ANY(v.route) OR EXISTS (SELECT 1 FROM tickets x WHERE x.visit_id = v.id AND x.queue_id = q.id)))
+     WHERE p.status = 'ordered' AND p.ticket_id IS NOT NULL AND v.day = current_date AND EXISTS (SELECT 1 FROM staff_queues s JOIN queues q ON q.id = s.queue_id JOIN departments d ON d.id = q.department_id WHERE s.user_id = $1 AND d.kind = '${kind}' AND (q.id = ANY(v.route) OR EXISTS (SELECT 1 FROM tickets x WHERE x.visit_id = v.id AND x.queue_id = q.id)))
      ORDER BY array_position(ARRAY['now', 'here', 'coming', 'later'], coalesce(t.place, 'later')), p.id LIMIT 120`, [user.id])
-  if (lab) {
-    const [work, done] = await Promise.all([list('lab_orders', 'p.test AS what', 'lab'),
-      rows(`SELECT test, count(*)::int AS n, round(extract(epoch FROM percentile_cont(0.5) WITHIN GROUP (ORDER BY done_at - at)) / 60)::int AS minutes, count(*) FILTER (WHERE results @> '[{"outside": true}]')::int AS outside FROM lab_orders WHERE status = 'done' AND done_at >= current_date GROUP BY test ORDER BY n DESC`)])
-    return { kind: 'lab' as const, work: work.map((w) => ({ ...w, what: testName(w.what) })), done: done.map((d) => ({ ...d, name: testName(d.test) })) }
+  // People in bed don't stand in a queue: someone goes to them, or takes packs to the ward.
+  const BED = `coalesce((SELECT w.name || ', ' || b.name FROM bed_uses u JOIN beds b ON b.id = u.bed_id JOIN wards w ON w.id = b.ward_id WHERE u.stay_id = s.id AND u.to_at IS NULL), 'Waiting for a bed') AS bed`
+  const onWard = (table: string, columns: string) => rows(
+    `SELECT p.id, v.file_id AS "fileId", v.patient_name AS name, p.at, ${by('p.by_id')} AS doctor, ${columns}, NULL AS token, 'ward' AS place, ${BED} FROM ${table} p JOIN visits v ON v.id = p.visit_id JOIN stays s ON s.id = p.stay_id WHERE p.status = 'ordered' ORDER BY p.at LIMIT 60`)
+  if (imaging && !lab) {
+    const [work, ward, done] = await Promise.all([list('scan_orders', 'p.scan AS what, p.question AS detail, p.urgent', 'imaging'), onWard('scan_orders', 'p.scan AS what, p.question AS detail, p.urgent'),
+      rows(`SELECT scan, count(*)::int AS n, round(extract(epoch FROM percentile_cont(0.5) WITHIN GROUP (ORDER BY done_at - at)) / 60)::int AS minutes, count(*) FILTER (WHERE attention)::int AS outside FROM scan_orders WHERE status = 'done' AND done_at >= current_date GROUP BY scan ORDER BY n DESC`)])
+    const scanName = (key: string) => SCANS[key]?.name ?? key
+    return { kind: 'imaging' as const, work: [...ward, ...work].map((w) => ({ ...w, what: scanName(w.what) })), done: done.map((d) => ({ ...d, name: scanName(d.scan) })) }
   }
-  const [work, done] = await Promise.all([list('prescriptions', `p.medicine || ', ' || p.dose AS what, p.how_often AS detail, ${IN_STOCK} AS "inStock"`, 'pharmacy'),
+  if (lab) {
+    const [work, ward, done] = await Promise.all([list('lab_orders', 'p.test AS what', 'lab'), onWard('lab_orders', 'p.test AS what'),
+      rows(`SELECT test, count(*)::int AS n, round(extract(epoch FROM percentile_cont(0.5) WITHIN GROUP (ORDER BY done_at - at)) / 60)::int AS minutes, count(*) FILTER (WHERE results @> '[{"outside": true}]')::int AS outside FROM lab_orders WHERE status = 'done' AND done_at >= current_date GROUP BY test ORDER BY n DESC`)])
+    return { kind: 'lab' as const, work: [...ward, ...work].map((w) => ({ ...w, what: testName(w.what) })), done: done.map((d) => ({ ...d, name: testName(d.test) })) }
+  }
+  const [supplies, work, done] = await Promise.all([
+    rows(`SELECT x.id, s.file_id AS "fileId", f.name, x.asked_at AS at, ${by('x.asked_by')} AS who, p.medicine || ', ' || p.dose AS what, CASE WHEN p.gap_hours IS NULL THEN cardinality(p.times) || ' a day' ELSE 'When needed' END AS detail, p.allergy_reason AS "allergyReason", ${IN_STOCK} AS "inStock", ${BED}
+          FROM ward_supplies x JOIN ward_medicines p ON p.id = x.medicine_id JOIN stays s ON s.id = p.stay_id JOIN patient_files f ON f.id = s.file_id WHERE x.status = 'asked' ORDER BY x.asked_at LIMIT 80`),
+    list('prescriptions', `p.medicine || ', ' || p.dose AS what, p.how_often AS detail, ${IN_STOCK} AS "inStock"`, 'pharmacy'),
     rows(`SELECT p.medicine AS name, count(*)::int AS n, round(extract(epoch FROM percentile_cont(0.5) WITHIN GROUP (ORDER BY p.handled_at - p.at)) / 60)::int AS minutes, ${IN_STOCK} AS "inStock" FROM prescriptions p WHERE p.status = 'given' AND p.handled_at >= current_date GROUP BY p.medicine ORDER BY n DESC LIMIT 12`)])
-  return { kind: 'pharmacy' as const, work, done }
+  return { kind: 'pharmacy' as const, work, done, supplies }
 }
 
 /** Reception: every booking today, in every clinic. */

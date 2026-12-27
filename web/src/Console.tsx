@@ -359,9 +359,10 @@ function Finish({ ticket, here, doctor, onClose, onFinish }: { ticket: Ticket; h
     if (!doctor || !ticket.fileId || ticket.route.length) return
     // Ordered tests and medicines already say where the patient goes next.
     const file = await api<PatientFile>(`/care/files/${ticket.fileId}`)
+    const { scans } = await api<{ scans: { ticketId: number | null; status: string }[] }>(`/care/files/${ticket.fileId}/scans`)
     const at = d.find((x) => x.queues.some((q) => q.id === here))?.branchId
     const stop = (kind: string) => d.find((x) => x.kind === kind && x.branchId === at)?.queues[0]?.id
-    const wanted = [file.orders?.some((o) => o.ticketId === ticket.id && o.status === 'ordered') && stop('lab'), file.prescriptions?.some((p) => p.ticketId === ticket.id && p.status === 'ordered') && stop('pharmacy')].filter((x) => typeof x === 'number')
+    const wanted = [file.orders?.some((o) => o.ticketId === ticket.id && o.status === 'ordered') && stop('lab'), scans.some((s) => s.ticketId === ticket.id && s.status === 'ordered') && stop('imaging'), file.prescriptions?.some((p) => p.ticketId === ticket.id && p.status === 'ordered') && stop('pharmacy')].filter((x) => typeof x === 'number')
     setRoute((r) => r.length ? r : wanted)
   }).catch((e) => setError(e.message)) }, [])
   // Patients are only sent on within the building they're in.

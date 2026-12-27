@@ -203,7 +203,7 @@ const DepartmentForm = ({ item, branches, ...p }: FormProps & { item?: Dept; bra
     <label>Name<input name="name" required defaultValue={item?.name} /></label>
     <label>Location<input name="location" required placeholder="Second floor" defaultValue={item?.location} /></label>
     <label>Line colour<input name="color" type="color" defaultValue={item?.color ?? '#7a4fbf'} /></label>
-    <label>What it does<select name="kind" defaultValue={item?.emergency ? 'emergency' : item?.kind ?? 'clinic'}><option value="clinic">Doctors see patients</option><option value="emergency">Emergency, sickest first</option><option value="lab">Tests</option><option value="pharmacy">Medicines</option></select><small>This decides which part of a patient’s file its staff can open.</small></label>
+    <label>What it does<select name="kind" defaultValue={item?.emergency ? 'emergency' : item?.kind ?? 'clinic'}><option value="clinic">Doctors see patients</option><option value="emergency">Emergency, sickest first</option><option value="lab">Tests</option><option value="imaging">X-ray and scans</option><option value="pharmacy">Medicines</option></select><small>This decides which part of a patient’s file its staff can open.</small></label>
     <label className="check"><input name="selfJoin" type="checkbox" defaultChecked={item?.selfJoin} /><span>Patients can join from the app or kiosk<small>Not for emergency, where people come to the door.</small></span></label>
   </Editor>
 )

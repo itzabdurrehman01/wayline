@@ -8,6 +8,7 @@ import { Appointments, Book, Doctors } from './Doctors.tsx'
 import { HomePage } from './HomePage.tsx'
 import { BillPage, Bills, Prices } from './Money.tsx'
 import { RecordPage, VisitPage } from './Record.tsx'
+import { MyLetter } from './Scans.tsx'
 import { patientToken, SessionProvider, useSession } from './session.tsx'
 import './my.css'
 
@@ -24,7 +25,7 @@ function Frame() {
   const { language, member, visit, online, alert, dismiss, demo } = useSession()
   const saved = (useLocation().state as { saved?: string } | null)?.saved
   // Where each kind of news is read.
-  const ABOUT: Record<string, string> = { answered: '/my/ask', repeatReady: '/my/record/medicines', repeatRefused: '/my/record/medicines', result: '/my/record/results', corrected: '/my/record/results', reminder: '/my/appointments', vaccine: '/my/record/vaccines' }
+  const ABOUT: Record<string, string> = { answered: '/my/ask', repeatReady: '/my/record/medicines', repeatRefused: '/my/record/medicines', result: '/my/record/results', corrected: '/my/record/results', reminder: '/my/appointments', vaccine: '/my/record/vaccines', letters: '/my/record/letters' }
   return (
     <div className="my" lang={language} dir={language === 'ur' ? 'rtl' : 'ltr'}>
       <a className="my-skip" href="#page">{t('Skip to the page')}</a>
@@ -40,6 +41,7 @@ function Frame() {
         <Route path="appointments" element={<Appointments saved={saved} />} />
         <Route path="record" element={<Navigate to="/my/record/results" replace />} />
         <Route path="record/:part" element={<RecordPage />} />
+        <Route path="letters/:id" element={<MyLetter />} />
         <Route path="visits/:id" element={<VisitPage />} />
         <Route path="bills" element={<Bills />} />
         <Route path="bills/:id" element={<BillPage />} />

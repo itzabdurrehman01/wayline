@@ -4,6 +4,7 @@ import type { User } from './auth.ts'
 import { pool, tx } from './db.ts'
 import { addWalkIn, type Change } from './queue.ts'
 import { HttpError } from './errors.ts'
+import { sampleScan } from './demo-scans.ts'
 import { takeStock } from './stock.ts'
 import { readResults, TESTS } from './tests.ts'
 
@@ -53,12 +54,13 @@ export async function sampleVitals(actor: User, visitId: number) {
 }
 
 /** What a sample doctor writes just before finishing. Returns the advice. */
-export async function sampleConsultation(actor: User, ticketId: number, prefix: string, lab: boolean, pharmacy: boolean): Promise<string> {
+export async function sampleConsultation(actor: User, ticketId: number, prefix: string, lab: boolean, pharmacy: boolean, scan = false): Promise<string> {
   const c = pick(CASES.filter((x) => x.queues.includes(prefix)))
   const { rows: [t] } = await pool.query('SELECT visit_id FROM tickets WHERE id = $1', [ticketId])
   await pool.query('INSERT INTO consultations (ticket_id, visit_id, by_id, complaint, notes, diagnosis) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING', [ticketId, t.visit_id, actor.id, c.complaint, c.notes, c.diagnosis])
   if (lab) await pool.query('INSERT INTO lab_orders (visit_id, ticket_id, by_id, test) SELECT $1, $2, $3, unnest($4::text[]) ON CONFLICT DO NOTHING', [t.visit_id, ticketId, actor.id, c.tests])
   if (pharmacy) for (const m of c.medicines) await pool.query('INSERT INTO prescriptions (visit_id, ticket_id, by_id, medicine, dose, how_often, days, note) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [t.visit_id, ticketId, actor.id, ...m])
+  if (scan) await sampleScan(actor, t.visit_id, ticketId)
   return c.advice
 }
 
@@ -80,7 +82,7 @@ export async function sampleDispense(actor: User, ticketId: number) {
   for (const p of rows) {
     const handle = (status: string, note: string) => tx(async (db) => {
       const { rowCount } = await db.query(`UPDATE prescriptions SET status = $2, handled_by = $3, handled_at = now(), handled_note = $4 WHERE id = $1 AND status = 'ordered'`, [p.id, status, actor.id, note])
-      if (rowCount && status === 'given') await takeStock(db, actor, p.medicine, 1, p.id)
+      if (rowCount && status === 'given') await takeStock(db, actor, p.medicine, 1, { prescription: p.id })
     })
     await handle('given', '').catch((e) => { if (!(e instanceof HttpError)) throw e; return handle('not_given', 'Out of stock today') })
   }
