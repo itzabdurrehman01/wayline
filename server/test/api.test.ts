@@ -491,7 +491,7 @@ test('the demo autopilot moves patients along, but not where a visitor is workin
   await fetch(`${base}/api/my/join`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${signToken(guest, 0)}` }, body: JSON.stringify({ queueId: queues.A }) })
   await pool.query(`UPDATE tickets SET joined_at = joined_at - interval '20 minutes' WHERE patient_id = $1`, [guest.id])
   const abandoned = async () => (await pool.query('SELECT status FROM tickets WHERE patient_id = $1', [guest.id])).rows[0].status
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 60; i++) { // it picks its moves at random, so give it plenty of rounds
     await step(pilot)
     await pool.query(`UPDATE tickets SET called_at = called_at - interval '1 minute', started_at = started_at - interval '1 minute'`)
   }
