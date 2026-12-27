@@ -17,6 +17,7 @@ export type Step = Stop & {
   arrival: Arrival | null
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped' | 'done' | 'no_show' | 'cancelled'
   advice: string | null; checkedIn: boolean; queueStatus: string; room: string | null; ahead: number | null; wait: Wait | null
+  emergency: boolean // the sickest go first, so there's no place in line to show
   slot: string | null; early: boolean // booked for this time, and whether it's still to come
 }
 export type Visit = { id: number; code: string; rating: number | null; steps: Step[]; active: Step | null; planned: Stop[] }
@@ -41,7 +42,10 @@ export type Health = {
   prescriptions: { id: number; day: string; today: boolean; medicine: string; dose: string; howOften: string; days: number | null; note: string; status: 'ordered' | 'given' | 'not_given'; handledNote: string }[]
   orders: { id: number; day: string; today: boolean; name: string; results: { name: string; value: string; unit: string; usual: string; outside: boolean }[] | null; note: string; corrected: boolean }[]
   opened: { name: string; at: string; times: number }[]
+  stays: { id: number; from: string; to: string; diagnosis: string; treatment: string; medicines: string; advice: string; doctor: string }[]
 }
+/** Staying on a ward now, or waiting for a bed. */
+export type Stay = { status: 'waiting' | 'in'; ward: string; location: string; bed: string | null; visitFrom: string; visitTo: string; visitors: number }
 
 export type Bill = {
   id: number; day: string; stillHere: boolean; payer: string | null; payerPercent: number | null; total: number; discount: number; unpriced: number; payerShare: number; paid: number; due: number

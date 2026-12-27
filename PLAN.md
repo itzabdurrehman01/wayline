@@ -76,18 +76,20 @@ Wayline starts from one problem: patients wait for hours without knowing when th
 | Video consultation | Follow-ups without travelling | L | A video service | Not started, needs the service |
 | Android app file | Installs without a browser | S | A free Expo account | Settings ready, needs the account |
 
-### Phase 5: Emergency and wards
+### Phase 5: Emergency and wards (live)
 
-| Feature | Why a hospital needs it | Size |
-|---|---|---|
-| Emergency triage in five levels | The sickest go first, with a target time for each level | L |
-| Bed map by ward | See free, occupied and being cleaned at a glance | M |
-| Admission, transfer and discharge | A bed is never given twice | L |
-| Nurse task list and medicine rounds | What is due, what is late, who gave it | L |
-| Shift handover notes | Nothing is lost at 8 pm | S |
-| Operating theatre schedule | Room, surgeon and equipment free at the same time | L |
-| Discharge summary | Goes to the patient and their usual doctor | M |
-| Visitor passes | Visiting hours and limits for each ward | S |
+| Feature | Why a hospital needs it | Size | Status |
+|---|---|---|---|
+| Emergency triage in five levels | The sickest go first, with a target time for each level | L | Live |
+| Bed map by ward | See free, occupied and being cleaned at a glance | M | Live |
+| Admission, transfer and discharge | A bed is never given twice | L | Live |
+| Nurse task list and medicine rounds | What is due, what is late, who gave it | L | Live |
+| Shift handover notes | Nothing is lost at 8 pm | S | Live |
+| Operating theatre schedule | Room, surgeon and equipment free at the same time | L | Live |
+| Discharge summary | Goes to the patient and their usual doctor | M | Live |
+| Visitor passes | Visiting hours and limits for each ward | S | Live |
+
+**Not included:** lab tests ordered from a ward, charges for each ward medicine, and sending the letter to the usual doctor by email. Staff print it, and the patient reads it in the app.
 
 ### Phase 6: Stock, people and equipment
 

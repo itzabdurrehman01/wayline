@@ -3,7 +3,8 @@ import { Link } from 'react-router'
 import { api, dayName, useLive, type Appointment, type Arrival, type Board, type Department, type Identity, type PatientFile, type Ticket, type User } from './api.ts'
 import { QueueWork, Record } from './Record.tsx'
 import { printSlip, Slip, type SlipData } from './Slip.tsx'
-import { lineStyle, useHospital } from './ui.tsx'
+import { TriageForm } from './Triage.tsx'
+import { Level, lineStyle, overdue, useHospital } from './ui.tsx'
 
 const since = (iso: string, now: number) => Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000))
 
@@ -16,6 +17,7 @@ export function Console({ user, id, focus, embedded }: Props) {
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState<Ticket | null>(null)
+  const [assessing, setAssessing] = useState<Ticket | null>(null)
   const [identifying, setIdentifying] = useState<Ticket | null>(null)
   const [moving, setMoving] = useState<Ticket | 'all' | null>(null)
   const [now, setNow] = useState(Date.now)
@@ -55,11 +57,11 @@ export function Console({ user, id, focus, embedded }: Props) {
       <div className="title">
         <div>{embedded ? <h2>{board.name}</h2> : <h1>{board.name}</h1>}<p>{board.department}, {board.location.toLowerCase()}</p></div>
         {!embedded && <Link to={`/queue/${id}/poster`} className="button">Check-in poster</Link>}
-        <label className="inline">Queue is
+        {board.emergency ? <p><strong>Always open.</strong> The sickest are seen first.</p> : <label className="inline">Queue is
           <select value={board.status} disabled={busy} onChange={(e) => run(`/staff/queues/${id}/status`, { status: e.target.value })}>
             <option value="open">Open</option><option value="paused">Paused</option><option value="closed">Closed to new patients</option>
           </select>
-        </label>
+        </label>}
       </div>
       {board.arrival && !embedded && <Presence arrival={board.arrival} busy={busy} onSet={(body) => run(`/staff/queues/${id}/arrival`, body)} />}
       {(problem || error) && <p className="error" role="alert">{problem || error}</p>}
@@ -78,6 +80,7 @@ export function Console({ user, id, focus, embedded }: Props) {
             <div className="sign-person">
               <strong>{current.patientName}</strong>
               <span>{current.status === 'called' ? 'Called, on the way to you' : `With you for ${since(current.startedAt!, now)} min`}</span>
+              {current.level && <span>Level {current.level}</span>}
               {current.priorityReason && <span>Priority: {current.priorityReason}</span>}
             </div>
             <div className="sign-actions">
@@ -110,9 +113,10 @@ export function Console({ user, id, focus, embedded }: Props) {
             {waiting.map((t) => (
               <li key={t.id} className={`${t.checkedIn ? '' : 'away'}${t.id === focus ? ' focus' : ''}`}>
                 <b>{t.token}</b>
-                <span>{t.patientName}{t.slot && <small className="slot">Booked for {t.slot}</small>}{t.priority && <em>Priority: {t.priorityReason}</em>}</span>
+                <span>{t.patientName}{t.slot && <small className="slot">Booked for {t.slot}</small>}{t.priority && <em>Priority: {t.priorityReason}</em>}{board.emergency && <Level level={t.level} />}{board.emergency && overdue(t.level, t.joinedAt, now) > 0 && <em>{t.level ? `${overdue(t.level, t.joinedAt, now)} min past the time to be seen` : 'Needs assessing now'}</em>}</span>
                 <span className="muted">{t.checkedIn ? `${since(t.joinedAt, now)} min` : 'Not here yet'}</span>
                 <span className="acts">
+                  {board.emergency && user.role === 'staff' && <button className={t.level ? 'plain' : ''} aria-label={`Assess ${t.patientName}`} onClick={() => setAssessing(t)}>{t.level ? 'Reassess' : 'Assess'}</button>}
                   {!embedded && user.role !== 'staff' && t.fileId && <button className="plain" aria-label={`Details of ${t.patientName}`} onClick={() => setIdentifying(t)}>Details</button>}
                   {!embedded && board.moveTo.length > 0 && <button className="plain" disabled={busy} aria-label={`Move ${t.patientName} to another queue`} onClick={() => setMoving(t)}>Move</button>}
                   {!t.checkedIn && <button disabled={busy} onClick={() => act(t, 'check-in')}>Check in</button>}
@@ -144,6 +148,7 @@ export function Console({ user, id, focus, embedded }: Props) {
       </div>
       {sending && <Finish ticket={sending} here={id} doctor={user.role === 'staff' && !embedded && board.kind === 'clinic'} onClose={() => setSending(null)}
         onFinish={async (route, advice) => { await act(sending, 'complete', { route, advice }); setSending(null) }} />}
+      {assessing && <TriageForm ticket={{ id: assessing.id, name: assessing.patientName, token: assessing.token, level: assessing.level }} onClose={() => setAssessing(null)} onSaved={() => { setAssessing(null); void reload() }} />}
       {identifying && <Identify ticket={identifying} onClose={() => setIdentifying(null)} onSaved={() => { setIdentifying(null); void reload() }} />}
       {moving && <Move who={moving === 'all' ? `everyone waiting for ${board.name}` : moving.patientName} count={moving === 'all' ? waiting.length : 1} board={board} onClose={() => setMoving(null)}
         onMove={async (to) => { await run(`/staff/queues/${id}/move`, { to, ticketIds: moving === 'all' ? undefined : [moving.id] }); setMoving(null) }} />}
@@ -282,8 +287,8 @@ function WalkIn({ board: here, onAdded }: { board: Board; onAdded: (b: Board) =>
         : <label>Patient name<input name="name" required minLength={2} maxLength={80} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></label>}
       {!known && matches.length > 0 && <div className="matches"><p>Been here before?</p>{matches.map((m) => <button key={m.id} type="button" onClick={() => setKnown(m)}><strong>{m.name}</strong><small>{describe(m)}</small></button>)}</div>}
       <Reach key={sent} />
-      <label className="check"><input type="checkbox" checked={priority} onChange={(e) => setPriority(e.target.checked)} />See before others</label>
-      {priority && <label>Reason<input name="priorityReason" required placeholder="Emergency, elderly, disability" /></label>}
+      {!here.emergency && <label className="check"><input type="checkbox" checked={priority} onChange={(e) => setPriority(e.target.checked)} />See before others</label>}
+      {priority && <label>Reason<input name="priorityReason" required placeholder="Elderly, disability, in pain" /></label>}
       <button className="primary">Add patient</button>
       {message && <p className={message.ok ? 'ok' : 'error'} role="status">{message.text}</p>}
       {message?.slip && <><Slip {...message.slip} /><button type="button" onClick={printSlip}>Print token</button></>}

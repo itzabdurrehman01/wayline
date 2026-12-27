@@ -5,7 +5,7 @@ import { HospitalMap, MapKey } from './HospitalMap.tsx'
 import { Activity, FileViews } from './Insights.tsx'
 
 type Overview = { queues: { id: number; name: string; department: string; color: string; status: string; waiting: number; served: number; noShows: number; averageWait: number | null }[] }
-type Dept = { id: number; name: string; location: string; color: string; selfJoin: boolean; kind: string }
+type Dept = { id: number; name: string; location: string; color: string; selfJoin: boolean; kind: string; emergency: boolean }
 type Hours = { weekday: number; opens: string; closes: string }
 type Booking = { from: string; to: string; minutes: number }
 type Day = { queueId: number; day: string; opens: string | null; closes: string | null; note: string }
@@ -87,7 +87,7 @@ export function Setup({ onChange }: { onChange: () => void }) {
         <thead><tr><th>Name</th><th>Location</th><th>Joining</th><th /></tr></thead>
         <tbody>{setup.departments.map((d) => (
           <tr key={d.id} style={{ '--line': d.color } as React.CSSProperties}>
-            <th scope="row">{d.name}</th><td>{d.location}</td><td>{d.selfJoin ? 'Patients can join' : 'By referral'}</td>
+            <th scope="row">{d.name}</th><td>{d.location}</td><td>{d.emergency ? 'Emergency' : d.selfJoin ? 'Patients can join' : 'By referral'}</td>
             <td><button aria-label={`Edit ${d.name}`} onClick={() => setEditing({ kind: 'department', item: d })}>Edit</button></td>
           </tr>
         ))}</tbody>
@@ -135,7 +135,7 @@ export function Setup({ onChange }: { onChange: () => void }) {
 
 type FormProps = { onClose: () => void; onSaved: () => void }
 
-function Editor({ noun, name, path, id, read, warning, children, onClose, onSaved }: FormProps & {
+export function Editor({ noun, name, path, id, read, warning, children, onClose, onSaved }: FormProps & {
   noun: string; name?: string; path: string; id?: number; read: (f: FormData) => unknown; warning: string; children: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -176,12 +176,12 @@ function Editor({ noun, name, path, id, read, warning, children, onClose, onSave
 
 const DepartmentForm = ({ item, ...p }: FormProps & { item?: Dept }) => (
   <Editor {...p} noun="department" name={item?.name} path="departments" id={item?.id} warning="Past visits keep its name."
-    read={(f) => ({ name: f.get('name'), location: f.get('location'), color: f.get('color'), selfJoin: f.get('selfJoin') === 'on', kind: f.get('kind') })}>
+    read={(f) => ({ name: f.get('name'), location: f.get('location'), color: f.get('color'), selfJoin: f.get('selfJoin') === 'on' && f.get('kind') !== 'emergency', kind: f.get('kind') === 'emergency' ? 'clinic' : f.get('kind'), emergency: f.get('kind') === 'emergency' })}>
     <label>Name<input name="name" required defaultValue={item?.name} /></label>
     <label>Location<input name="location" required placeholder="Second floor" defaultValue={item?.location} /></label>
     <label>Line colour<input name="color" type="color" defaultValue={item?.color ?? '#7a4fbf'} /></label>
-    <label>What it does<select name="kind" defaultValue={item?.kind ?? 'clinic'}><option value="clinic">Doctors see patients</option><option value="lab">Tests</option><option value="pharmacy">Medicines</option></select><small>This decides which part of a patient’s file its staff can open.</small></label>
-    <label className="check"><input name="selfJoin" type="checkbox" defaultChecked={item?.selfJoin} />Patients can join without a referral</label>
+    <label>What it does<select name="kind" defaultValue={item?.emergency ? 'emergency' : item?.kind ?? 'clinic'}><option value="clinic">Doctors see patients</option><option value="emergency">Emergency, sickest first</option><option value="lab">Tests</option><option value="pharmacy">Medicines</option></select><small>This decides which part of a patient’s file its staff can open.</small></label>
+    <label className="check"><input name="selfJoin" type="checkbox" defaultChecked={item?.selfJoin} /><span>Patients can join from the app or kiosk<small>Not for emergency, where people come to the door.</small></span></label>
   </Editor>
 )
 

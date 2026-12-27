@@ -5,9 +5,12 @@
   --line: var(--ink); --boost: 0%; color-scheme: light;
   font: 1.0625rem/1.5 'Atkinson Hyperlegible', sans-serif; color: var(--ink); background: var(--ground);
 }
+/* Screens only: paper always gets the light colours. */
+@media screen {
 :root[data-theme=dark] {
   --ink: #eaf2f3; --soft: #a9c0c6; --ground: #0c1c20; --paper: #14292f; --rule: #2f4a52; --red: #ff9a8f; --hover: #1f3a42;
   --on-ink: #10262b; --mark: #6ea6ff; --data: #5b97f0; --data-soft: #27466f; --boost: 30%; color-scheme: dark;
+}
 }
 * { box-sizing: border-box; }
 body, h1, h2, p, ol, ul, dl, dd { margin: 0; padding: 0; }
@@ -272,3 +275,31 @@ tfoot th, tfoot td { border-top: 3px solid var(--ink); font-weight: 700; } .narr
 .track .row { display: flex; gap: .5rem; } .track[lang=ur] .sign h1 { font-size: 1.7rem; }
 .display [lang=ur] { font-size: .8em; font-weight: 400; line-height: 1.9; } .display .calling [lang=ur] { font-weight: 700; } .display .room small { display: block; } :is(.state, .display-notice) [lang=ur] { display: block; width: fit-content; } .display-tools small { font-size: .95rem; align-self: center; }
 .reach section > p { max-width: 65ch; margin-bottom: .75rem; } .reach .wrap { white-space: normal; min-width: 11rem; } .reach form.row { display: flex; gap: .5rem; } .reach input[lang=ur] { min-width: 15rem; line-height: 2; } .reach h3 { margin-top: 1.5rem; } .reach .check { margin-bottom: .75rem; }
+
+/* Emergency levels. The number and the word carry the meaning; the colour only helps. */
+.level { display: inline-flex; align-items: center; gap: .4rem; font-weight: 700; font-size: .95rem; margin-right: .4rem; } .level b, .levels b { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; font: 900 1rem/1 Overpass, sans-serif; color: #fff; background: var(--lv); }
+.level-1 { --lv: #a8201a; } .level-2 { --lv: #b8430b; } .level-3 { --lv: #ffc93c; } .level-4 { --lv: #1a7a4c; } .level-5 { --lv: #1d5fc4; } .level-3 b { color: var(--night) !important; } .level-0 { color: var(--red); }
+.levels { border: 0; padding: 0; gap: .5rem; } .levels label { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: .75rem; font-weight: 400; border: 1.5px solid var(--rule); border-radius: 8px; padding: .5rem .8rem; cursor: pointer; } .levels input { width: 1.25rem; min-height: 1.25rem; } .levels strong { display: block; } .levels label:has(:checked) { border-color: var(--ink); background: var(--ground); }
+.triaged { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; margin: .75rem 0; } .nurse section { margin-bottom: 2.5rem; } .nurse section ol { margin-bottom: 0; } .nurse li small em { margin: 0; }
+
+/* Wards */
+.wards > section, .wards .pair section, .stay-parts section { margin-bottom: 2.25rem; } .wards h2 { margin-bottom: .75rem; } .wards .heading { margin: 0 0 .75rem; } .wards .heading :is(h1, h2) { margin: 0; } .wards .heading > :last-child:not(:first-child) { margin-left: auto; } .wards > h1 + p { margin: .35rem 0 2rem; }
+.rows li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; background: var(--paper); border-bottom: 1px solid var(--rule); padding: .7rem 1rem; } .rows li > span:first-child { min-width: 0; } .rows strong { display: block; } .rows em { font-style: normal; } .wards > h1 + .pair { margin-top: 1.5rem; } .rows { margin-block: .75rem 1rem; } .rows button { flex: none; }
+.beds { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: .75rem; } .beds li { display: grid; align-content: start; justify-items: start; gap: .1rem; min-height: 8rem; padding: .8rem 1rem; border-radius: 10px; background: var(--paper); border-top: 8px solid #6a4bb5; }
+.beds b { font: 900 1.15rem Overpass, sans-serif; } .beds a { font-weight: 700; } .beds em, .due-list em, .handover em { display: block; font-style: normal; font-weight: 700; color: var(--red); } .beds button { margin-top: .35rem; min-height: 2.5rem; } .beds button.plain { padding-left: 0; }
+.beds .ready { border: 2px dashed var(--soft); border-top: 8px solid var(--soft); background: transparent; } .beds .cleaning { background: color-mix(in oklab, var(--amber) 30%, var(--paper)); border-top-color: var(--amber); } .beds .closed { background: transparent; border: 2px solid var(--rule); border-top-width: 8px; color: var(--soft); } .beds .late { border-top-color: var(--red); }
+.pick { margin: 1rem 0; } .pick h3 { margin-bottom: .5rem; }
+.due-list li { display: grid; grid-template-columns: 5.5rem 1fr auto; gap: .5rem 1rem; align-items: center; background: var(--paper); border-bottom: 1px solid var(--rule); border-left: 8px solid #6a4bb5; padding: .7rem 1rem; } .due-list .late { border-left-color: var(--red); } .due-list time { font: 900 1.1rem/1.2 Overpass, sans-serif; font-variant-numeric: tabular-nums; } .due-list strong { display: block; } .due-list :is(.warning, .row-form) { grid-column: 1 / -1; }
+.handover li { display: grid; grid-template-columns: 1fr 1.2fr 1.6fr; gap: .5rem 1.5rem; background: var(--paper); border-bottom: 1px solid var(--rule); padding: .9rem 1rem; } .handover b { font: 900 1.15rem Overpass, sans-serif; } .handover strong { display: block; }
+.stay-parts { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 2.5rem; margin-top: 1.5rem; } .stay summary { font-weight: 700; color: var(--ink); min-height: 2.75rem; padding: .6rem 0; } .stay .items { background: var(--paper); border-radius: 10px; padding: 0 1rem; } .stay .items li:first-child { border-top: 0; } .stopped strong { text-decoration: line-through; } .stay-parts section > .button { margin-top: .75rem; }
+.notes { margin-top: 1.25rem; display: grid; gap: .6rem; } .notes li { background: var(--paper); border-radius: 10px; padding: .75rem 1rem; } .notes strong { display: block; } .notes p { white-space: pre-line; overflow-wrap: anywhere; } .letter p { white-space: pre-line; }
+.warning { --paper: #fff; --ink: var(--night); } .warning button { background: #fff; color: var(--night); }
+.theatre .row input { width: auto; } .plan { padding: 1rem; } .plan-grid { display: grid; gap: .5rem 1rem; } .plan-hours span { display: block; color: var(--soft); font-variant-numeric: tabular-nums; font-size: .9rem; line-height: 1; } .plan-grid ol { position: relative; background-image: linear-gradient(var(--rule) 1px, transparent 1px); }
+.plan-grid li { position: absolute; inset-inline: 0; display: flex; justify-content: space-between; align-items: start; gap: .75rem; padding: .3rem .4rem .3rem .75rem; border-radius: 8px; background: #6a4bb5; color: #fff; line-height: 1.3; font-size: .95rem; z-index: 1; } .plan-grid li > div { min-width: 0; max-height: 100%; overflow: hidden; } .plan-grid li :is(strong, div > span) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .plan-grid .short { padding-block: .1rem; align-items: center; } .plan-grid .short div > span { display: none; } .plan-grid li::after { content: ''; position: absolute; top: 100%; inset-inline: 0; height: var(--clean); background: repeating-linear-gradient(135deg, var(--rule) 0 6px, transparent 6px 12px); }
+.plan-grid .done { background: #4b6268; } .plan-grid .empty { position: static; background: none; color: var(--soft); } .plan-grid li button { min-height: 2.25rem; background: transparent; border-color: #fff; color: #fff; padding-block: .1rem; } .plan-grid li button:hover { background: rgb(0 0 0 / .2); } .plan-grid .acts { flex: none; }
+.pass { max-width: 21rem; margin-bottom: .75rem; } .pass + button { margin-bottom: 2rem; }
+@media (max-width: 1100px) { .stay-parts { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+@media (max-width: 640px) { .due-list li, .handover li { grid-template-columns: 1fr; } .beds { grid-template-columns: 1fr 1fr; } .theatre .title .row { flex-wrap: wrap; } }
+@media print { .shell:has(.wards) { display: block; } .no-print { display: none !important; } .handover li { break-inside: avoid; } }
+.map-title { paint-order: stroke; stroke: var(--ground); stroke-width: 7px; stroke-linejoin: round; } .nurse > h1 { margin-bottom: 1.25rem; }
+@media (min-width: 64.01rem) { .roles ul { grid-template-columns: repeat(12, 1fr); } .roles li { grid-column: span 3; } .roles li:nth-child(n+9) { grid-column: span 4; } }

@@ -20,7 +20,11 @@ Patients join a doctor's queue from their phone, see their place change live, an
 - **People without the app** take a printed token from the entrance kiosk or reception. Its QR code opens a private tracking page.
 - **Staff** call, recall, skip, finish and refer patients, with keyboard shortcuts. They find any patient by name, phone or token (Ctrl+K), move a whole line to another doctor, and leave advice the patient reads in the app.
 - **One patient file** follows each person across visits. Nurses record readings while people wait, doctors write notes, prescribe and order tests, and the lab and pharmacy see the work before the patient arrives. Results and medicines appear in the patient's app.
-- **Bills build themselves** from finished consultations, test results and medicines handed over. Cashiers take cash or card, give discounts and refunds with a reason, split a bill with an insurer, print it, and count the drawer at the end. Patients see their bill in the app.
+- **Emergency** is always open. A nurse sorts people into five levels, each with a target time, and the sickest are called first.
+- **Wards** have a live bed map. Doctors admit, order medicines and write the discharge summary, which the patient reads in the app. Nurses see what is due or late, record each dose and task, and print a handover sheet.
+- **Operating theatres** are booked by the hour, with the surgeon and equipment.
+- **Visitors** get a printed pass at reception, within each ward's visiting hours and limits.
+- **Bills build themselves** from finished consultations, test results, medicines handed over, operations and nights on a ward. Cashiers take cash or card, give discounts and refunds with a reason, split a bill with an insurer, print it, and count the drawer at the end. Patients see their bill in the app.
 - **English and Urdu,** right to left, in the patient app, the kiosk, printed tokens and tracking pages, side by side on waiting-room screens. The app also has larger text and a simpler home screen. The Urdu is a draft that a fluent speaker still has to check.
 - **Text messages** for people without the app: their place, their turn, and their appointments, only if they ask.
 - **Weak connections.** The patient app opens without a signal and shows the last known place, with its time. Leaving, cancelling or running late is sent once the signal returns.
@@ -67,6 +71,10 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **Moving a line** locks both queues in the same order every time, so two moves in opposite directions can't block each other.
 - **The kiosk** has no login. Its address holds a secret that can only add patients, and administrators can replace it.
 - **Patient files open only for people treating that patient, that day.** The lab sees allergies and tests, the pharmacy sees allergies and medicines, only doctors see working notes, and reception and administrators see no health details. Every opening is logged, and patients can see who it was.
+- **One patient to a bed.** Unique indexes decide it, not a screen, so two nurses giving the last bed at once can't both succeed. A bed that is left must be cleaned before it's used again.
+- **No clashes in theatre.** A database exclusion constraint refuses any overlap of theatre, surgeon, equipment or patient, including 30 minutes for cleaning.
+- **Doses are never recorded twice.** Each planned time takes one answer: given, or not given with a reason. Medicines given only when needed have a minimum gap.
+- **Emergency patients see no wait estimate.** The order can change at any moment, so the app says so and tells them to speak up if they feel worse.
 - **Allergy check.** Prescribing something that matches a recorded allergy, or its family (amoxicillin for a penicillin allergy), needs a written reason. It compares names only and isn't a drug-interaction checker.
 - **Records hang on the visit.** When reception finds that a new file belongs to a returning patient, moving the visit moves its readings, notes and results with it.
 - **Results keep their history.** A corrected result keeps the earlier one, and two people can't save the same result or hand out the same medicine twice.
@@ -83,7 +91,7 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 
 ## Tests
 
-With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks. Others follow one patient from nurse to pharmacy, check what each role can open, take the same payment from two desks at once, match a day's cash to the cent, and check that names never reach public pages.
+With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks. Others follow one patient from nurse to pharmacy, check what each role can open, take the same payment from two desks at once, give one bed to two patients, book two surgeons into one theatre, match a day's cash to the cent, and check that names never reach public pages.
 
 ## Managing the hospital
 
@@ -105,6 +113,7 @@ The whole system builds into one container with a password-free public demo. [DE
 
 ## Not built yet
 
+- Lab tests ordered from a ward, and charges for each ward medicine
 - Video visits, which need an account with a video service
 - Short-lived login tokens with refresh
 - Push alerts while the app is closed. The code is in place, but needs `npx eas-cli@latest init`, Firebase and Apple credentials, and a development build (remote push doesn't work in Expo Go on Android)
@@ -113,6 +122,6 @@ The whole system builds into one container with a password-free public demo. [DE
 
 ## Hospital roadmap
 
-[PLAN.md](PLAN.md) lists seven phases. Emergency and wards are next, then stock, people and equipment, and running it for real.
+[PLAN.md](PLAN.md) lists seven phases. Stock, people and equipment are next, then running it for real.
 
 Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands.

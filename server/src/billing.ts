@@ -13,28 +13,35 @@ export const reason = z.string().trim().min(3, 'Give a reason.').max(200)
 export const key = z.string().min(8).max(60)
 export const paymentBody = z.object({ amount, method: z.enum(['cash', 'card', 'transfer']), key })
 export const refundBody = z.object({ amount, method: z.enum(['cash', 'card', 'online']), reason, key })
-export const serviceBody = z.object({ kind: z.enum(['consultation', 'test', 'medicine', 'other']), ref: z.string().trim().max(120).default(''), name: z.string().trim().min(2, 'Enter a name.').max(120), price: z.number().int().min(0).max(100_000_000).nullable() })
+export const serviceBody = z.object({ kind: z.enum(['consultation', 'test', 'medicine', 'bed', 'other']), ref: z.string().trim().max(120).default(''), name: z.string().trim().min(2, 'Enter a name.').max(120), price: z.number().int().min(0).max(100_000_000).nullable() })
 export const payerBody = z.object({ name: z.string().trim().min(2, 'Enter a name.').max(80), percent: z.number().int().min(1).max(100) })
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'PKR', 'INR', 'BDT', 'AED', 'SAR', 'CAD', 'AUD'] as const // all have hundredths
 
 /**
  * Adds whatever this visit has had done and not yet been charged for: finished
- * consultations, saved results, medicines handed over. Safe to run any number of times.
+ * consultations, saved results, medicines handed over, operations, and nights on a ward once
+ * the patient goes home. Safe to run any number of times.
  */
 export async function chargeVisit(db: Db, visitId: number) {
   const { rows } = await db.query(
     `SELECT w.*, s.price FROM (
-       SELECT 'consultation' AS kind, 'ticket:' || t.id AS source, 'Consultation, ' || q.name AS name, q.id::text AS ref, t.finished_at AS at
+       SELECT 'consultation' AS kind, 'ticket:' || t.id AS source, 'Consultation, ' || q.name AS name, q.id::text AS ref, t.finished_at AS at, 1 AS quantity
          FROM tickets t JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id WHERE t.visit_id = $1 AND t.status = 'done' AND d.kind = 'clinic'
-       UNION ALL SELECT 'test', 'test:' || id, test, test, done_at FROM lab_orders WHERE visit_id = $1 AND status = 'done'
-       UNION ALL SELECT 'medicine', 'medicine:' || id, medicine, lower(medicine), handled_at FROM prescriptions WHERE visit_id = $1 AND status = 'given'
+       UNION ALL SELECT 'test', 'test:' || id, test, test, done_at, 1 FROM lab_orders WHERE visit_id = $1 AND status = 'done'
+       UNION ALL SELECT 'medicine', 'medicine:' || id, medicine, lower(medicine), handled_at, 1 FROM prescriptions WHERE visit_id = $1 AND status = 'given'
+       UNION ALL SELECT 'other', 'operation:' || o.id, o.what, lower(o.what), o.ends_at, 1 FROM operations o JOIN stays s ON s.id = o.stay_id WHERE s.visit_id = $1 AND o.status = 'done'
+       -- Nights on each ward. Someone who leaves the day they came is charged one night, on the last ward.
+       UNION ALL SELECT 'bed', 'bed:' || n.stay || ':' || n.ward_id, 'Nights on ' || n.name, n.ward_id::text, n.left_at, CASE WHEN n.total = 0 THEN 1 ELSE n.nights END FROM (
+         SELECT s.id AS stay, b.ward_id, w.name, s.left_at, sum(u.to_at::date - u.from_at::date)::int AS nights, (s.left_at::date - s.admitted_at::date) AS total, max(u.id) = max(max(u.id)) OVER (PARTITION BY s.id) AS last
+         FROM stays s JOIN bed_uses u ON u.stay_id = s.id JOIN beds b ON b.id = u.bed_id JOIN wards w ON w.id = b.ward_id WHERE s.visit_id = $1 AND s.status = 'left' GROUP BY s.id, b.ward_id, w.name) n
+         WHERE n.nights > 0 OR (n.total = 0 AND n.last)
      ) w LEFT JOIN services s ON s.kind = w.kind AND s.ref = w.ref AND s.archived_at IS NULL
      WHERE NOT EXISTS (SELECT 1 FROM charges c JOIN bills b ON b.id = c.bill_id WHERE b.visit_id = $1 AND c.source = w.source) ORDER BY w.at`, [visitId])
   if (!rows.length) return
   await db.query('INSERT INTO bills (visit_id) VALUES ($1) ON CONFLICT DO NOTHING', [visitId])
   for (const r of rows) await db.query(
-    `INSERT INTO charges (bill_id, kind, source, name, unit_price) SELECT id, $2, $3, $4, $5 FROM bills WHERE visit_id = $1 ON CONFLICT DO NOTHING`,
-    [visitId, r.kind, r.source, r.kind === 'test' ? TESTS[r.name]?.name ?? r.name : r.name, r.price])
+    `INSERT INTO charges (bill_id, kind, source, name, unit_price, quantity) SELECT id, $2, $3, $4, $5, $6 FROM bills WHERE visit_id = $1 ON CONFLICT DO NOTHING`,
+    [visitId, r.kind, r.source, r.kind === 'test' ? TESTS[r.name]?.name ?? r.name : r.name, r.price, r.quantity])
 }
 
 type Balance = { visit_id: number; unpriced: number; total: number; discount: number; paid: number; payer_share: number; payer_paid: number; due: number; payer_due: number }
@@ -45,7 +52,7 @@ const change = <T>(billId: number, work: (db: Db, balance: Balance) => Promise<T
   return work(db, await balanceOf(db, billId))
 })
 const balanceOf = async (db: Db, billId: number): Promise<Balance> => (await db.query('SELECT * FROM bill_totals WHERE bill_id = $1', [billId])).rows[0]
-const LEFT = `EXISTS (SELECT 1 FROM tickets t WHERE t.visit_id = v.id AND t.day = current_date AND t.status IN ('waiting', 'called', 'serving', 'skipped'))`
+const LEFT = `(EXISTS (SELECT 1 FROM tickets t WHERE t.visit_id = v.id AND t.day = current_date AND t.status IN ('waiting', 'called', 'serving', 'skipped')) OR EXISTS (SELECT 1 FROM stays s WHERE s.visit_id = v.id AND s.status IN ('waiting', 'in')))`
 
 export async function listBills(text: string) {
   const like = `%${text.replace(/[\\%_]/g, '\\$&')}%`
@@ -179,7 +186,8 @@ export async function priceList() {
      WHERE d.kind = 'clinic' AND q.archived_at IS NULL ORDER BY q.id`)
   const { rows } = await pool.query('SELECT kind, ref, name, price FROM services WHERE archived_at IS NULL ORDER BY name')
   const tests = Object.entries(TESTS).map(([ref, t]) => ({ kind: 'test', ref, name: t.name, price: rows.find((r) => r.kind === 'test' && r.ref === ref)?.price ?? null }))
-  return { items: [...queues, ...tests, ...rows.filter((r) => r.kind === 'medicine' || r.kind === 'other')], payers: await listPayers(), currency: await currency(), currencies: CURRENCIES }
+  const { rows: beds } = await pool.query(`SELECT 'bed' AS kind, w.id::text AS ref, w.name, s.price FROM wards w LEFT JOIN services s ON s.kind = 'bed' AND s.ref = w.id::text AND s.archived_at IS NULL WHERE w.archived_at IS NULL ORDER BY w.id`)
+  return { items: [...queues, ...tests, ...beds, ...rows.filter((r) => r.kind === 'medicine' || r.kind === 'other')], payers: await listPayers(), currency: await currency(), currencies: CURRENCIES }
 }
 /** Bills already made keep their prices. An empty price takes the service off the list. */
 export async function saveService(s: z.infer<typeof serviceBody>) {

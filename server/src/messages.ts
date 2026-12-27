@@ -58,6 +58,10 @@ const MESSAGES = {
     en: (f) => ['Your Wayline code', `${f.code} turns on texts for this number. If you didn’t ask for it, ignore this.`],
     ur: (f) => ['آپ کا وے لائن کوڈ', `${f.code} سے اس نمبر پر ایس ایم ایس شروع ہوں گے۔ اگر آپ نے یہ نہیں مانگا تو اسے نظر انداز کریں۔`],
   },
+  summary: {
+    en: () => ['Your discharge summary is ready', 'Open your health record to read it.'],
+    ur: () => ['آپ کی ڈسچارج سمری تیار ہے', 'پڑھنے کے لیے اپنا ہیلتھ ریکارڈ کھولیں۔'],
+  },
   cancelled: {
     en: (f) => [f.person ? `${f.person}’s appointment was cancelled` : 'Your appointment was cancelled', `${f.queue}, ${dayText(f.day!, 'en')} at ${f.time}. ${f.app ? 'Book another time in the app, or call the hospital.' : 'Call the hospital to book another time.'}`],
     ur: (f) => [f.person ? `${f.person} کی اپائنٹمنٹ منسوخ ہو گئی ہے` : 'آپ کی اپائنٹمنٹ منسوخ ہو گئی ہے', `${f.queue}، ${dayText(f.day!, 'ur')}، وقت ${f.time}۔ ${f.app ? 'ایپ میں دوسرا وقت لیں یا ہسپتال کو فون کریں۔' : 'دوسرا وقت لینے کے لیے ہسپتال کو فون کریں۔'}`],

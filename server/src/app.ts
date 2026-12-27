@@ -14,6 +14,7 @@ import { readInsights, recentActivity } from './insights.ts'
 import { announce, background, broadcast, disconnectUser, refreshPatient } from './realtime.ts'
 import * as booking from './appointments.ts'
 import { calendarFor, calendarPath } from './calendar.ts'
+import { wardRoutes } from './ward-routes.ts'
 import { confirmPhone, sendPhoneCode } from './phones.ts'
 import { assertKiosk, hospitalBody, hospitalInfo, kioskCode, newKioskCode, saveHospital } from './hospital.ts'
 import { addPerson, findPerson, listPeople, removePerson } from './people.ts'
@@ -234,6 +235,7 @@ export function createApp(demo = config.demo) {
 
   recordRoutes(app)
   billingRoutes(app, demo)
+  wardRoutes(app)
 
   // ---- Staff ----
   const staff = requireRole('reception', 'staff', 'admin')
@@ -409,6 +411,12 @@ export function createApp(demo = config.demo) {
     one_booking_per_slot: 'Someone has just booked that time. Choose another.',
     one_booking_per_patient_day: 'This person already has an appointment here that day.',
     one_open_shift: 'Your cash drawer is already open.',
+    one_stay_per_person: 'This patient already has a bed, or is waiting for one.',
+    one_patient_per_bed: 'Someone has just been given that bed. Choose another.',
+    one_record_per_dose: 'Someone has already recorded this dose.',
+    one_ward_per_name: 'A ward with that name already exists.',
+    one_bed_per_name: 'Each bed needs a different name.',
+    one_theatre_thing_per_name: 'That’s already on the list.',
     one_note_per_name: 'That’s already in the file.',
     one_file_per_person: 'This person already has a file.',
     users_email_key: 'That email already has an account.',
@@ -420,6 +428,7 @@ export function createApp(demo = config.demo) {
     if (err instanceof HttpError) return void res.status(err.status).json({ error: err.message })
     if (err instanceof z.ZodError) return void res.status(400).json({ error: err.issues[0].message })
     if (err.code === '23505') return void res.status(409).json({ error: CONFLICTS[err.constraint] ?? 'That already exists.' })
+    if (err.code === '23P01') return void res.status(409).json({ error: 'Someone has just booked that time. Choose another.' })
     if (err.code === '23503') return void res.status(400).json({ error: 'That refers to something that doesn’t exist.' })
     if (err.status >= 400 && err.status < 500) return void res.status(err.status).json({ error: 'The request couldn’t be read.' })
     console.error(err)

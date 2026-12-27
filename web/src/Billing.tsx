@@ -160,7 +160,7 @@ export function BillPage({ watch }: { watch: number[] }) {
         </aside>
       </div>
       {asking?.what === 'item' && <Ask title="Add an item" action="Add item" onClose={close} onSend={(f) => send('/items', { serviceId: Number(f.serviceId), quantity: Number(f.quantity) })}>
-        <label>Service<select name="serviceId" required>{['other', 'medicine', 'test', 'consultation'].map((k) => <optgroup key={k} label={KINDS[k]}>{choices?.services.filter((s) => s.kind === k).map((s) => <option key={s.id} value={s.id}>{s.name}, {money(s.price)}</option>)}</optgroup>)}</select></label>
+        <label>Service<select name="serviceId" required>{['other', 'medicine', 'test', 'consultation', 'bed'].map((k) => <optgroup key={k} label={KINDS[k]}>{choices?.services.filter((s) => s.kind === k).map((s) => <option key={s.id} value={s.id}>{s.name}, {money(s.price)}</option>)}</optgroup>)}</select></label>
         <label>How many<input name="quantity" type="number" min={1} max={1000} defaultValue={1} required /></label></Ask>}
       {asking?.what === 'price' && <Ask title={`Price for ${asking.name}`} action="Set price" onClose={close} onSend={async (f) => send(`/items/${asking.id}`, { price: need(f.price) }, 'PUT')}><p>This isn’t on the price list.</p><Money name="price" label="Price" autoFocus /></Ask>}
       {asking?.what === 'cancel' && <Ask title={`Take off ${asking.name}?`} action="Take off" onClose={close} onSend={(f) => send(`/items/${asking.id}/cancel`, f)}><label>Reason<input name="reason" required minLength={3} maxLength={200} autoFocus /></label></Ask>}
@@ -227,7 +227,7 @@ export function PrintBill() {
 }
 
 // ---- Administrator ----
-const KINDS: Record<string, string> = { consultation: 'Consultations', test: 'Tests', medicine: 'Medicines', other: 'Other services' }
+const KINDS: Record<string, string> = { consultation: 'Consultations', test: 'Tests', medicine: 'Medicines', bed: 'A night on a ward', other: 'Other services' }
 type Report = {
   bills: { count: number; total: number; discount: number; payerShare: number; paid: number; due: number; unpriced: number }
   methods: { method: keyof typeof METHODS; taken: number; refunded: number }[]

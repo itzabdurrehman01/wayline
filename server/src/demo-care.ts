@@ -9,14 +9,16 @@ import { readResults, TESTS } from './tests.ts'
 export const SAMPLE_NAMES = [
   'Tomas Berg', 'Ines Costa', 'Hugo Lind', 'Mara Quist', 'Noel Abara', 'Yuki Sato', 'Priya Nair', 'Bilal Aziz', 'Clara Voss', 'Idris Kone',
   'Lucia Prieto', 'Owen Hart', 'Zara Iqbal', 'Mateo Silva', 'Anya Petrov', 'Hana Kim', 'Felix Moreau', 'Amira Haddad', 'Jonas Weber', 'Leila Rahimi',
+  'Adaeze Obi', 'Pavel Horak', 'Mina Park', 'Oscar Lund', 'Salma Noor', 'Ruben Dias', 'Greta Holm', 'Imran Shah', 'Lola Marin', 'Viktor Balan', 'Nina Falk', 'Samir Haddou', 'Chloe Martin', 'Daan Visser',
   'Kofi Mensah', 'Elena Rossi', 'Sven Dahl', 'Aisha Bello', 'Marco Bianchi', 'Nadia Karim', 'Theo Laurent', 'Rosa Medina', 'Emil Novotny', 'Farah Siddiq',
 ]
 type Medicine = [name: string, dose: string, howOften: string, days: number, note: string]
 type Case = { queues: string; complaint: string; notes: string; diagnosis: string; advice: string; tests: string[]; medicines: Medicine[] }
 const CASES: Case[] = [
-  { queues: 'AB', complaint: 'Sore throat and fever for three days', notes: 'Throat red. Chest clear. Drinking well.', diagnosis: 'Throat infection', advice: 'Rest and drink plenty. Come back if the fever lasts more than two days.', tests: ['blood-count'], medicines: [['Paracetamol 500 mg', '1 tablet', 'Every 6 hours if needed', 5, 'After food']] },
+  { queues: 'ABE', complaint: 'Sore throat and fever for three days', notes: 'Throat red. Chest clear. Drinking well.', diagnosis: 'Throat infection', advice: 'Rest and drink plenty. Come back if the fever lasts more than two days.', tests: ['blood-count'], medicines: [['Paracetamol 500 mg', '1 tablet', 'Every 6 hours if needed', 5, 'After food']] },
   { queues: 'AB', complaint: 'Cough and blocked nose for a week', notes: 'Chest clear on both sides.', diagnosis: 'Common cold', advice: 'This gets better by itself in about ten days.', tests: ['blood-count'], medicines: [['Saline nasal spray', '2 sprays', 'Three times a day', 7, '']] },
   { queues: 'A', complaint: 'Tired for two months', notes: 'Pale. No weight loss.', diagnosis: 'Low iron, to confirm', advice: 'Come back in a month to check your blood again.', tests: ['blood-count', 'thyroid'], medicines: [['Ferrous sulfate 200 mg', '1 tablet', 'Once a day', 30, 'Can darken stools']] },
+  { queues: 'E', complaint: 'Deep cut on the hand', notes: 'Cleaned and closed with four stitches. Fingers move normally.', diagnosis: 'Cut to the hand', advice: 'Keep it dry for two days. The stitches come out in ten.', tests: ['blood-count'], medicines: [['Paracetamol 500 mg', '1 tablet', 'Every 6 hours if needed', 3, 'After food']] },
   { queues: 'AC', complaint: 'Thirsty, and up at night to pass urine', notes: 'No infection signs.', diagnosis: 'High blood sugar, to confirm', advice: 'Avoid sugary drinks until we’ve seen your results.', tests: ['sugar', 'hba1c', 'urine'], medicines: [['Metformin 500 mg', '1 tablet', 'Twice a day', 30, 'With meals']] },
   { queues: 'C', complaint: 'High blood pressure found at a check-up', notes: 'Heart sounds normal. No swelling.', diagnosis: 'High blood pressure', advice: 'Less salt, and check your pressure at home each morning.', tests: ['kidney', 'cholesterol'], medicines: [['Amlodipine 5 mg', '1 tablet', 'Once a day', 30, 'Same time each day']] },
 ]
@@ -28,7 +30,9 @@ export async function addSample(actor: User, queueId: number): Promise<Change> {
   const { rows } = await pool.query(
     `SELECT n.name, (SELECT id FROM patient_files f WHERE f.owner_id IS NULL AND f.name = n.name ORDER BY id LIMIT 1) AS file FROM unnest($1::text[]) n(name)
      WHERE NOT EXISTS (SELECT 1 FROM visits v JOIN tickets t ON t.visit_id = v.id WHERE v.day = current_date AND v.patient_name = n.name AND t.status IN ('waiting', 'called', 'serving', 'skipped'))
+       AND NOT EXISTS (SELECT 1 FROM stays s JOIN patient_files f ON f.id = s.file_id WHERE f.name = n.name AND s.status IN ('waiting', 'in'))
      ORDER BY random() LIMIT 1`, [SAMPLE_NAMES])
+  // (People staying on a ward are left out above.)
   if (!rows[0]) throw new HttpError(409, 'Every sample patient is already here.')
   const change = await addWalkIn(actor, queueId, { name: rows[0].name, fileId: rows[0].file ?? undefined })
   const { rows: [v] } = await pool.query('SELECT v.id, v.file_id, f.born FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN patient_files f ON f.id = v.file_id WHERE t.id = $1', [change.ticketId])

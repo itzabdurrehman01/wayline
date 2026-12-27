@@ -40,9 +40,10 @@ export async function enterDemo(role: string): Promise<User> {
 }
 
 export const DEMO_ROLES = [
-  { role: 'reception', name: 'Reception', does: 'Add walk-ins, find anyone, move patients between doctors', color: '#10262b' },
-  { role: 'nurse', name: 'Nurse', does: 'Take readings before patients see the doctor', color: '#1a7a4c' },
-  { role: 'doctor', name: 'Doctor', does: 'Open the file, prescribe, order tests', color: '#1d5fc4' },
+  { role: 'reception', name: 'Reception', does: 'Add walk-ins, find anyone, give visitors a pass', color: '#10262b' },
+  { role: 'nurse', name: 'Nurse', does: 'Assess emergencies, run the wards and medicine rounds', color: '#1a7a4c' },
+  { role: 'doctor', name: 'Doctor', does: 'Open the file, prescribe, admit, plan operations', color: '#1d5fc4' },
+  { role: 'emergency', name: 'Emergency doctor', does: 'See the sickest first, then find them a bed', color: '#b8430b' },
   { role: 'lab', name: 'Laboratory', does: 'See what was ordered and enter results', color: '#b3246b' },
   { role: 'pharmacy', name: 'Pharmacy', does: 'Prepare medicines before patients arrive', color: '#1a7a4c' },
   { role: 'cashier', name: 'Cashier', does: 'Take payments, then count the drawer', color: '#b3246b' },
@@ -51,8 +52,17 @@ export const DEMO_ROLES = [
 
 export const waitText = (w: { low: number; high: number }) => w.low < 5 ? `up to ${w.high} min` : w.low >= w.high ? `${w.high} min` : `${w.low} to ${w.high} min`
 
+/** How urgent each emergency level is, and how soon that person should be seen. */
+export const LEVELS: Record<number, { name: string; within: number; hint: string }> = {
+  1: { name: 'Immediate', within: 0, hint: 'Life in danger now' }, 2: { name: 'Very urgent', within: 10, hint: 'Could get worse quickly' }, 3: { name: 'Urgent', within: 30, hint: 'Needs care soon' },
+  4: { name: 'Less urgent', within: 60, hint: 'Stable, needs treatment' }, 5: { name: 'Not urgent', within: 120, hint: 'Could see any doctor' },
+}
+export const Level = ({ level }: { level: number | null }) => <span className={`level level-${level ?? 0}`}>{level ? <><b>{level}</b>{LEVELS[level].name}</> : 'Not assessed'}</span>
+/** Minutes past the time this level should have been seen. */
+export const overdue = (level: number | null, joinedAt: string, now = Date.now()) => Math.max(0, Math.floor((now - Date.parse(joinedAt)) / 60_000) - (level ? LEVELS[level].within : 10))
+
 /** Why nobody can join this queue now, or null if they can. */
-export const closedReason = (q: Department['queues'][number]) => q.hours === 'off' ? 'Not working today' : q.hours === 'finished' ? 'Finished for today'
+export const closedReason = (q: Department['queues'][number], emergency = false) => emergency ? null : q.hours === 'off' ? 'Not working today' : q.hours === 'finished' ? 'Finished for today'
   : q.status === 'closed' ? 'Closed to new patients' : q.status === 'paused' ? 'Paused for now' : q.full ? 'Full for today' : null
 
 export type Hospital = { name: string; address: string; phone: string; emergency: string; notice: string; urdu: boolean }

@@ -26,6 +26,7 @@ const URDU: Record<string, string> = {
   'Go to {room}': '{room} میں جائیں', 'It’s time to go in.': 'اندر جانے کا وقت ہو گیا ہے۔', 'Being seen': 'معائنہ ہو رہا ہے',
   'The turn was skipped': 'باری گزر گئی', 'Ask the staff to put the token back in the queue.': 'عملے سے کہیں کہ ٹوکن دوبارہ قطار میں ڈال دیں۔',
   'Booked for {time}': '{time} کی اپائنٹمنٹ', 'Checked in. The call comes close to that time.': 'آمد درج ہو گئی ہے۔ اسی وقت کے قریب بلایا جائے گا۔',
+  'The sickest people are seen first, so the order can change. Tell staff at once if you feel worse.': 'زیادہ بیمار لوگوں کو پہلے دیکھا جاتا ہے، اس لیے ترتیب بدل سکتی ہے۔ طبیعت بگڑے تو فوراً عملے کو بتائیں۔',
   'Next to go in': 'اگلی باری', '1 person ahead': '1 شخص پہلے ہے', '{n} people ahead': '{n} لوگ پہلے ہیں',
   'The queue is paused. The place is kept.': 'قطار رکی ہوئی ہے۔ جگہ محفوظ ہے۔', 'Not checked in yet. Tell reception on arrival.': 'ابھی آمد درج نہیں ہوئی۔ پہنچنے پر استقبالیہ کو بتائیں۔', 'Expected wait: {wait}': 'متوقع انتظار: {wait}',
   'Connection lost. The place in line is safe, but this may be out of date.': 'رابطہ منقطع ہے۔ قطار میں جگہ محفوظ ہے، مگر یہ معلومات پرانی ہو سکتی ہیں۔',

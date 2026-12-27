@@ -65,6 +65,7 @@ export const joinFiles = (ticketId: number, targetId: number): Promise<{ queueId
   await db.query('UPDATE visits SET file_id = $2, patient_id = $3, member_id = $4, patient_name = $5, phone = coalesce($6, phone) WHERE id = $1', [now.visit, targetId, target.owner_id, target.member_id, target.name, target.phone])
   const { rows } = await db.query('UPDATE tickets SET patient_id = $2, member_id = $3 WHERE visit_id = $1 RETURNING queue_id', [now.visit, target.owner_id, target.member_id])
   await db.query('INSERT INTO health_notes (file_id, kind, name, detail, added_by, added_at) SELECT $2, kind, name, detail, added_by, added_at FROM health_notes WHERE file_id = $1 AND removed_at IS NULL ON CONFLICT DO NOTHING', [now.file_id, targetId])
+  await db.query('UPDATE stays SET file_id = $2 WHERE file_id = $1', [now.file_id, targetId])
   await db.query('UPDATE file_views SET file_id = $2 WHERE file_id = $1', [now.file_id, targetId])
   const { rowCount: kept } = await db.query('SELECT 1 FROM visits WHERE file_id = $1 UNION ALL SELECT 1 FROM appointments WHERE file_id = $1', [now.file_id])
   if (!kept) {

@@ -9,7 +9,7 @@ import { HttpError } from './errors.ts'
 import { fileFor, returning } from './files.ts'
 import type { Person } from './people.ts'
 
-type Queue = { id: number; department_id: number; name: string; status: string; daily_limit: number; prefix: string; self_join: boolean; archived_at: Date | null }
+type Queue = { id: number; department_id: number; name: string; status: string; daily_limit: number; prefix: string; self_join: boolean; emergency: boolean; archived_at: Date | null }
 type Ticket = {
   id: number; visit_id: number; patient_id: number | null; member_id: number | null; queue_id: number; counter_id: number | null
   status: string; number: number; checked_in_at: Date | null
@@ -21,7 +21,7 @@ export type Contact = { language?: 'en' | 'ur'; texts?: boolean }
 // NO KEY UPDATE still lets another queue refer a patient here while we work.
 export async function lockQueue(db: Db, id: number): Promise<Queue> {
   const { rows } = await db.query(
-    `SELECT q.*, d.self_join FROM queues q JOIN departments d ON d.id = q.department_id
+    `SELECT q.*, d.self_join, d.emergency FROM queues q JOIN departments d ON d.id = q.department_id
      WHERE q.id = $1 FOR NO KEY UPDATE OF q`, [id])
   if (!rows[0] || rows[0].archived_at) throw new HttpError(404, 'That queue doesn’t exist.')
   return rows[0]
@@ -31,9 +31,10 @@ export const log = (db: Db, actor: number | null, queueId: number, ticketId: num
   db.query('INSERT INTO audit_log (actor_id, queue_id, ticket_id, action, detail) VALUES ($1, $2, $3, $4, $5)',
     [actor, queueId, ticketId, action, detail ?? null])
 
-// Who goes first: urgent cases, then booked patients whose time has come, then
+// Who goes first. In emergency, the most urgent level; anyone not assessed yet ranks as level 3.
+// Elsewhere nobody has a level, so it's: urgent cases, then booked patients whose time has come, then
 // walk-ins by token. Someone early for a booking is called only if nobody else waits.
-const LINE_ORDER = `CASE WHEN t.priority THEN 0 WHEN t.slot_at <= now() + interval '5 minutes' THEN 1 WHEN t.slot_at IS NULL THEN 2 ELSE 3 END, t.slot_at, t.number`
+const LINE_ORDER = `coalesce(t.level, 3), CASE WHEN t.priority THEN 0 WHEN t.slot_at <= now() + interval '5 minutes' THEN 1 WHEN t.slot_at IS NULL THEN 2 ELSE 3 END, t.slot_at, t.number`
 
 type NewTicket = { visitId: number; patientId: number | null; memberId?: number | null; queueId: number; checkedIn: boolean; priorityReason?: string; slotAt?: Date | null }
 
@@ -54,6 +55,7 @@ export async function insertTicket(db: pg.PoolClient, t: NewTicket): Promise<num
 }
 
 async function assertAccepting(db: Db, queue: Queue) {
+  if (queue.emergency) return // never full, never closed
   if (queue.status !== 'open') throw new HttpError(409, `${queue.name} isn’t taking new patients right now.`)
   const { rows: [{ count }] } = await db.query(
     `SELECT (SELECT count(*) FROM tickets WHERE queue_id = $1 AND day = current_date AND status <> 'cancelled')
@@ -222,7 +224,8 @@ export const moveTickets = (actor: User, fromId: number, toId: number, ticketIds
 })
 
 export const setQueueStatus = (actor: User, queueId: number, status: string): Promise<Change> => tx(async (db) => {
-  await lockQueue(db, queueId)
+  const { emergency } = await lockQueue(db, queueId)
+  if (emergency && status !== 'open') throw new HttpError(409, 'Emergency always takes patients.')
   await db.query('UPDATE queues SET status = $2 WHERE id = $1', [queueId, status])
   await log(db, actor.id, queueId, null, 'status', status)
   return { queueIds: [queueId] }
@@ -282,7 +285,7 @@ export function estimateWait(ahead: number, pace: { minutes: number; counters: n
 
 export async function listDepartments() {
   const { rows } = await pool.query(`
-    SELECT d.id AS department_id, d.name AS department, d.location, d.color, d.self_join, d.kind,
+    SELECT d.id AS department_id, d.name AS department, d.location, d.color, d.self_join, d.kind, d.emergency,
            q.id, q.name, q.detail, q.prefix, q.status, p.minutes, p.counters, p.busy, o.hours, o.opens, o.closes, o.arrived, o.late, o.starts_in,
            (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'waiting') AS waiting,
            q.daily_limit <= (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status <> 'cancelled')
@@ -294,7 +297,7 @@ export async function listDepartments() {
   const departments = new Map<number, any>()
   for (const r of rows) {
     if (!departments.has(r.department_id)) departments.set(r.department_id, {
-      id: r.department_id, name: r.department, location: r.location, color: r.color, selfJoin: r.self_join, kind: r.kind, queues: [],
+      id: r.department_id, name: r.department, location: r.location, color: r.color, selfJoin: r.self_join, kind: r.kind, emergency: r.emergency, queues: [],
     })
     if (r.id) departments.get(r.department_id).queues.push({
       id: r.id, name: r.name, detail: r.detail, prefix: r.prefix, status: r.status, full: r.full, hours: r.hours, arrival: toArrival(r),
@@ -308,13 +311,13 @@ const label = (prefix: string, number: number) => `${prefix}-${String(number).pa
 
 export async function queueBoard(queueId: number) {
   const { rows: [queue] } = await pool.query(
-    `SELECT q.id, q.name, q.detail, q.prefix, q.status, q.daily_limit AS "dailyLimit", d.kind, d.name AS department, d.location, d.color,
+    `SELECT q.id, q.name, q.detail, q.prefix, q.status, q.daily_limit AS "dailyLimit", d.kind, d.emergency, d.name AS department, d.location, d.color,
             q.book_from IS NOT NULL AS bookable, d.self_join, o.arrived, o.late, o.opens, o.closes
      FROM queues q JOIN departments d ON d.id = q.department_id JOIN (${TODAY}) o ON o.queue_id = q.id WHERE q.id = $1 AND q.archived_at IS NULL`, [queueId])
   if (!queue) throw new HttpError(404, 'That queue doesn’t exist.')
   const { rows: counters } = await pool.query('SELECT id, name FROM counters WHERE queue_id = $1 AND archived_at IS NULL ORDER BY id', [queueId])
   const { rows: tickets } = await pool.query(
-    `SELECT t.id, t.number, t.status, t.counter_id AS "counterId", t.priority, t.priority_reason AS "priorityReason",
+    `SELECT t.id, t.number, t.status, t.counter_id AS "counterId", t.priority, t.priority_reason AS "priorityReason", t.level,
             t.checked_in_at IS NOT NULL AS "checkedIn", t.joined_at AS "joinedAt", t.started_at AS "startedAt",
             v.patient_name AS "patientName", v.file_id AS "fileId", v.phone, v.route, v.code, to_char(t.slot_at, 'HH24:MI') AS slot
      FROM tickets t JOIN visits v ON v.id = t.visit_id
@@ -353,13 +356,14 @@ export async function displayBoard(departmentId: number) {
 
 const TICKET_VIEW = `
   SELECT t.id, t.visit_id, t.number, t.status, t.checked_in_at IS NOT NULL AS "checkedIn", t.advice, q.id AS "queueId", q.name AS queue, q.prefix,
-         q.status AS "queueStatus", d.name AS department, d.location, d.color, c.name AS room, CASE WHEN t.slot_at > now() + interval '5 minutes' THEN NULL ELSE l.ahead END AS ahead, to_char(t.slot_at, 'HH24:MI') AS slot, t.slot_at > now() + interval '5 minutes' AS early, p.minutes, p.counters, p.busy,
+         q.status AS "queueStatus", d.name AS department, d.location, d.color, d.emergency, c.name AS room, CASE WHEN t.slot_at > now() + interval '5 minutes' THEN NULL ELSE l.ahead END AS ahead, to_char(t.slot_at, 'HH24:MI') AS slot, t.slot_at > now() + interval '5 minutes' AS early, p.minutes, p.counters, p.busy,
          d.self_join, o.arrived, o.late, o.opens, o.closes, o.starts_in
   FROM tickets t JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id
   LEFT JOIN counters c ON c.id = t.counter_id LEFT JOIN (${LINE}) l ON l.id = t.id JOIN (${PACE}) p ON p.queue_id = q.id JOIN (${TODAY}) o ON o.queue_id = q.id`
 
 const toStep = ({ visit_id, prefix, minutes, counters, busy, number, ahead, self_join, arrived, late, opens, closes, starts_in, ...t }: any) => ({
-  ...t, arrival: toArrival({ self_join, arrived, late, opens, closes }), token: label(prefix, number), ahead, early: !!t.early, wait: ahead === null ? null : estimateWait(ahead, { minutes, counters, busy, starts_in }),
+  // The sickest go first in emergency, so a place or a time would be a false promise.
+  ...t, arrival: toArrival({ self_join, arrived, late, opens, closes }), token: label(prefix, number), ahead: t.emergency ? null : ahead, early: !!t.early, wait: ahead === null || t.emergency ? null : estimateWait(ahead, { minutes, counters, busy, starts_in }),
 })
 
 type VisitRow = { id: number; route: number[]; code: string; rating: number | null; language: string; texts: boolean }
@@ -420,10 +424,10 @@ export async function rateVisit(code: string, rating: number) {
 /** Public, for the live map: every queue as a line, with tokens but no names. */
 export async function hospitalMap() {
   const { rows: queues } = await pool.query(
-    `SELECT q.id, q.name, q.detail, q.status, d.name AS department, d.id AS "departmentId", d.location, d.color, p.minutes, p.counters, p.busy,
+    `SELECT q.id, q.name, q.detail, q.status, d.name AS department, d.id AS "departmentId", d.location, d.color, d.emergency, d.self_join OR d.emergency AS entry, p.minutes, p.counters, p.busy,
             (SELECT count(*)::int FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'done') AS served,
             (SELECT coalesce(json_agg(json_build_object('id', c.id, 'name', c.name) ORDER BY c.id), '[]') FROM counters c WHERE c.queue_id = q.id AND c.archived_at IS NULL) AS rooms
-     FROM queues q JOIN departments d ON d.id = q.department_id JOIN (${PACE}) p ON p.queue_id = q.id WHERE q.archived_at IS NULL ORDER BY d.id, q.id`)
+     FROM queues q JOIN departments d ON d.id = q.department_id JOIN (${PACE}) p ON p.queue_id = q.id WHERE q.archived_at IS NULL ORDER BY d.emergency DESC, d.id, q.id`)
   const { rows: people } = await pool.query(
     `SELECT t.visit_id AS visit, t.queue_id AS "queueId", q.prefix, t.number, t.status, t.counter_id AS "roomId", t.checked_in_at IS NOT NULL AS "checkedIn"
      FROM tickets t JOIN queues q ON q.id = t.queue_id
@@ -453,6 +457,7 @@ export async function takeNearlyUp(queueId: number): Promise<number[]> {
     `UPDATE tickets t SET near_notified = true FROM (${LINE}) l, visits v, (${TODAY}) o
      WHERE o.queue_id = t.queue_id AND o.starts_in <= 15 AND l.id = t.id AND v.id = t.visit_id AND t.queue_id = $1 AND l.ahead <= 2
        AND NOT t.near_notified AND t.status = 'waiting' AND (t.patient_id IS NOT NULL OR v.texts)
+       AND NOT EXISTS (SELECT 1 FROM queues q JOIN departments d ON d.id = q.department_id WHERE q.id = t.queue_id AND d.emergency)
      RETURNING t.id`, [queueId])
   return rows.map((r) => r.id)
 }

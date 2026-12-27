@@ -5,7 +5,7 @@ import { HospitalMap, MapKey, type Data } from './HospitalMap.tsx'
 import { Brand, closedReason, DEMO_ROLES, enterDemo, lineStyle, ThemeButton, useHospital, waitText } from './ui.tsx'
 
 const CODE = 'https://github.com/itzabdurrehman01/wayline'
-const BLUE = '#1D5FC4', PINK = '#B3246B', GREEN = '#1A7A4C'
+const BLUE = '#1D5FC4', PINK = '#B3246B', GREEN = '#1A7A4C', ORANGE = '#B8430B', VIOLET = '#6A4BB5'
 
 const STOPS = [
   { color: BLUE, token: 'A-014', now: '6 people ahead of you', more: 'About 45 to 80 min', title: 'Join from home', text: 'Pick a doctor and see the real wait before leaving the house.' },
@@ -19,13 +19,16 @@ const DAY = [
   { at: '09:05', color: BLUE, title: 'Someone arrives without a phone', text: 'The kiosk at the entrance prints a token. Its code opens a live page on any relative’s phone.' },
   { at: '10:30', color: BLUE, title: 'A booked patient walks in', text: 'They go next, because it’s their time. Walk-ins keep moving between bookings.' },
   { at: '11:50', color: BLUE, title: 'The doctor is called to an emergency', text: 'Reception moves the whole line to a colleague. Order, urgent cases and booked times are kept.' },
+  { at: '12:20', color: ORANGE, title: 'Someone arrives with chest pain', text: 'A nurse gives them level 2, and they go ahead of the cut hands and sore ankles. Nobody has to argue about it.' },
   { at: '13:15', color: PINK, title: '“Where is my mother?”', text: 'Reception types two letters of a name and sees she’s being seen at Booth 2.' },
   { at: '15:20', color: GREEN, title: 'A visit ends at the pharmacy', text: 'The doctor’s advice is waiting in the app: take with food, come back in a week.' },
+  { at: '16:00', color: VIOLET, title: 'The night nurse takes over', text: 'One page lists each patient, the last note about them, and every medicine still due.' },
   { at: '18:00', color: GREEN, title: 'The administrator plans tomorrow', text: 'Busy hours, missed turns and ratings show where another room would help.' },
 ]
 
 const FACTS = [
   ['Two doctors can’t call the same patient', 'Each change locks its queue inside a PostgreSQL transaction, and database rules catch anything that slips past. One test has 30 patients join at the same instant.'],
+  ['One bed, one patient', 'Two nurses can press the same free bed at the same second. The database lets one through. It also refuses any two operations that need the same theatre, surgeon, machine or patient at once.'],
   ['Every screen agrees', 'A live message says only which queue changed. Each screen then fetches what it’s allowed to see, so a dropped connection always catches up.'],
   ['Booked and walk-in patients share one line', 'Someone with an appointment goes next once their time arrives. Bookings are spaced out, so walk-ins keep moving between them, and a place that’s booked is never given away.'],
   ['Names stay private', 'Waiting-room screens, tracking links and the map above carry token numbers. The server never sends them a name.'],
@@ -47,12 +50,12 @@ function Services() {
       <p>Join now and wait where you like, or book a time.</p>
       <ul>
         {departments.flatMap((d) => d.queues.map((q) => {
-          const closed = closedReason(q)
+          const closed = closedReason(q, d.emergency)
           return (
             <li key={q.id} style={lineStyle(d.color)}>
               <div><h3>{q.name}</h3><p>{[q.detail, d.name].filter(Boolean).join(', ')}</p></div>
-              <p><strong>{closed ?? `${q.waiting} waiting`}</strong><br />{!closed && `Wait ${waitText(q.wait)}`}</p>
-              <p>{!d.selfJoin ? 'A doctor sends you here' : q.nextSlot ? <>Next appointment<br /><strong>{q.nextSlot.today ? 'Today' : dayName(q.nextSlot.day)} at {q.nextSlot.time}</strong></> : 'No free appointments'}</p>
+              <p><strong>{closed ?? `${q.waiting} waiting`}</strong><br />{!closed && (d.emergency ? 'The sickest are seen first' : `Wait ${waitText(q.wait)}`)}</p>
+              <p>{d.emergency ? 'Come straight to the door, day or night' : !d.selfJoin ? 'A doctor sends you here' : q.nextSlot ? <>Next appointment<br /><strong>{q.nextSlot.today ? 'Today' : dayName(q.nextSlot.day)} at {q.nextSlot.time}</strong></> : 'No free appointments'}</p>
               {d.selfJoin ? <a className="button" href="/app/" target="_blank" aria-label={`Join or book with ${q.name} in the patient app`}>Join or book</a> : <span />}
             </li>
           )
@@ -104,7 +107,7 @@ export function Landing() {
         <div className="board-text">
           <div>
             <h1>Wait anywhere. Walk in on time.</h1>
-            <p>Wayline gives every hospital patient a live place in line, calls them when it’s their turn, and guides them from doctor to lab to pharmacy.</p>
+            <p>Wayline gives every hospital patient a live place in line, calls them when it’s their turn, and guides them from doctor to lab to pharmacy. If they stay the night, it runs the ward too.</p>
             <div className="actions">
               {demo && <Link to="/tour" className="button primary big">Take the tour</Link>}
               <a href="/app/" target="_blank" className="button big">Open the patient app</a>
@@ -136,7 +139,7 @@ export function Landing() {
         </section>
 
         <section id="day" className="day">
-          <div><h2>Built for the days that don’t go to plan</h2><p>Seven ordinary moments, and what Wayline does about each.</p></div>
+          <div><h2>Built for the days that don’t go to plan</h2><p>Nine ordinary moments, and what Wayline does about each.</p></div>
           <ol>{DAY.map((d) => <li key={d.at} style={lineStyle(d.color)}><time>{d.at}</time><div><h3>{d.title}</h3><p>{d.text}</p></div></li>)}</ol>
         </section>
 

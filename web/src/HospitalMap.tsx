@@ -4,7 +4,7 @@ import { lineStyle, useWidth, waitText } from './ui.tsx'
 
 type Line = {
   id: number; name: string; detail: string; status: string; department: string; departmentId: number; location: string; color: string
-  waiting: number; served: number; wait: { low: number; high: number }; rooms: { id: number; name: string }[]
+  entry: boolean; emergency: boolean; waiting: number; served: number; wait: { low: number; high: number }; rooms: { id: number; name: string }[]
 }
 type Person = { visit: number; queueId: number; token: string; status: 'waiting' | 'called' | 'serving'; roomId: number | null; checkedIn: boolean }
 export type Data = { lines: Line[]; people: Person[] }
@@ -28,13 +28,16 @@ function floorLine(points: Point[]) {
   return d
 }
 
-// One column for each department on wide screens. Otherwise one line per row.
+// On wide screens, one column for every department people can walk into and one for each
+// department they’re sent on to. Otherwise one line per row.
 function plan(lines: Line[], width: number) {
   const departments = [...new Map(lines.map((l) => [l.departmentId, l])).values()]
   const signHeight = (l: Line) => HEAD + l.rooms.length * ROOM + 8
   const stations: Station[] = [], paths: { d: string; color: string }[] = [], titles: { text: string; x: number; y: number; end?: boolean }[] = []
   const own = (d: Line) => lines.filter((l) => l.departmentId === d.departmentId)
-  const wide = width >= 940 && departments.length > 1 && departments.length <= 4
+  const entry = departments.filter((d) => d.entry)
+  const columns = [...(entry.length ? [entry] : []), ...departments.filter((d) => !d.entry).map((d) => [d])]
+  const wide = width >= 940 && columns.length > 1 && columns.length <= 4
 
   if (!wide) {
     let y = 0
@@ -53,28 +56,29 @@ function plan(lines: Line[], width: number) {
     return { stations, paths, titles, height: Math.max(y - 26, 0), wide }
   }
 
-  const pitch = (width - 28) / departments.length
-  const height = Math.max(430, ...departments.map((d) => own(d).reduce((n, l) => n + signHeight(l) + 58, 40)))
-  departments.forEach((d, column) => {
-    const rows = own(d)
+  const pitch = (width - 28) / columns.length
+  const height = Math.max(430, ...columns.map((c) => c.flatMap(own).reduce((n, l) => n + signHeight(l) + 58, 40)))
+  columns.forEach((group, column) => {
+    const rows = group.flatMap(own)
     // Later departments sit at different heights, so their lines pass clear of each other.
-    const from = column ? (column - 1) / (departments.length - 1) : 0, share = column ? 1 / (departments.length - 1) : 1
+    const from = column ? (column - 1) / (columns.length - 1) : 0, share = column ? 1 / (columns.length - 1) : 1
     const start = 28 + column * pitch
     rows.forEach((line, i) => {
       const y = 24 + (height - 24) * (from + share * (i + 0.5) / rows.length)
       stations.push({ line, x: start + pitch - SIGN, y, h: signHeight(line), tail: start + (column ? 74 : 26) })
     })
-    titles.push({ text: `${d.department}, ${d.location.toLowerCase()}`, x: start + pitch - (column === departments.length - 1 ? 0 : SIGN), end: column === departments.length - 1, y: Math.min(...stations.filter((s) => s.line.departmentId === d.departmentId).map((s) => s.y - s.h / 2)) - 12 })
+    for (const d of group) titles.push({ text: `${d.department}, ${d.location.toLowerCase()}`, x: start + pitch - (column === columns.length - 1 ? 0 : SIGN), end: column === columns.length - 1, y: Math.min(...stations.filter((s) => s.line.departmentId === d.departmentId).map((s) => s.y - s.h / 2)) - 12 })
   })
-  const first = stations.filter((s) => s.line.departmentId === departments[0].departmentId)
+  const inColumn = (column: number) => stations.filter((s) => columns[column].some((d) => d.departmentId === s.line.departmentId))
+  const first = inColumn(0)
   for (const s of first) paths.push({ color: s.line.color, d: floorLine([[8, height / 2 + 12], [8, s.y], [s.x + 20, s.y]]) })
   // Every referral line starts at each sign before it and ends at its own.
-  for (let column = departments.length - 1; column > 0; column--) {
-    const targets = stations.filter((s) => s.line.departmentId === departments[column].departmentId)
+  for (let column = columns.length - 1; column > 0; column--) {
+    const targets = inColumn(column)
     for (let before = 0; before < column; before++) {
       const x = 28 + (before + 1) * pitch + 12 + (column - before - 1) * 20
-      for (const s of stations.filter((s) => s.line.departmentId === departments[before].departmentId)) for (const t of targets) {
-        const out = s.y + (column - before - 1 - (departments.length - before - 2) / 2) * 20
+      for (const s of inColumn(before)) for (const t of targets) {
+        const out = s.y + (column - before - 1 - (columns.length - before - 2) / 2) * 20
         paths.push({ color: t.line.color, d: floorLine([[s.x + SIGN - 20, out], [x, out], [x, t.y], [t.x + 20, t.y]]) })
       }
     }
@@ -116,7 +120,7 @@ export function HospitalMap({ highlight, onData }: { highlight?: number; onData?
             const top = s.y - s.h / 2
             return (
               <g key={s.line.id} style={lineStyle(s.line.color)}>
-                <text x={s.tail} y={s.y - 26} className="map-note">{s.line.waiting ? s.x - s.tail < 175 ? `${s.line.waiting} waiting` : `${s.line.waiting} waiting, ${waitText(s.line.wait)}` : 'No wait'}</text>
+                <text x={s.tail} y={s.y - 26} className="map-note">{s.line.waiting ? s.line.emergency || s.x - s.tail < 175 ? `${s.line.waiting} waiting` : `${s.line.waiting} waiting, ${waitText(s.line.wait)}` : 'No wait'}</text>
                 <rect x={s.x} y={top} width={SIGN} height={s.h} rx="10" className="map-sign" />
                 <text x={s.x + 14} y={top + 24} className="map-name">{s.line.name}</text>
                 {s.line.rooms.map((r, i) => {

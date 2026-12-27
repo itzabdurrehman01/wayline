@@ -55,6 +55,18 @@ const URDU: Record<string, string> = {
   'Refund by {way}': 'رقم واپس: {way}', 'Paid by {way}': 'ادائیگی: {way}', 'cash': 'نقد', 'card': 'کارڈ', 'online (test)': 'آن لائن (آزمائشی)', 'The hospital owes you': 'ہسپتال نے آپ کو دینے ہیں', 'Left to pay': 'باقی رقم', 'So far': 'اب تک', 'Paid in full': 'مکمل ادا ہو گیا',
   'Your visit isn’t finished, so this may change.': 'آپ کا دورہ ابھی مکمل نہیں ہوا، اس لیے یہ رقم بدل سکتی ہے۔', 'Pay at the cashier.': 'کیشیئر پر ادا کریں۔', 'This is a pretend payment for the demo. No money moves, and you won’t be asked for a card.': 'یہ ڈیمو کے لیے فرضی ادائیگی ہے۔ کوئی رقم منتقل نہیں ہوتی اور کارڈ نہیں مانگا جائے گا۔',
   'Pay {money} in test mode': '{money} کی آزمائشی ادائیگی کریں', 'Not now': 'ابھی نہیں', 'Pay online': 'آن لائن ادا کریں', 'To pay': 'واجب الادا', 'See the bill': 'بل دیکھیں',
+  // Emergency and wards
+  'You’re in line': 'آپ قطار میں ہیں',
+  'The sickest people are seen first, so the order can change. Tell staff at once if you feel worse.': 'زیادہ بیمار لوگوں کو پہلے دیکھا جاتا ہے، اس لیے ترتیب بدل سکتی ہے۔ طبیعت بگڑے تو فوراً عملے کو بتائیں۔',
+  'You’re staying in hospital': 'آپ ہسپتال میں داخل ہیں',
+
+  'Waiting for a bed': 'بستر کا انتظار ہے',
+  'A nurse will take you there when it’s ready.': 'تیار ہوتے ہی نرس آپ کو وہاں لے جائے گی۔',
+  'Visitors can come from {a} to {b}, up to {n} at a time. They get a pass at reception.': 'ملاقات کا وقت {a} سے {b} تک ہے، ایک وقت میں زیادہ سے زیادہ {n} افراد۔ پاس استقبالیہ سے ملتا ہے۔',
+  'Hospital stay, {a} to {b}': 'ہسپتال میں قیام، {a} سے {b}',
+  'Medicines at home': 'گھر پر دوائیں',
+  'Advice': 'مشورہ',
+  'Written by {name}': 'تحریر: {name}',
   // Health record. What doctors wrote is never translated.
   'This is a public demo, where any visitor can play the doctor. Please add only invented details.': 'یہ ایک عوامی ڈیمو ہے جہاں کوئی بھی ڈاکٹر بن سکتا ہے۔ براہِ کرم صرف فرضی معلومات لکھیں۔', 'Hospital number {n}. Reception can find your file with it.': 'ہسپتال نمبر {n}۔ استقبالیہ اس سے آپ کی فائل ڈھونڈ سکتا ہے۔',
   'What staff wrote, including medicine directions, is shown exactly as they wrote it.': 'عملے کی لکھی ہوئی باتیں، جیسے دوا لینے کا طریقہ، بالکل ویسے ہی دکھائی جاتی ہیں جیسے لکھی گئیں۔ سمجھ نہ آئے تو فارمیسی سے پوچھیں۔',

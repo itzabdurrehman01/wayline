@@ -10,8 +10,8 @@ import { email, id, name, password, time } from './validate.ts'
 
 export const departmentBody = z.object({
   name, location: z.string().trim().min(1, 'Enter a location.').max(80),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/), selfJoin: z.boolean(), kind: z.enum(['clinic', 'lab', 'pharmacy']).default('clinic'),
-})
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/), selfJoin: z.boolean(), kind: z.enum(['clinic', 'lab', 'pharmacy']).default('clinic'), emergency: z.boolean().default(false),
+}).refine((d) => !d.emergency || (d.kind === 'clinic' && !d.selfJoin), 'An emergency department is where doctors see patients, and people can’t join it from the app.')
 export const queueBody = z.object({
   departmentId: id, name, detail: z.string().trim().max(80).default(''),
   prefix: z.string().trim().toUpperCase().regex(/^[A-Z]{1,3}$/, 'Use 1 to 3 letters for the token letters.'),
@@ -31,7 +31,7 @@ const ACTIVE = `('waiting', 'called', 'serving', 'skipped')`
 
 export async function readSetup() {
   const { rows: departments } = await pool.query(
-    `SELECT id, name, location, color, self_join AS "selfJoin", kind FROM departments WHERE archived_at IS NULL ORDER BY id`)
+    `SELECT id, name, location, color, self_join AS "selfJoin", kind, emergency FROM departments WHERE archived_at IS NULL ORDER BY id`)
   const { rows: queues } = await pool.query(
     `SELECT q.id, q.department_id AS "departmentId", q.name, q.detail, q.prefix, q.daily_limit AS "dailyLimit", q.default_minutes AS minutes,
        CASE WHEN q.book_from IS NOT NULL THEN json_build_object('from', to_char(q.book_from, 'HH24:MI'), 'to', to_char(q.book_to, 'HH24:MI'), 'minutes', q.slot_minutes) END AS booking,
@@ -49,10 +49,10 @@ export async function readSetup() {
 const need = (rowCount: number | null, what: string) => { if (!rowCount) throw new HttpError(404, `That ${what} no longer exists.`) }
 
 export async function saveDepartment(departmentId: number | null, b: z.infer<typeof departmentBody>): Promise<number> {
-  const values = [b.name, b.location, b.color, b.selfJoin, b.kind]
+  const values = [b.name, b.location, b.color, b.selfJoin, b.kind, b.emergency]
   const { rows, rowCount } = departmentId === null
-    ? await pool.query('INSERT INTO departments (name, location, color, self_join, kind) VALUES ($1, $2, $3, $4, $5) RETURNING id', values)
-    : await pool.query('UPDATE departments SET name = $1, location = $2, color = $3, self_join = $4, kind = $5 WHERE id = $6 AND archived_at IS NULL RETURNING id', [...values, departmentId])
+    ? await pool.query('INSERT INTO departments (name, location, color, self_join, kind, emergency) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', values)
+    : await pool.query('UPDATE departments SET name = $1, location = $2, color = $3, self_join = $4, kind = $5, emergency = $6 WHERE id = $7 AND archived_at IS NULL RETURNING id', [...values, departmentId])
   need(rowCount, 'department')
   return rows[0].id
 }

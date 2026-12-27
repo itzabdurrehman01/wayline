@@ -11,8 +11,12 @@ import { Poster } from './Poster.tsx'
 import { BillPage, Cashier, MoneyReport, Prices, PrintBill } from './Billing.tsx'
 import { Reach } from './Reach.tsx'
 import { NurseStation, PatientPage, PrintSummary } from './Record.tsx'
+import { DayInTheatre } from './Theatre.tsx'
 import { Tour } from './Tour.tsx'
 import { Track } from './Track.tsx'
+import { Visitors } from './Visitors.tsx'
+import { BedMap, DischargeLetter, StayPage, WardPage } from './Wards.tsx'
+import { WardSetup } from './WardSetup.tsx'
 import { Brand, DEMO_ROLES, enterDemo, lineStyle, ThemeButton } from './ui.tsx'
 
 export function App() {
@@ -188,9 +192,13 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   if (!queues) return <p className="center">{error || 'Loading…'}</p>
   const departments = [...new Map(queues.map((q) => [q.departmentId, q])).values()]
   const home = user.role === 'admin' ? '/admin' : nurse ? '/nurse' : cashier ? '/cashier' : queues[0] ? `/queue/${queues[0].id}` : null
+  // Doctors see the wards. The laboratory and pharmacy don't.
+  const doctor = user.role === 'staff' && !!live?.some((d) => d.kind === 'clinic' && d.queues.some((q) => queues.some((x) => x.id === q.id)))
+  const desk = user.role === 'reception' || user.role === 'admin'
   const waiting = (id: number) => live?.flatMap((d) => d.queues).find((q) => q.id === id)?.waiting
-  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/money', 'Money'], ['/admin/prices', 'Prices'], ['/admin/messages', 'Messages and languages'], ['/admin/setup', 'Hospital setup']] : []
-  const places = [...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: q.department })),
+  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/money', 'Money'], ['/admin/prices', 'Prices'], ['/wards', 'Beds'], ['/admin/wards', 'Wards and theatres'], ['/admin/messages', 'Messages and languages'], ['/admin/setup', 'Hospital setup']] : []
+  const wards = nurse || doctor ? [['/wards', 'Beds and patients'], ['/theatres', 'Operating theatres']] : []
+  const places = [...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...wards.map(([to, name]) => ({ to, name, group: 'Wards' })), ...(desk ? [{ to: '/visitors', name: 'Visitor passes', group: 'Entrance' }] : []), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: q.department })),
     ...queues.map((q) => ({ to: `/queue/${q.id}/poster`, name: `${q.name} poster`, group: 'Check-in posters' })), ...departments.map((d) => ({ to: `/display/${d.departmentId}`, name: `${d.department} screen`, group: 'Waiting-room screens' }))]
   return (
     <div className="shell">
@@ -203,7 +211,8 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
       </header>
       <nav aria-label="Queues">
         {pages.length > 0 && <section style={lineStyle('var(--ink)')}><h2>Administration</h2>{pages.map(([to, name]) => <NavLink key={to} to={to} end>{name}</NavLink>)}</section>}
-        {nurse && <section style={lineStyle('#1a7a4c')}><h2>Outpatients</h2><NavLink to="/nurse">Nurse station</NavLink></section>}
+        {nurse && <section style={lineStyle('#1a7a4c')}><h2>Arrivals</h2><NavLink to="/nurse">Nurse station</NavLink></section>}
+        {wards.length > 0 && <section style={lineStyle('#6a4bb5')}><h2>Wards</h2>{wards.map(([to, name]) => <NavLink key={to} to={to}>{name}</NavLink>)}</section>}
         {cashier && <section style={lineStyle('#b3246b')}><h2>Billing</h2><NavLink to="/cashier">All bills</NavLink></section>}
         {departments.map((d) => (
           <section key={d.departmentId} style={lineStyle(d.color)}>
@@ -212,7 +221,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
             <a href={`/display/${d.departmentId}`} target="_blank" className="quiet">Waiting-room screen</a>
           </section>
         ))}
-        {kiosk && <section style={lineStyle('var(--soft)')}><h2>Entrance</h2><a href={`/kiosk/${kiosk}`} target="_blank">Open the kiosk</a></section>}
+        {desk && <section style={lineStyle('var(--soft)')}><h2>Entrance</h2><NavLink to="/visitors">Visitor passes</NavLink>{kiosk && <a href={`/kiosk/${kiosk}`} target="_blank">Open the kiosk</a>}</section>}
       </nav>
       <main>
         {!online && <p className="offline" role="alert">Connection lost. This page may be out of date until it reconnects.</p>}
@@ -224,6 +233,14 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
             <Route path="/patient/:file" element={<PatientPage user={user} watch={nurse ? live?.filter((d) => d.kind === 'clinic').flatMap((d) => d.queues.map((q) => q.id)) ?? [] : queues.map((q) => q.id)} />} />
             <Route path="/patient/:file/print/:visit" element={<PrintSummary />} />
           </>}
+          {(nurse || user.role === 'staff') && <>
+            <Route path="/wards/:id" element={<WardPage user={user} />} />
+            <Route path="/stay/:id" element={<StayPage user={user} />} />
+            <Route path="/stay/:id/letter" element={<DischargeLetter />} />
+            <Route path="/theatres" element={<DayInTheatre user={user} />} />
+          </>}
+          {(nurse || user.role === 'staff' || user.role === 'admin') && <Route path="/wards" element={<BedMap user={user} />} />}
+          {desk && <Route path="/visitors" element={<Visitors />} />}
           {cashier && <>
             <Route path="/cashier" element={<Cashier watch={everywhere} />} />
             <Route path="/cashier/:id" element={<BillPage watch={everywhere} />} />
@@ -232,6 +249,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
           {user.role === 'admin' && <>
             <Route path="/admin/money" element={<MoneyReport watch={everywhere} />} />
             <Route path="/admin/prices" element={<Prices />} />
+            <Route path="/admin/wards" element={<WardSetup />} />
             <Route path="/admin/messages" element={<Reach watch={everywhere} />} />
             <Route path="/admin" element={<Overview />} />
             <Route path="/admin/insights" element={<Insights />} />

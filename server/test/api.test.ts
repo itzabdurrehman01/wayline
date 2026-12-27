@@ -21,6 +21,7 @@ const { fullNumber, provider, sendText } = await import('../src/texts.ts')
 const { signToken } = await import('../src/auth.ts')
 const { seedHistory } = await import('../src/history.ts')
 const { autopilotUser, step } = await import('../src/autopilot.ts')
+const { fillWards, wardStep } = await import('../src/demo-wards.ts')
 
 const server = createServer(createApp())
 const io = startRealtime(server)
@@ -49,7 +50,7 @@ before(async () => {
   await seed()
   await new Promise<void>((r) => server.listen(0, r))
   base = `http://localhost:${(server.address() as AddressInfo).port}`
-  for (const who of ['admin', 'reception', 'nurse', 'cashier', 'doctor', 'lab', 'pharmacy', 'patient']) {
+  for (const who of ['admin', 'reception', 'nurse', 'cashier', 'doctor', 'emergency', 'lab', 'pharmacy', 'patient']) {
     const res = await call(null, 'POST', '/api/auth/login', { email: `${who}@demo.test`, password: DEMO_PASSWORD })
     assert.equal(res.status, 200)
     tokens[who] = res.body.token
@@ -60,9 +61,10 @@ before(async () => {
   }
 })
 beforeEach(async () => {
-  await pool.query('TRUNCATE visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions, patient_files, health_notes, vitals, consultations, prescriptions, lab_orders, file_views, bills, charges, discounts, payments, shifts RESTART IDENTITY')
+  await pool.query('TRUNCATE stays, bed_uses, ward_medicines, ward_doses, ward_tasks, stay_notes, discharge_summaries, operations, theatre_claims, visitor_passes, triages, visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions, patient_files, health_notes, vitals, consultations, prescriptions, lab_orders, file_views, bills, charges, discounts, payments, shifts RESTART IDENTITY')
   await pool.query(`UPDATE queues SET status = 'open', daily_limit = 40, arrived_on = NULL, late_on = NULL, late_minutes = 0, book_from = '00:00', book_to = '23:59', slot_minutes = 30`)
   await pool.query('DELETE FROM queue_hours')
+  await pool.query(`UPDATE beds SET state = 'ready'`)
 })
 after(async () => { io.close(); await pool.end() })
 
@@ -190,13 +192,13 @@ test('administrators can add a department, queue and staff member', async () => 
   assert.equal(q.status, 201)
   const person = await call('admin', 'POST', '/api/admin/staff', { name: 'Xan Ray', email: 'xray@demo.test', password: DEMO_PASSWORD, role: 'staff', queueIds: [q.body.id] })
   assert.equal(person.status, 201)
-  assert.equal((await call('admin', 'GET', '/api/admin/overview')).body.queues.length, 6)
+  assert.equal((await call('admin', 'GET', '/api/admin/overview')).body.queues.length, 7)
   // Put things back, which also covers removing all three.
   assert.equal((await call('admin', 'DELETE', `/api/admin/departments/${dep.body.id}`)).status, 409)
   assert.equal((await call('admin', 'DELETE', `/api/admin/queues/${q.body.id}`)).status, 200)
   assert.equal((await call('admin', 'DELETE', `/api/admin/departments/${dep.body.id}`)).status, 200)
   assert.equal((await call('admin', 'DELETE', `/api/admin/staff/${person.body.id}`)).status, 200)
-  assert.equal((await call('admin', 'GET', '/api/admin/overview')).body.queues.length, 5)
+  assert.equal((await call('admin', 'GET', '/api/admin/overview')).body.queues.length, 6)
 })
 
 test('wait estimates grow with the line and shrink with more rooms', () => {
@@ -1088,4 +1090,256 @@ test('only cashiers open bills, and patients see and pay their own', async () =>
   assert.equal(await listed(), true)
   await call('admin', 'PUT', '/api/admin/prices', { kind: 'medicine', name: 'New tablet', price: null })
   assert.equal(await listed(), false)
+})
+
+// ---- Emergency and wards ----
+
+const board = async (prefix: string) => (await call('reception', 'GET', `/api/staff/queues/${queues[prefix]}`)).body
+const assess = (ticketId: number, level: number, who = 'nurse') => call(who, 'POST', `/api/care/tickets/${ticketId}/triage`, { level, reason: 'Assessed at the door' })
+
+test('emergency calls the sickest first, and is never full or closed', async () => {
+  await pool.query('UPDATE queues SET daily_limit = 1')
+  for (const name of ['First Minor', 'Second Unassessed', 'Third Severe', 'Fourth Medium']) assert.ok(await walkIn('E', name))
+  const id = Object.fromEntries((await board('E')).tickets.map((t: any) => [t.patientName.split(' ')[1], t.id]))
+  assert.equal((await assess(id.Minor, 5)).status, 200)
+  assert.equal((await assess(id.Severe, 2)).status, 200)
+  assert.equal((await assess(id.Medium, 4)).status, 200)
+  assert.deepEqual((await board('E')).tickets.map((t: any) => t.patientName.split(' ')[1]), ['Severe', 'Unassessed', 'Medium', 'Minor'])
+  assert.equal(active((await callNext('emergency', 'E')).body).patientName, 'Third Severe')
+  assert.equal((await assess(id.Severe, 1)).status, 409) // already in a bay
+  await assess(id.Minor, 1) // they got worse
+  assert.equal((await board('E')).tickets.find((t: any) => t.status === 'waiting').patientName, 'First Minor')
+  assert.equal((await call('emergency', 'POST', `/api/staff/queues/${queues.E}/status`, { status: 'closed' })).status, 409)
+  assert.doesNotMatch(JSON.stringify(await board('E')), /Assessed at the door/) // reception sees the level, not the reason
+  await walkIn('A', 'Not Emergency')
+  assert.equal((await assess((await board('A')).tickets[0].id, 2)).status, 404)
+  assert.equal((await assess(id.Medium, 2, 'lab')).status, 403)
+  assert.equal((await call('patient', 'POST', '/api/my/join', { queueId: queues.E })).status, 403)
+})
+
+/** Someone the doctor has just asked for a bed for. */
+async function admit(name: string, who = 'doctor', prefix = 'A') {
+  await walkIn(prefix, name)
+  const ticket = active((await callNext(who, prefix)).body)
+  await call(who, 'POST', `/api/staff/tickets/${ticket.id}/start`)
+  const { wards } = (await call('nurse', 'GET', '/api/care/wards')).body
+  assert.equal((await call(who, 'POST', `/api/care/tickets/${ticket.id}/admit`, { wardId: wards[0].id, reason: 'Needs watching' })).status, 200)
+  await call(who, 'POST', `/api/staff/tickets/${ticket.id}/complete`, {})
+  const { rows: [s] } = await pool.query('SELECT s.id, s.file_id AS file, s.visit_id AS visit FROM stays s ORDER BY id DESC LIMIT 1')
+  return { ...s, ticket: ticket.id, beds: wards[0].beds.map((b: any) => b.id) as number[] }
+}
+const toBed = (stay: number, bedId: number, who = 'nurse') => call(who, 'POST', `/api/care/stays/${stay}/bed`, { bedId })
+const LEAVE = { diagnosis: 'Better', treatment: 'Watched overnight', medicines: '', advice: 'Rest', usualDoctor: 'Dr. Elsewhere' }
+
+test('one bed is never given to two patients, even at the same moment', async () => {
+  const a = await admit('Bed One'), b = await admit('Bed Two'), c = await admit('Bed Three')
+  const results = await Promise.all([a, b, c].map((s) => toBed(s.id, a.beds[0])))
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409, 409])
+  const { rows } = await pool.query('SELECT count(*) AS n FROM bed_uses WHERE to_at IS NULL')
+  assert.equal(rows[0].n, 1)
+  // Two nurses moving one patient to different beds leave them in exactly one.
+  const inBed = [a, b, c][results.findIndex((r) => r.status === 200)]
+  await Promise.all([toBed(inBed.id, a.beds[1]), toBed(inBed.id, a.beds[2])])
+  assert.equal((await pool.query('SELECT 1 FROM bed_uses WHERE stay_id = $1 AND to_at IS NULL', [inBed.id])).rowCount, 1)
+  assert.equal((await toBed(b.id, a.beds[0])).status, 409) // it needs cleaning first
+  assert.equal((await call('nurse', 'POST', `/api/care/beds/${a.beds[0]}`, { state: 'ready' })).status, 200)
+  assert.equal((await toBed(b.id === inBed.id ? c.id : b.id, a.beds[0], 'doctor')).status, 403)
+  assert.equal((await toBed(b.id === inBed.id ? c.id : b.id, a.beds[0])).status, 200)
+  assert.equal((await call('nurse', 'POST', `/api/care/beds/${a.beds[0]}`, { state: 'closed' })).status, 409)
+})
+
+test('each dose is recorded once, late ones show, and a stopped medicine leaves no gap', async () => {
+  const s = await admit('Dose Person')
+  await toBed(s.id, s.beds[0])
+  const order = (body: object, who = 'doctor') => call(who, 'POST', `/api/care/stays/${s.id}/medicines`, { medicine: 'Amoxicillin 500 mg', dose: '1 capsule', times: ['08:00', '20:00'], ...body })
+  assert.equal((await order({}, 'emergency')).status, 403)
+  assert.equal((await order({ times: [] })).status, 400)
+  await call('nurse', 'POST', `/api/care/files/${s.file}/notes`, { kind: 'allergy', name: 'Penicillin' })
+  assert.match((await order({})).body.warning, /allergic to Penicillin/)
+  assert.equal((await order({ allergyReason: 'Mild rash years ago' })).body.saved, true)
+  await pool.query(`UPDATE ward_medicines SET started_at = current_date::timestamptz`) // it's noon, so 08:00 is late
+  const read = async () => (await call('nurse', 'GET', `/api/care/stays/${s.id}`)).body
+  const stay = await read()
+  assert.equal(stay.due.length, 1)
+  const ward = (await call('nurse', 'GET', `/api/care/wards`)).body.wards[0]
+  assert.equal(ward.beds[0].stay.late, 1)
+  const give = (id: number, body: object, who = 'nurse') => call(who, 'POST', `/api/care/ward-medicines/${id}/doses`, { dueAt: null, given: true, ...body })
+  const [{ medicineId, dueAt }] = stay.due
+  assert.equal((await give(medicineId, { dueAt }, 'doctor')).status, 403)
+  assert.equal((await give(medicineId, { dueAt, given: false })).status, 400) // needs a reason
+  const both = await Promise.all([give(medicineId, { dueAt }), give(medicineId, { dueAt })])
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409])
+  assert.equal((await give(medicineId, { dueAt: new Date(Date.parse(dueAt) + 12 * 3600_000).toISOString() })).status, 409) // not due yet
+  assert.equal((await read()).due.length, 0)
+  // When needed: never twice within the gap.
+  await order({ medicine: 'Paracetamol 500 mg', times: [], gapHours: 6 })
+  const needed = (await read()).medicines.find((m: any) => m.gapHours)
+  const twice = await Promise.all([give(needed.id, {}), give(needed.id, {})])
+  assert.deepEqual(twice.map((r) => r.status).sort(), [200, 409])
+  // Too close to the last dose asks first.
+  await order({ medicine: 'Ondansetron 4 mg', times: ['10:00', '18:00'] })
+  await pool.query(`UPDATE ward_medicines SET started_at = current_date::timestamptz - interval '1 day' WHERE medicine LIKE 'Ondansetron%'`)
+  const late = (await read()).due
+  assert.equal(late.length, 3) // yesterday 10:00 and 18:00, today 10:00
+  assert.equal((await give(late[0].medicineId, { dueAt: late[0].dueAt })).body.saved, true)
+  assert.match((await give(late[0].medicineId, { dueAt: late[1].dueAt })).body.warning, /closer than usual/)
+  assert.equal((await give(late[0].medicineId, { dueAt: late[1].dueAt, sure: true })).body.saved, true)
+  assert.equal((await call('doctor', 'POST', `/api/care/ward-medicines/${late[0].medicineId}/stop`)).status, 200)
+  assert.ok((await read()).doses.some((d: any) => !d.given && d.note.startsWith('Not recorded')))
+  assert.equal((await give(late[0].medicineId, { dueAt: late[2].dueAt })).status, 409)
+})
+
+test('a repeating task plans its next time, and one person finishes it', async () => {
+  const s = await admit('Task Person')
+  await toBed(s.id, s.beds[0])
+  await call('doctor', 'POST', `/api/care/stays/${s.id}/tasks`, { what: 'Check temperature', inMinutes: 5, repeatHours: 4 })
+  const tasks = async () => (await call('nurse', 'GET', `/api/care/stays/${s.id}`)).body.tasks
+  const [task] = await tasks()
+  const done = await Promise.all([1, 2].map(() => call('nurse', 'POST', `/api/care/ward-tasks/${task.id}`, {})))
+  assert.deepEqual(done.map((r) => r.status).sort(), [200, 409])
+  assert.deepEqual((await tasks()).map((t: any) => !!t.doneAt), [false, true])
+  const work = (await call('nurse', 'GET', `/api/care/wards/${(await call('nurse', 'GET', '/api/care/wards')).body.wards[0].id}`)).body
+  assert.equal(work.patients.length, 1)
+  assert.equal(work.due.length, 0) // the next one is four hours away
+})
+
+test('ward files open only for nurses, the responsible doctor and the surgeon', async () => {
+  const s = await admit('Private Person')
+  await toBed(s.id, s.beds[0])
+  await pool.query(`UPDATE visits SET day = current_date - 3`)
+  await pool.query(`UPDATE tickets SET day = current_date - 3`)
+  const file = (who: string) => call(who, 'GET', `/api/care/files/${s.file}`)
+  const stay = (who: string) => call(who, 'GET', `/api/care/stays/${s.id}`)
+  assert.deepEqual([(await file('doctor')).status, (await file('nurse')).status, (await stay('nurse')).status], [200, 200, 200])
+  for (const who of ['emergency', 'lab', 'reception', 'admin', 'patient']) assert.deepEqual([(await file(who)).status, (await stay(who)).status], [403, 403], who)
+  assert.equal((await call('lab', 'GET', '/api/care/wards')).status, 403)
+  // Readings taken on a later day still belong to this stay.
+  assert.equal((await call('nurse', 'POST', `/api/care/files/${s.file}/vitals`, { pulse: 70 })).body.vitals.length, 1)
+  const admin = JSON.stringify((await call('admin', 'GET', '/api/care/wards')).body)
+  assert.doesNotMatch(admin, /Private Person|Needs watching/)
+  assert.match(admin, /"taken":true/)
+  assert.equal((await call('emergency', 'POST', `/api/care/stays/${s.id}/take-over`)).status, 200)
+  assert.deepEqual([(await file('emergency')).status, (await file('doctor')).status], [200, 403])
+  assert.equal((await call('lab', 'POST', `/api/care/stays/${s.id}/take-over`)).status, 403)
+})
+
+test('going home needs a summary, frees the bed for cleaning and bills the nights', async () => {
+  const s = await admit('Home Person')
+  await toBed(s.id, s.beds[0])
+  await toBed(s.id, s.beds[1])
+  await pool.query(`UPDATE stays SET admitted_at = admitted_at - interval '3 days'`)
+  await pool.query(`UPDATE bed_uses SET from_at = from_at - interval '3 days', to_at = to_at - interval '1 day' WHERE bed_id = $1`, [s.beds[0]])
+  await pool.query(`UPDATE bed_uses SET from_at = from_at - interval '1 day' WHERE bed_id = $1`, [s.beds[1]])
+  const leave = (who: string, body: object = LEAVE) => call(who, 'POST', `/api/care/stays/${s.id}/leave`, body)
+  assert.equal((await leave('nurse')).status, 403)
+  assert.equal((await leave('doctor', { ...LEAVE, diagnosis: '' })).status, 400)
+  const twice = await Promise.all([leave('doctor'), leave('doctor')])
+  assert.deepEqual(twice.map((r) => r.status).sort(), [200, 409])
+  const { rows: beds } = await pool.query(`SELECT state FROM beds WHERE id = ANY($1)`, [[s.beds[0], s.beds[1]]])
+  assert.deepEqual(beds.map((b) => b.state), ['cleaning', 'cleaning'])
+  const { rows: charges } = await pool.query(`SELECT c.name, c.quantity, c.unit_price FROM charges c JOIN bills b ON b.id = c.bill_id WHERE b.visit_id = $1 AND c.kind = 'bed'`, [s.visit])
+  assert.deepEqual(charges, [{ name: 'Nights on General ward', quantity: 3, unit_price: 9000 }])
+  assert.equal((await call('doctor', 'GET', `/api/care/stays/${s.id}`)).body.summary.usualDoctor, 'Dr. Elsewhere')
+  assert.equal((await call('doctor', 'POST', `/api/care/stays/${s.id}/tasks`, { what: 'Too late', inMinutes: 5 })).status, 409)
+})
+
+test('a patient sees their ward and later their summary in the app', async () => {
+  await call('patient', 'POST', '/api/my/join', { queueId: queues.A })
+  const t = (await board('A')).tickets[0].id
+  await call('reception', 'POST', `/api/staff/tickets/${t}/check-in`)
+  await callNext('doctor', 'A')
+  await call('doctor', 'POST', `/api/staff/tickets/${t}/start`)
+  const { wards } = (await call('doctor', 'GET', '/api/care/wards')).body
+  await call('doctor', 'POST', `/api/care/tickets/${t}/admit`, { wardId: wards[1].id, reason: 'Private reason' })
+  assert.equal((await call('doctor', 'POST', `/api/care/tickets/${t}/admit`, { wardId: wards[1].id, reason: 'Again' })).status, 409)
+  assert.equal((await call('patient', 'GET', '/api/my/stay')).body.status, 'waiting')
+  const { rows: [s] } = await pool.query('SELECT id FROM stays')
+  await toBed(s.id, wards[1].beds[2].id)
+  const mine = (await call('patient', 'GET', '/api/my/stay')).body
+  assert.deepEqual([mine.ward, mine.bed, mine.visitFrom], ['Surgical ward', 'Bed 3', '14:00'])
+  await call('doctor', 'POST', `/api/care/stays/${s.id}/leave`, LEAVE)
+  assert.equal((await call('patient', 'GET', '/api/my/stay')).body, null)
+  const [summary] = (await call('patient', 'GET', '/api/my/health')).body.stays
+  assert.deepEqual([summary.diagnosis, summary.advice], ['Better', 'Rest'])
+})
+
+test('theatres, surgeons, equipment and patients are never booked twice at once', async () => {
+  const a = await admit('Op One'), b = await admit('Op Two')
+  const { rows: [{ day }] } = await pool.query(`SELECT to_char(current_date + 1, 'YYYY-MM-DD') AS day`)
+  const list = async () => (await call('doctor', 'GET', `/api/care/theatres?day=${day}`)).body
+  const { theatres, equipment, surgeons } = await list()
+  const book = (over: object = {}, who = 'doctor') => call(who, 'POST', '/api/care/operations', { stayId: a.id, what: 'Hernia repair', theatreId: theatres[0].id, surgeonId: surgeons[0].id, equipmentIds: [], day, time: '09:00', minutes: 60, ...over })
+  assert.equal((await book({}, 'emergency')).status, 403)
+  const race = await Promise.all([book(), book({ stayId: b.id, surgeonId: surgeons[1].id }), book({ stayId: b.id, surgeonId: surgeons[1].id, time: '09:30' })])
+  assert.equal(race.filter((r) => r.status === 201).length, 1)
+  assert.ok(race.every((r) => [201, 409].includes(r.status)), JSON.stringify(race))
+  for (const o of (await list()).operations) assert.equal((await call('doctor', 'POST', `/api/care/operations/${o.id}`, { done: false })).status, 200)
+  assert.equal((await book({ equipmentIds: [equipment[0].id] })).status, 201)
+  const other = { stayId: b.id, theatreId: theatres[1].id, surgeonId: surgeons[1].id }
+  assert.match((await book({ ...other, surgeonId: surgeons[0].id })).body.error, /isn’t free/)
+  assert.match((await book({ ...other, equipmentIds: [equipment[0].id] })).body.error, /including cleaning/)
+  assert.match((await book({ ...other, stayId: a.id })).body.error, /Op One isn’t free/)
+  assert.equal((await book({ ...other, theatreId: theatres[0].id, time: '10:15' })).status, 409) // still being cleaned
+  assert.equal((await book({ ...other, theatreId: theatres[0].id, time: '10:30', equipmentIds: [equipment[0].id] })).status, 201)
+  assert.equal((await book({ ...other, day: '2020-01-01' })).status, 400)
+  const [first] = (await list()).operations
+  assert.equal((await call('doctor', 'POST', `/api/care/operations/${first.id}`, { done: true })).status, 409) // hasn't started
+  assert.equal((await toBed(a.id, a.beds[0])).status, 200)
+  assert.equal((await call('doctor', 'POST', `/api/care/stays/${a.id}/leave`, LEAVE)).status, 409)
+  await pool.query(`UPDATE operations SET starts_at = now() - interval '1 hour' WHERE id = $1`, [first.id])
+  await pool.query(`UPDATE theatre_claims SET during = tstzrange(now() - interval '1 hour', now() + interval '2 hours') WHERE operation_id = $1`, [first.id])
+  assert.equal((await call('doctor', 'POST', `/api/care/operations/${first.id}`, { done: true })).status, 200)
+  assert.equal((await pool.query(`SELECT 1 FROM theatre_claims WHERE operation_id = $1 AND upper(during) > now() + interval '31 minutes'`, [first.id])).rowCount, 0)
+  assert.deepEqual((await pool.query(`SELECT unit_price FROM charges WHERE source = 'operation:' || $1`, [first.id])).rows, [{ unit_price: 150000 }])
+})
+
+test('visitor passes follow visiting hours and each ward’s limit', async () => {
+  const s = await admit('Visited Person')
+  await toBed(s.id, s.beds[0])
+  const pass = (name: string, reason?: string, who = 'reception') => call(who, 'POST', '/api/staff/visitors', { stayId: s.id, name, reason })
+  assert.match((await pass('Early Aunt')).body.error, /from 14:00 to 20:00/) // it's noon
+  assert.equal((await pass('Early Aunt', 'Came from far away')).status, 201)
+  await pool.query(`UPDATE wards SET visit_from = '08:00'`)
+  try {
+    const rest = await Promise.all(['Ben', 'Cy', 'Di'].map((n) => pass(`${n} Friend`)))
+    assert.deepEqual(rest.map((r) => r.status).sort(), [201, 409, 409])
+    const desk = (await call('reception', 'GET', '/api/staff/visitors')).body
+    assert.equal(desk.passes.length, 2)
+    assert.doesNotMatch(JSON.stringify(desk), /Needs watching/)
+    assert.equal((await call('reception', 'POST', `/api/staff/visitors/${desk.passes[0].id}/back`)).status, 200)
+    assert.equal((await call('reception', 'POST', `/api/staff/visitors/${desk.passes[0].id}/back`)).status, 409)
+    assert.equal((await pass('Di Friend')).status, 201)
+    assert.equal((await pass('Di Friend', '', 'nurse')).status, 403)
+    // Time is up: still listed for reception, but no longer in the way of others.
+    await pool.query(`UPDATE visitor_passes SET until = now() - interval '1 minute' WHERE back_at IS NULL`)
+    const later = (await call('reception', 'GET', '/api/staff/visitors')).body
+    assert.deepEqual([later.passes.length, later.passes.every((p: any) => p.over), later.patients[0].here], [2, true, 0])
+  } finally { await pool.query(`UPDATE wards SET visit_from = '14:00'`) }
+})
+
+test('wards can be set up, and a bed in use can’t be removed', async () => {
+  const s = await admit('Settled Person')
+  await toBed(s.id, s.beds[1])
+  const { wards: [w] } = (await call('admin', 'GET', '/api/admin/wards')).body
+  const save = (body: object) => call('admin', 'PUT', `/api/admin/wards/${w.id}`, { ...w, ...body })
+  assert.equal((await save({ beds: w.beds.filter((b: any) => b.id !== s.beds[1]) })).status, 409)
+  const swapped = w.beds.map((b: any, i: number) => i === 0 ? { ...b, name: w.beds[1].name } : i === 1 ? { ...b, name: w.beds[0].name } : b)
+  assert.equal((await save({ beds: swapped })).status, 200)
+  assert.equal((await save({})).status, 200)
+  assert.equal((await call('admin', 'DELETE', `/api/admin/wards/${w.id}`)).status, 409)
+  const made = (await call('admin', 'POST', '/api/admin/wards', { name: 'Children’s ward', location: 'First floor', visitFrom: '10:00', visitTo: '19:00', visitors: 3, beds: [{ name: 'Cot 1' }] })).body
+  assert.equal((await call('admin', 'DELETE', `/api/admin/wards/${made.wards.at(-1).id}`)).status, 200)
+  assert.equal((await call('nurse', 'GET', '/api/admin/wards')).status, 403)
+})
+
+test('the demo fills its wards, and every bill still balances', async () => {
+  const actor = await autopilotUser()
+  await fillWards(actor)
+  for (let i = 0; i < 6; i++) await wardStep(actor)
+  const { wards } = (await call('nurse', 'GET', '/api/care/wards')).body
+  assert.ok(wards.flatMap((w: any) => w.beds).filter((b: any) => b.taken).length >= 8)
+  await pool.query(`UPDATE stays SET admitted_at = now() - interval '3 days'; UPDATE bed_uses SET from_at = now() - interval '3 days'; UPDATE operations SET ends_at = now() - interval '1 minute', starts_at = now() - interval '1 hour'; DELETE FROM theatre_claims`)
+  for (let i = 0; i < 40; i++) await wardStep(actor)
+  assert.ok((await pool.query('SELECT 1 FROM discharge_summaries')).rowCount! > 0)
+  assert.equal((await pool.query('SELECT 1 FROM bill_totals WHERE total - discount <> payer_share + paid + due')).rowCount, 0)
 })

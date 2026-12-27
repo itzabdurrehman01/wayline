@@ -37,8 +37,12 @@ async function access(db: Db, user: User, fileId: number): Promise<Set<Kind>> {
        JOIN departments d ON d.id = q.department_id
      WHERE v.file_id = $1 AND v.day = current_date AND CASE WHEN $3 = 'nurse' THEN d.kind = 'clinic'
        ELSE $3 = 'staff' AND EXISTS (SELECT 1 FROM staff_queues s WHERE s.queue_id = q.id AND s.user_id = $2) END`, [fileId, user.id, user.role])
-  if (!rows.length) throw new HttpError(403, 'You can open a patient’s file only on a day they’re with you.')
-  return new Set(user.role === 'nurse' ? ['nurse'] : rows.map((r) => r.kind))
+  // People on a ward are with its nurses, their doctor and their surgeon for as long as they stay.
+  const { rowCount: staying } = await db.query(
+    `SELECT 1 FROM stays s WHERE s.file_id = $1 AND (s.status IN ('waiting', 'in') OR s.left_at::date = current_date)
+       AND ($3 = 'nurse' OR s.doctor_id = $2 OR EXISTS (SELECT 1 FROM operations o WHERE o.stay_id = s.id AND o.surgeon_id = $2 AND o.status = 'booked'))`, [fileId, user.id, user.role])
+  if (!rows.length && !staying) throw new HttpError(403, 'You can open a patient’s file only on a day they’re with you.')
+  return new Set(user.role === 'nurse' ? ['nurse'] : [...rows.map((r) => r.kind), ...(staying ? ['clinic' as const] : [])])
 }
 function need(scope: Set<Kind>, ...kinds: Kind[]) {
   if (!kinds.some((k) => scope.has(k))) throw new HttpError(403, 'Your role can’t change this part of the file.')
@@ -47,7 +51,7 @@ function need(scope: Set<Kind>, ...kinds: Kind[]) {
 const PERSON = `f.id, ${NUMBER} AS number, f.name, f.born, date_part('year', age(f.born))::int AS age, f.sex, f.blood_group AS "bloodGroup"`
 const by = (column: string) => `(SELECT name FROM users u WHERE u.id = ${column})`
 const NOTES = `SELECT n.id, n.kind, n.name, n.detail, ${by('n.added_by')} AS by, n.added_by = $2 AS mine FROM health_notes n WHERE n.file_id = $1 AND n.removed_at IS NULL ORDER BY n.id`
-const VITALS = `SELECT r.id, r.at, v.day, r.temperature, r.systolic, r.diastolic, r.pulse, r.oxygen, r.weight, ${by('r.by_id')} AS by FROM vitals r JOIN visits v ON v.id = r.visit_id WHERE v.file_id = $1 ORDER BY r.id DESC LIMIT 12`
+const VITALS = `SELECT r.id, r.at, r.at::date AS day, r.temperature, r.systolic, r.diastolic, r.pulse, r.oxygen, r.weight, ${by('r.by_id')} AS by FROM vitals r JOIN visits v ON v.id = r.visit_id WHERE v.file_id = $1 ORDER BY r.id DESC LIMIT 12`
 const CONSULTATIONS = `SELECT c.ticket_id AS id, c.visit_id AS "visitId", v.day, c.complaint, c.notes, c.diagnosis, t.advice, q.name AS queue, d.name AS department
   FROM consultations c JOIN visits v ON v.id = c.visit_id JOIN tickets t ON t.id = c.ticket_id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id WHERE v.file_id = $1 ORDER BY c.ticket_id DESC LIMIT 30`
 const PRESCRIPTIONS = `SELECT p.id, p.visit_id AS "visitId", p.ticket_id AS "ticketId", v.day, v.day = current_date AS today, p.medicine, p.dose, p.how_often AS "howOften", p.days, p.note, p.allergy_reason AS "allergyReason", p.status, p.handled_note AS "handledNote", q.name AS queue
@@ -56,10 +60,12 @@ const ORDERS = `SELECT o.id, o.visit_id AS "visitId", o.ticket_id AS "ticketId",
   FROM lab_orders o JOIN visits v ON v.id = o.visit_id JOIN tickets t ON t.id = o.ticket_id JOIN queues q ON q.id = t.queue_id WHERE v.file_id = $1 AND o.status <> 'cancelled' ORDER BY o.visit_id DESC, o.id LIMIT 60`
 const named = (rows: { test: string }[]) => rows.map((r) => ({ ...r, name: TESTS[r.test]?.name ?? r.test }))
 
+/** Screens refresh by themselves, so one sitting counts as one opening. */
+export const openFile = (user: User, fileId: number) => pool.query(`INSERT INTO file_views (file_id, user_id) SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM file_views WHERE file_id = $1 AND user_id = $2 AND at > now() - interval '10 minutes')`, [fileId, user.id])
+
 export async function readFile(user: User, fileId: number) {
   const scope = await access(pool, user, fileId)
-  // Screens refresh by themselves, so one sitting counts as one opening.
-  await pool.query(`INSERT INTO file_views (file_id, user_id) SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM file_views WHERE file_id = $1 AND user_id = $2 AND at > now() - interval '10 minutes')`, [fileId, user.id])
+  await openFile(user, fileId)
   const read = async (sql: string, ...kinds: Kind[]) => kinds.some((k) => scope.has(k)) ? (await pool.query(sql, sql === NOTES ? [fileId, user.id] : [fileId])).rows : null
   const { rows: [patient] } = await pool.query(`SELECT ${PERSON} FROM patient_files f WHERE f.id = $1`, [fileId])
   const { rows: [serving] } = await pool.query(
@@ -68,7 +74,12 @@ export async function readFile(user: User, fileId: number) {
   const notes = await read(NOTES, 'clinic', 'nurse', 'lab', 'pharmacy')
   const [vitals, consultations, prescriptions, orders] = await Promise.all([
     read(VITALS, 'clinic', 'nurse'), read(CONSULTATIONS, 'clinic'), read(PRESCRIPTIONS, 'clinic', 'pharmacy'), read(ORDERS, 'clinic', 'lab')])
+  const { rows: [stay] } = await pool.query(`SELECT id FROM stays WHERE file_id = $1 AND (status IN ('waiting', 'in') OR left_at::date = current_date) ORDER BY id DESC LIMIT 1`, [fileId])
+  const { rows: [seen] } = await pool.query(
+    `SELECT x.level, x.reason, x.at, u.name AS by FROM triages x JOIN users u ON u.id = x.by_id JOIN tickets t ON t.id = x.ticket_id JOIN visits v ON v.id = t.visit_id WHERE v.file_id = $1 AND t.day = current_date ORDER BY x.id DESC LIMIT 1`, [fileId])
   return {
+    triage: scope.has('clinic') || scope.has('nurse') ? seen ?? null : null,
+    stayId: scope.has('clinic') || scope.has('nurse') ? stay?.id ?? null : null,
     patient, can: [...scope], ticketId: serving?.id ?? null, // the consultation that can be written in now
     notes: scope.has('lab') && scope.size === 1 ? notes!.filter((n) => n.kind === 'allergy') : notes,
     vitals, consultations, prescriptions, orders: orders && named(orders as { test: string }[]),
@@ -84,6 +95,7 @@ export const readHealth = async (user: User, person: Person) => {
     `SELECT u.name, max(w.at) AS at, count(*) AS times FROM file_views w JOIN users u ON u.id = w.user_id WHERE w.file_id = $1 GROUP BY u.id ORDER BY 2 DESC LIMIT 20`, [fileId])
   return {
     patient: patient[0], notes, vitals, opened,
+    stays: await all(`SELECT s.id, s.admitted_at::date AS "from", s.left_at::date AS "to", h.diagnosis, h.treatment, h.medicines, h.advice, u.name AS doctor FROM discharge_summaries h JOIN stays s ON s.id = h.stay_id JOIN users u ON u.id = h.by_id WHERE s.file_id = $1 ORDER BY s.id DESC`),
     diagnoses: consultations.filter((c) => c.diagnosis).map((c) => ({ id: c.id, day: c.day, queue: c.queue, diagnosis: c.diagnosis })),
     prescriptions: prescriptions.map(({ allergyReason, ...p }) => p), orders: named(orders as { test: string }[]),
   }
@@ -115,11 +127,12 @@ export async function addVitals(user: User, fileId: number, r: z.infer<typeof vi
   need(await access(pool, user, fileId), 'clinic', 'nurse')
   await pool.query(
     `INSERT INTO vitals (visit_id, by_id, temperature, systolic, diastolic, pulse, oxygen, weight)
-     SELECT id, $2, $3, $4, $5, $6, $7, $8 FROM visits WHERE file_id = $1 AND day = current_date ORDER BY id DESC LIMIT 1`, [fileId, user.id, r.temperature, r.systolic, r.diastolic, r.pulse, r.oxygen, r.weight])
+     SELECT v.id, $2, $3, $4, $5, $6, $7, $8 FROM visits v LEFT JOIN stays s ON s.visit_id = v.id AND s.status IN ('waiting', 'in')
+     WHERE v.file_id = $1 AND (v.day = current_date OR s.id IS NOT NULL) ORDER BY s.id IS NULL, v.id DESC LIMIT 1`, [fileId, user.id, r.temperature, r.systolic, r.diastolic, r.pulse, r.oxygen, r.weight])
 }
 
 /** The consultation being held now. Locked, so it can't end while something is added to it. */
-async function consulting(db: Db, user: User, ticketId: number) {
+export async function consulting(db: Db, user: User, ticketId: number) {
   const { rows: [t] } = await db.query(
     `SELECT t.id, t.visit_id AS visit, v.file_id AS file, t.queue_id AS queue, t.patient_id, t.member_id, v.patient_name AS name, v.language, v.texts, v.phone, t.status
      FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id JOIN staff_queues s ON s.queue_id = q.id AND s.user_id = $2
@@ -203,8 +216,8 @@ export async function dispense(user: User, id: number, given: boolean, note: str
 /** Every queue whose screen may show this visit, and the account to refresh. */
 export async function touched(where: { visit: number } | { file: number }): Promise<{ queueIds: number[]; owner: number | null }> {
   const { rows } = await pool.query(
-    `SELECT v.patient_id AS owner, array(SELECT t.queue_id FROM tickets t WHERE t.visit_id = v.id UNION SELECT unnest(v.route)) AS queues FROM visits v WHERE ${'visit' in where ? 'v.id' : 'v.file_id'} = $1 AND v.day = current_date`, ['visit' in where ? where.visit : where.file])
-  return { queueIds: [...new Set(rows.flatMap((r) => r.queues as number[]))], owner: rows.find((r) => r.owner)?.owner ?? null }
+    `SELECT v.patient_id AS owner, array(SELECT t.queue_id FROM tickets t WHERE t.visit_id = v.id UNION SELECT unnest(v.route)) AS queues FROM visits v WHERE ${'visit' in where ? 'v.id' : 'v.file_id'} = $1 AND (v.day = current_date OR EXISTS (SELECT 1 FROM stays s WHERE s.visit_id = v.id AND s.status IN ('waiting', 'in')))`, ['visit' in where ? where.visit : where.file])
+  return { queueIds: [0, ...new Set(rows.flatMap((r) => r.queues as number[]))], owner: rows.find((r) => r.owner)?.owner ?? null }
 }
 
 const TOKEN = `q.prefix || '-' || lpad(t.number::text, 3, '0')`
@@ -213,7 +226,7 @@ export async function nurseList() {
   const { rows: patients } = await pool.query(
     `SELECT v.file_id AS "fileId", v.patient_name AS name, ${TOKEN} AS token, t.priority, q.name AS queue, d.color, t.joined_at AS "joinedAt", (SELECT max(at) FROM vitals r WHERE r.visit_id = v.id) AS "measuredAt"
      FROM tickets t JOIN visits v ON v.id = t.visit_id JOIN queues q ON q.id = t.queue_id JOIN departments d ON d.id = q.department_id
-     WHERE t.day = current_date AND t.status IN ('waiting', 'called') AND t.checked_in_at IS NOT NULL AND d.kind = 'clinic' AND q.archived_at IS NULL AND v.file_id IS NOT NULL
+     WHERE t.day = current_date AND t.status IN ('waiting', 'called') AND t.checked_in_at IS NOT NULL AND d.kind = 'clinic' AND NOT d.emergency AND q.archived_at IS NULL AND v.file_id IS NOT NULL
      ORDER BY 8 IS NOT NULL, t.priority DESC, t.joined_at`)
   const { rows: queues } = await pool.query(`SELECT q.id FROM queues q JOIN departments d ON d.id = q.department_id WHERE d.kind = 'clinic' AND q.archived_at IS NULL ORDER BY q.id`)
   return { patients, queueIds: queues.map((q) => q.id) }

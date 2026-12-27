@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
-import { api, dayName, useLive, type Consultation, type Department, type Order, type PatientFile, type Prescription, type TestInfo, type User, type Vitals } from './api.ts'
-import { lineStyle, useDemo, useHospital } from './ui.tsx'
+import { api, dayName, useLive, WARDS, type Consultation, type Department, type Order, type PatientFile, type Prescription, type TestInfo, type User, type Vitals } from './api.ts'
+import { EmergencyList } from './Triage.tsx'
+import { Level, lineStyle, useDemo, useHospital } from './ui.tsx'
+import { AskForBed } from './Wards.tsx'
 
 const longDay = (day: string) => dayName(day, { day: 'numeric', month: 'long', year: 'numeric' })
 const fields = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>
-type Send = (path: string, body?: unknown, method?: string) => Promise<any>
+export type Send = (path: string, body?: unknown, method?: string) => Promise<any>
 
 let known: Promise<TestInfo[]> | undefined
 function useTests() {
@@ -15,7 +17,8 @@ function useTests() {
 }
 
 /** One patient's file. The server sends only the parts this person's work needs. */
-export function Record({ fileId, watch }: { fileId: number; watch: number[] }) {
+export function Record({ fileId, watch: queues, onStay }: { fileId: number; watch: number[]; onStay?: boolean }) {
+  const watch = [WARDS, ...queues]
   const { data: file, error, reload } = useLive<PatientFile>(`/care/files/${fileId}`, watch)
   const [problem, setProblem] = useState('')
   const demo = useDemo()
@@ -36,7 +39,9 @@ export function Record({ fileId, watch }: { fileId: number; watch: number[] }) {
       <p className={`allergies${allergies.length ? ' has' : ''}`}>{allergies.length
         ? <><strong>Allergic to {allergies.map((a) => a.name).join(', ')}.</strong> {allergies.filter((a) => a.detail).map((a) => `${a.name}: ${a.detail.toLowerCase()}`).join('. ')}</>
         : 'No allergies are recorded. Ask before giving anything new.'}</p>
-      {demo && <p className="demo-note">This is a public demo and other visitors can open this file, so write only invented details.</p>}
+      {file.triage && <p className="triaged"><Level level={file.triage.level} /> {file.triage.reason} <span className="muted">Assessed by {file.triage.by}.</span></p>}
+      {file.stayId && !onStay && <p><Link className="button" to={`/stay/${file.stayId}`}>Open their hospital stay</Link></p>}
+      {demo && !onStay && <p className="demo-note">This is a public demo and other visitors can open this file, so write only invented details.</p>}
       {(problem || error) && <p className="error" role="alert">{problem || error}</p>}
       <div className="record-parts">
         <div>
@@ -108,6 +113,7 @@ function Consulting({ file, ticketId, send }: { file: PatientFile; ticketId: num
       {medicines.length > 0 && <ul className="items">{medicines.map((m) => <li key={m.id}><MedicineText p={m} /><button className="plain" onClick={() => send(`/care/prescriptions/${m.id}`, undefined, 'DELETE')} aria-label={`Remove ${m.medicine}`}>Remove</button></li>)}</ul>}
       <Prescribe ticketId={ticketId} send={send} />
       <OrderTests ticketId={ticketId} orders={orders} send={send} />
+      {!file.stayId && <AskForBed ticketId={ticketId} send={send} />}
       <FollowUp ticketId={ticketId} />
     </section>
   )
@@ -219,7 +225,7 @@ const READINGS = [
   { key: 'oxygen', name: 'Oxygen', unit: '%', step: 1, low: 95, high: 100 }, { key: 'weight', name: 'Weight', unit: 'kg', step: 0.1 },
 ] as const
 
-function VitalsForm({ fileId, send }: { fileId: number; send: Send }) {
+export function VitalsForm({ fileId, send }: { fileId: number; send: Send }) {
   const [saved, setSaved] = useState(false)
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -343,13 +349,14 @@ export function PatientPage({ user, watch }: { user: User; watch: number[] }) {
 type Waiting = { patients: { fileId: number; name: string; token: string; priority: boolean; queue: string; color: string; joinedAt: string; measuredAt: string | null }[]; queueIds: number[] }
 export function NurseStation({ departments }: { departments: Department[] | null }) {
   const { data, error } = useLive<Waiting>('/care/waiting', departments?.filter((d) => d.kind === 'clinic').flatMap((d) => d.queues.map((q) => q.id)) ?? [])
+  const emergency = <EmergencyList queueIds={departments?.filter((d) => d.emergency).flatMap((d) => d.queues.map((q) => q.id)) ?? []} />
   if (!data) return <p>{error || 'Loading…'}</p>
   const todo = data.patients.filter((p) => !p.measuredAt), done = data.patients.filter((p) => p.measuredAt)
   const row = (p: Waiting['patients'][number]) => (
     <li key={p.fileId} style={lineStyle(p.color)}><b>{p.token}</b><span><strong>{p.name}</strong>{p.queue}{p.priority && <em>Priority</em>}</span><Link className={`button${p.measuredAt ? '' : ' primary'}`} to={`/patient/${p.fileId}`}>{p.measuredAt ? 'Open file' : 'Take readings'}</Link></li>
   )
   return (
-    <div className="nurse"><h1>Nurse station</h1><p>{todo.length ? `${todo.length} waiting for readings before they see the doctor.` : 'Everyone waiting has been measured.'}</p>
+    <div className="nurse"><h1>Nurse station</h1>{emergency}<h2>Before the doctor</h2><p>{todo.length ? `${todo.length} waiting for readings before they see the doctor.` : 'Everyone waiting has been measured.'}</p>
       <ol>{todo.map(row)}</ol>{done.length > 0 && <><h2>Ready for the doctor</h2><ol>{done.map(row)}</ol></>}</div>
   )
 }

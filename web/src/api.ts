@@ -6,13 +6,13 @@ export type QueueRef = { id: number; name: string; prefix: string; departmentId:
 export type Ticket = {
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped'; counterId: number | null
   priority: boolean; priorityReason: string | null; checkedIn: boolean; joinedAt: string; startedAt: string | null
-  patientName: string; fileId: number | null; phone: string | null; route: number[]; code: string; slot: string | null
+  patientName: string; fileId: number | null; phone: string | null; route: number[]; code: string; slot: string | null; level: number | null
 }
 export type Kind = 'clinic' | 'lab' | 'pharmacy'
 export type Arrival = { arrived: boolean; lateMinutes: number; opens: string | null; closes: string | null }
 export type Appointment = { id: number; day: string; time: string; lateMinutes: number; lapsed: boolean; today: boolean; patientName: string; phone: string | null }
 export type Board = {
-  kind: Kind; bookable: boolean; appointments: Appointment[]; moveTo: { id: number; name: string; waiting: number }[]
+  kind: Kind; emergency: boolean; bookable: boolean; appointments: Appointment[]; moveTo: { id: number; name: string; waiting: number }[]
   arrival: Arrival | null
   id: number; name: string; detail: string; status: 'open' | 'paused' | 'closed'; dailyLimit: number
   department: string; location: string; color: string; counters: { id: number; name: string }[]; tickets: Ticket[]
@@ -20,7 +20,7 @@ export type Board = {
 }
 export type Found = { kind: 'ticket' | 'appointment'; id: number; queueId: number; name: string; phone: string | null; status: string; label: string; day: string | null; queue: string; color: string }
 export type Department = {
-  id: number; name: string; location: string; color: string; selfJoin: boolean; kind: Kind
+  id: number; name: string; location: string; color: string; selfJoin: boolean; kind: Kind; emergency: boolean
   queues: {
     id: number; name: string; detail: string; status: string; waiting: number; full: boolean; hours: 'open' | 'off' | 'finished'
     wait: { low: number; high: number }; arrival: Arrival | null; nextSlot: { day: string; time: string; today: boolean } | null
@@ -43,11 +43,15 @@ export type Order = { id: number; visitId: number; ticketId: number; day: string
 /** Parts the reader may not see are null. */
 export type PatientFile = {
   patient: { id: number; number: string; name: string; born: string | null; age: number | null; sex: string | null; bloodGroup: string | null }
+  stayId: number | null; triage: { level: number; reason: string; at: string; by: string } | null
   can: (Kind | 'nurse')[]; ticketId: number | null; notes: Note[]
   vitals: Vitals[] | null; consultations: Consultation[] | null; prescriptions: Prescription[] | null; orders: Order[] | null
 }
 export type TestInfo = { key: string; name: string; lines: { name: string; unit?: string; low?: number; high?: number; options?: string[] }[] }
 export type Identity = { id: number; number: string; name: string; phone: string | null; born: string | null; sex: string | null; hasApp: boolean; lastVisit?: string | null }
+
+/** The live channel for wards and theatres. No queue has this number. */
+export const WARDS = 0
 
 const KEY = 'wayline.token'
 export const getToken = () => localStorage.getItem(KEY)

@@ -7,6 +7,7 @@ import { Appointments } from '../components/Appointments'
 import { Contact, Notice, PersonSwitcher } from '../components/Hospital'
 import { TodayMedical } from '../components/Medical'
 import { BillDue } from '../components/Bills'
+import { StayCard } from '../components/StayCard'
 import { Journey } from '../components/Journey'
 import { Body, Bold, Button, C, ErrorText, F, Title } from '../components/ui'
 import { dayName, isUrdu, place, t } from '../lib/language'
@@ -38,6 +39,7 @@ export default function Home() {
         <PersonSwitcher />
         {!simple && <Notice />}
         {visit === undefined && !error && <ActivityIndicator color={C.ink} />}
+        <StayCard key={`stay-${member}`} />
         {visit?.active && <Active step={visit.active} />}
         {visit && (visit.active || visit.steps.some((s) => s.status === 'done')) && (
           <View style={{ gap: 14 }}>
@@ -76,6 +78,7 @@ function headline(step: Step): [string, string] {
   if (step.status === 'serving') return ['You’re being seen', t(step.room ?? '')]
   if (step.status === 'skipped') return ['Your turn was skipped', 'Ask the staff to put you back in the queue.']
   if (step.early) return [t('Booked for {time}', { time: step.slot! }), 'You’re checked in. Your turn comes close to that time.']
+  if (step.emergency) return [t('You’re in line'), t('The sickest people are seen first, so the order can change. Tell staff at once if you feel worse.')]
   const ahead = step.ahead === 0 ? t('You’re next') : step.ahead === 1 ? t('1 person ahead of you') : t('{n} people ahead of you', { n: step.ahead ?? 0 })
   if (step.queueStatus === 'paused') return [ahead, 'The queue is paused. You keep your place.']
   return [ahead, step.wait ? waitText(step.wait) : '']

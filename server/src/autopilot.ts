@@ -6,12 +6,13 @@ import { arrive } from './appointments.ts'
 import type { User } from './auth.ts'
 import { pool } from './db.ts'
 import { addSample, sampleConsultation, sampleDispense, sampleResults } from './demo-care.ts'
+import { fillWards, triageStep, wardStep } from './demo-wards.ts'
 import { pay } from './billing.ts'
 import { HttpError } from './errors.ts'
 import { act, callNext } from './queue.ts'
-import { announce, watching } from './realtime.ts'
+import { announce, broadcast, watching } from './realtime.ts'
 
-const PLAYED = ['B', 'C', 'L', 'P']
+const PLAYED = ['B', 'C', 'E', 'L', 'P'], CLINICS = ['A', 'B', 'C', 'E']
 const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)]
 
 export async function autopilotUser(): Promise<User> {
@@ -37,18 +38,21 @@ export async function step(actor: User) {
   const moves: (() => Promise<void>)[] = []
   for (const r of rooms) {
     if (r.status === 'called' && r.seconds > 5) moves.push(async () => announce(await act(actor, r.ticketId, 'start')))
-    else if (r.status === 'serving' && r.seconds > (r.prefix < 'D' ? 22 : 14) + (r.ticketId % 9)) moves.push(async () => {
+    else if (r.status === 'serving' && r.seconds > (CLINICS.includes(r.prefix) ? 22 : 14) + (r.ticketId % 9)) moves.push(async () => {
       const lab = queueId('L'), pharmacy = queueId('P')
-      const route = r.prefix >= 'D' ? undefined : pick([[lab, pharmacy], [lab, pharmacy], [pharmacy], [lab]]).filter((id) => id !== undefined)
+      const route = !CLINICS.includes(r.prefix) ? undefined : pick([[lab, pharmacy], [lab, pharmacy], [pharmacy], [lab]]).filter((id) => id !== undefined)
       let advice: string | undefined
       if (route) advice = await sampleConsultation(actor, r.ticketId, r.prefix, route.includes(lab!), route.includes(pharmacy!))
       else if (r.prefix === 'L') await sampleResults(actor, r.ticketId)
       else if (r.prefix === 'P') await sampleDispense(actor, r.ticketId)
       await announce(await act(actor, r.ticketId, 'complete', route, advice))
     })
-    else if (!r.status && r.waiting) moves.push(async () => announce(await callNext(actor, r.queueId, r.roomId), 'called'))
+    // Emergency bays empty slowly, so there are always people to assess.
+    else if (!r.status && r.waiting && (r.prefix !== 'E' || r.waiting > 3)) moves.push(async () => announce(await callNext(actor, r.queueId, r.roomId), 'called'))
   }
-  for (const prefix of ['B', 'C']) {
+  if (Math.random() < 0.25) moves.push(async () => { if (await wardStep(actor)) await broadcast({ queueIds: [0] }) })
+  if (Math.random() < 0.5) moves.push(async () => announce(await triageStep(actor)))
+  for (const prefix of ['B', 'C', 'E']) {
     const queue = rooms.find((r) => r.prefix === prefix)
     if (queue && queue.waiting < 5 && Math.random() < (queue.waiting < 2 ? 0.9 : 0.25)) moves.push(async () => announce(await addSample(actor, queue.queueId)))
   }
@@ -83,6 +87,7 @@ export async function startAutopilot() {
   const actor = await autopilotUser()
   // Doctors here see a day's patients in minutes, so the usual limits would close them.
   await pool.query(`UPDATE queues SET daily_limit = 990 WHERE archived_at IS NULL`)
+  await fillWards(actor).catch((e) => console.error('Sample wards not filled:', e.message))
   let busy = false
   return setInterval(async () => {
     if (busy || !watching()) return

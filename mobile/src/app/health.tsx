@@ -59,6 +59,11 @@ export default function HealthRecord() {
             </>}
           </View>
 
+          {health.stays.map((s) => <Card key={`stay-${s.id}`} title={t('Hospital stay, {a} to {b}', { a: dayName(s.from, false), b: dayName(s.to, false) })}>
+            <Bold>{s.diagnosis}</Bold><Body>{s.treatment}</Body>
+            {!!s.medicines && <View><Bold>{t('Medicines at home')}</Bold><Body>{s.medicines}</Body></View>}
+            {!!s.advice && <View><Bold>{t('Advice')}</Bold><Body>{s.advice}</Body></View>}
+            <Body style={{ color: C.soft }}>{t('Written by {name}', { name: s.doctor })}</Body></Card>)}
           {health.orders.length > 0 && <Card title={t('Test results')}>{health.orders.map((o) => <Results key={o.id} order={o} day={o.today ? t('Today') : dayName(o.day)} />)}
             <Body style={{ color: C.soft }}>{t('A value outside the usual range isn’t always a problem. Ask your doctor what it means for you.')}</Body></Card>}
           {health.prescriptions.length > 0 && <Card title={t('Prescribed medicines')}>{health.prescriptions.map((m) => <Medicine key={m.id} item={m} day={m.today ? t('Today') : dayName(m.day)} />)}</Card>}

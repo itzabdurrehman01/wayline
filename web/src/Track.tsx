@@ -5,7 +5,7 @@ import { Brand, lineStyle, ThemeButton, useHospital } from './ui.tsx'
 import { direction, placeIn, sayIn, useNames, waitIn, type Language, type Say } from './urdu.ts'
 
 type Stop = { queueId: number; queue: string; department: string; location: string; color: string }
-type Step = Stop & { id: number; token: string; status: string; checkedIn: boolean; early: boolean; slot: string | null; queueStatus: string; room: string | null; ahead: number | null; wait: { low: number; high: number } | null }
+type Step = Stop & { id: number; token: string; status: string; checkedIn: boolean; emergency: boolean; early: boolean; slot: string | null; queueStatus: string; room: string | null; ahead: number | null; wait: { low: number; high: number } | null }
 type Visit = { steps: Step[]; active: Step | null; planned: Stop[]; rating: number | null; language: Language; texts: boolean }
 
 function words(s: Step, say: Say): [string, string] {
@@ -13,6 +13,7 @@ function words(s: Step, say: Say): [string, string] {
   if (s.status === 'serving') return [say('Being seen'), say(s.room ?? '')]
   if (s.status === 'skipped') return [say('The turn was skipped'), say('Ask the staff to put the token back in the queue.')]
   if (s.early) return [say('Booked for {time}', { time: s.slot! }), say('Checked in. The call comes close to that time.')]
+  if (s.emergency) return [say('You’re in line'), say('The sickest people are seen first, so the order can change. Tell staff at once if you feel worse.')]
   const ahead = s.ahead === 0 ? say('Next to go in') : s.ahead === 1 ? say('1 person ahead') : say('{n} people ahead', { n: s.ahead ?? 0 })
   return [ahead, s.queueStatus === 'paused' ? say('The queue is paused. The place is kept.') : !s.checkedIn ? say('Not checked in yet. Tell reception on arrival.') : s.wait ? say('Expected wait: {wait}', { wait: waitIn(say, s.wait) }) : '']
 }

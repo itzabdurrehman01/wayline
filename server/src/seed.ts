@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { hashPassword } from './auth.ts'
 import { migrate, pool, tx, type Db } from './db.ts'
+import { seedWards } from './demo-wards.ts'
 import { seedHistory } from './history.ts'
 import { TESTS } from './tests.ts'
 
@@ -77,6 +78,7 @@ export async function seed() {
         `INSERT INTO users (name, email, password_hash, role) SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM users WHERE email = 'admin@demo.test') ON CONFLICT DO NOTHING`, [p.name, p.email, hash, p.role])
       await seedPrices(db)
       await seedUrdu(db)
+      await seedWards(db, hash)
       return false
     }
     for (const d of DEPARTMENTS) {
@@ -97,6 +99,7 @@ export async function seed() {
     }
     await seedPrices(db)
     await seedUrdu(db)
+    await seedWards(db, hash)
     return true
   })
 }
