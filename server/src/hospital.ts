@@ -13,7 +13,7 @@ export const hospitalBody = z.object({
 /** Public. The notice is left out once its last day has passed. */
 export async function hospitalInfo() {
   const { rows: [h] } = await pool.query(
-    `SELECT name, address, phone, emergency, CASE WHEN notice_until < current_date THEN '' ELSE notice END AS notice, urdu, ambulance_page AS "ambulancePage" FROM hospital`)
+    `SELECT name, address, phone, emergency, CASE WHEN notice_until < current_date THEN '' ELSE notice END AS notice, urdu, urdu_care AS "careUrdu", ambulance_page AS "ambulancePage" FROM hospital`)
   const { rows: branches } = await pool.query('SELECT id, name, address, phone FROM branches WHERE archived_at IS NULL ORDER BY id')
   return { ...h, branches, notices: await publicNotices() }
 }

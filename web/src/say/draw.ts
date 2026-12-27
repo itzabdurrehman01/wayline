@@ -23,7 +23,7 @@ function sayAll(children: unknown[]) {
 function spoken(active: () => boolean, type: unknown, props: Props): Props {
   if (!active() || props.translate === 'no' || (typeof type !== 'string' && type !== Fragment && type !== Link && type !== NavLink)) return props
   const next: Props = { ...props }
-  for (const name of SPOKEN) if (typeof next[name] === 'string') next[name] = say(next[name])
+  for (const name of SPOKEN) if (typeof next[name] === 'string') next[name] = say(next[name] as string, true)
   // An option without a value sends its words, so those must not change.
   if (type === 'option' && props.value === undefined) return next
   if (typeof next.children === 'string') next.children = say(next.children)

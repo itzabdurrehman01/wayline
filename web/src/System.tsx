@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say */
 import { useState } from 'react'
 import { api, useLive } from './api.ts'
 import { useSend } from './Wards.tsx'

@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/care */
 // Bedside monitors: the ward board, one patient's charts, and the box on the ward patient's page.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'

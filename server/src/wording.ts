@@ -17,8 +17,10 @@ export async function urduNames(): Promise<Record<string, string>> {
 export async function wordingSetup() {
   const { rows: items } = await pool.query(
     `SELECT n.english, w.urdu FROM (SELECT english, min(place) AS place FROM (${NAMES}) a WHERE english <> '' GROUP BY english) n LEFT JOIN wordings w ON w.english = n.english ORDER BY n.place, n.english`)
-  return { urdu: (await pool.query('SELECT urdu FROM hospital')).rows[0].urdu as boolean, items }
+  const { rows: [h] } = await pool.query('SELECT urdu, urdu_care FROM hospital')
+  return { urdu: h.urdu as boolean, care: h.urdu_care as boolean, items }
 }
+export const showCareUrdu = (on: boolean) => pool.query('UPDATE hospital SET urdu_care = $1', [on])
 export const showUrdu = (on: boolean) => pool.query('UPDATE hospital SET urdu = $1', [on])
 export const saveWording = (english: string, urdu: string) => urdu
   ? pool.query('INSERT INTO wordings VALUES ($1, $2) ON CONFLICT (english) DO UPDATE SET urdu = excluded.urdu', [english, urdu])

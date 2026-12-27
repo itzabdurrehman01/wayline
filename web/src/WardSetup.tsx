@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say */
 import { useState, type FormEvent } from 'react'
 import { Editor } from './Admin.tsx'
 import { api, useLive, WARDS } from './api.ts'

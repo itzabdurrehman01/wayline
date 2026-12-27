@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/care */
 // X-ray and scans, and letters to other hospitals: ordering, the imaging room, the viewer and the letter itself.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'

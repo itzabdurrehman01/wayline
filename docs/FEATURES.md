@@ -20,20 +20,20 @@
 - **Wards** have a live bed map. Doctors admit, order medicines and write the discharge summary, which the patient reads in the app. Nurses see what is due or late, record each dose and task, and print a handover sheet.
 - **Ward orders** go straight to the lab, the scan room and the pharmacy. Packs sent to a ward come off the shelf and go on the bill.
 - **X-rays and scans** are ordered with a question to answer. The imaging team adds pictures and a report, and the doctor signs that it was read.
-- **Letters to other hospitals** open with a private code, without an account, and the other hospital can reply.
+- **Letters to other hospitals** open with a private code, without an account, and the other hospital can reply. Patients read them, and their scans, in the app and on the website.
 - **Vaccinations** follow a schedule for each child, with reminders for the family.
 - **Pregnancy care** keeps each check-up, warns about signs of danger and records births.
-- **Video visits** connect the patient's and doctor's browsers directly. Nothing is recorded.
+- **Video visits** connect the patient's and doctor's browsers directly, or through a relay where a network blocks that. Nothing is recorded.
 - **Operating theatres** are booked by the hour, with the surgeon and equipment.
-- **Medicine stock** is counted by batch. The pharmacy sees what is low or about to expire, prints orders for suppliers and records deliveries. Handing out a medicine takes packs from the batch that expires first.
+- **Medicine stock** is counted by batch. The pharmacy sees what is low or about to expire, emails or prints orders for suppliers and records deliveries. A supplier answers from a private link, with a delivery day. Handing out a medicine takes packs from the batch that expires first.
 - **The staff rota** decides when patients can join and book. Staff ask for leave and swap shifts, and an administrator approves.
 - **Equipment, repairs and cleaning** share one job list. When a machine is out of order, doctors and theatres see it before they plan with it.
 - **The blood bank** counts bags by group and expiry date, keeps them for a patient, offers only groups that match, and warns when a test disagrees with the patient's file.
-- **Ambulances** are followed from the call to the door, so emergency knows who is coming and when. On arrival the patient joins the emergency queue.
+- **Ambulances** are followed from the call to the door, so emergency knows who is coming and when. On arrival the patient joins the emergency queue. If the hospital turns it on, anyone can ask for one on the website and follow it.
 - **Visitors** get a printed pass at reception, within each ward's visiting hours and limits.
 - **Bills build themselves** from finished consultations, test results, medicines handed over, operations and nights on a ward. Cashiers take cash or card, give discounts and refunds with a reason, split a bill with an insurer, print it, and count the drawer at the end. Patients see their bill in the app.
 - **English and Urdu,** right to left, in the patient app, the kiosk, printed tokens and tracking pages, side by side on waiting-room screens. The app also has larger text and a simpler home screen. The Urdu is a draft that a fluent speaker still has to check.
-- **Staff pages in Urdu** for reception, the cashier, stock, support and the rota. Clinical pages stay in English until a medical translator checks the words.
+- **Staff pages in Urdu.** Ward, record and treatment pages have their own switch, off until a medical translator has checked the words. The demo shows them, marked as a draft. Medicines, doses, test names and people's own notes are never translated, risky words keep the English beside them, and letters stay in English.
 - **Alerts in the browser** arrive even after the page is closed.
 - **Logins renew themselves,** and everyone can see and log out their devices.
 - **The API describes itself** at `/developers`, from its own routes.

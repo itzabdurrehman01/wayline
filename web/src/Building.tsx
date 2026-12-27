@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say */
 // The hospital as a model you can turn. Each block is a department, and each light on it is someone waiting there now.
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'

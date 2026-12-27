@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/care */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { api, dayName, HOUSE, useLive, WARDS, type Consultation, type Department, type Order, type PatientFile, type Prescription, type TestInfo, type User, type Vitals } from './api.ts'

@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { api, useLive } from './api.ts'
 
 type Texts = { ready: boolean; demo: boolean; today: { sent: number; failed: number }; items: { id: number; ending: string; kind: string; body: string; status: 'sending' | 'sent' | 'failed' | 'demo' | 'unknown'; problem: string; at: string }[] }
-type Names = { urdu: boolean; items: { english: string; urdu: string | null }[] }
+type Names = { urdu: boolean; care: boolean; items: { english: string; urdu: string | null }[] }
 
 const STATE = { sending: 'Sending', sent: 'Accepted by the provider', failed: 'Not sent', demo: 'Demo, not sent', unknown: 'No answer from the provider' }
 
@@ -32,6 +32,8 @@ export function Reach({ watch }: { watch: number[] }) {
       </section>
       <section><div className="heading"><h2>Urdu</h2></div>
         <label className="check"><input type="checkbox" checked={names.urdu} onChange={(e) => void save({ show: e.target.checked })} />Offer Urdu at the kiosk and in the app, and show it on waiting-room screens</label>
+        <label className="check"><input type="checkbox" checked={names.care} onChange={(e) => void save({ care: e.target.checked })} />Offer staff the ward, record and treatment pages in Urdu</label>
+        <p>Turn this on only after a medical translator has checked those pages. Medicines, doses, test names and what people write always stay as they are, and so do letters.</p>
         <p>Wayline’s own Urdu is a draft. Ask a fluent speaker to check it before patients rely on it.</p>
         <h3>Your hospital’s names</h3>
         <p>{missing ? `${missing} ${missing === 1 ? 'name has' : 'names have'} no Urdu yet and ${missing === 1 ? 'shows' : 'show'} in English.` : 'Every name has Urdu.'}</p>

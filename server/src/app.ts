@@ -39,7 +39,7 @@ import { resetPassword, sendResetCode } from './reset.ts'
 import { serveSites } from './static.ts'
 import { tellBooking, tellTicket, tellWaiting } from './tell.ts'
 import { fullNumber, recentTexts, textsOn } from './texts.ts'
-import { saveWording, showUrdu, urduNames, wordingSetup } from './wording.ts'
+import { saveWording, showCareUrdu, showUrdu, urduNames, wordingSetup } from './wording.ts'
 import { email, id, name, password, phone, day, time } from './validate.ts'
 
 // 15-minute limits per visitor.
@@ -400,8 +400,8 @@ export function createApp(demo = config.demo) {
   app.get('/api/admin/texts', admin, async (_req, res) => { res.json(await recentTexts()) })
   app.get('/api/admin/names', admin, async (_req, res) => { res.json(await wordingSetup()) })
   app.put('/api/admin/names', admin, async (req, res) => {
-    const body = z.union([z.object({ show: z.boolean() }), z.object({ english: z.string().min(1).max(200), urdu: z.string().trim().max(400) })]).parse(req.body)
-    await ('show' in body ? showUrdu(body.show) : saveWording(body.english, body.urdu))
+    const body = z.union([z.object({ show: z.boolean() }), z.object({ care: z.boolean() }), z.object({ english: z.string().min(1).max(200), urdu: z.string().trim().max(400) })]).parse(req.body)
+    await ('show' in body ? showUrdu(body.show) : 'care' in body ? showCareUrdu(body.care) : saveWording(body.english, body.urdu))
     res.json(await wordingSetup())
   })
   app.post('/api/admin/kiosk', admin, async (_req, res) => { await newKioskCode(); res.json({}) })

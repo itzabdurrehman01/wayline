@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say */
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { api, useLive } from './api.ts'
 import { heatOf } from './ui.tsx'

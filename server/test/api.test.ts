@@ -475,6 +475,11 @@ test('administrators write the Urdu names, and only in-use names are public', as
   await call('admin', 'PUT', '/api/admin/names', { show: false })
   assert.deepEqual(await names(), {})
   await call('admin', 'PUT', '/api/admin/names', { show: true })
+  // Ward and treatment pages have their own switch, off until a medical translator has checked the words.
+  assert.equal((await call(null, 'GET', '/api/hospital')).body.careUrdu, false)
+  assert.equal((await call('admin', 'PUT', '/api/admin/names', { care: true })).body.care, true)
+  assert.equal((await call(null, 'GET', '/api/hospital')).body.careUrdu, true)
+  await call('admin', 'PUT', '/api/admin/names', { care: false })
   assert.equal((await call('doctor', 'PUT', '/api/admin/names', { show: false })).status, 403)
 })
 

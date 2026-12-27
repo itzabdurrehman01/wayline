@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLive } from './api.ts'
 import { BranchPicker, lineStyle, useBranch, useWidth, waitText } from './ui.tsx'

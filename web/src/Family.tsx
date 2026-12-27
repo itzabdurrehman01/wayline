@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say/care */
 // Mothers and children: the vaccination card, a pregnancy from first visit to birth, and the two lists behind them.
 import { useState } from 'react'
 import { Link } from 'react-router'

@@ -5,7 +5,7 @@ import { Overview, Setup } from './Admin.tsx'
 import { api, dayName, getToken, setToken, useLive, useOnline, type Department, type Found, type QueueRef, type User } from './api.ts'
 import { ApiDocs } from './ApiDocs.tsx'
 import { logOut } from './login.ts'
-import { CLINICAL, keepLanguage, speaking, staffLanguage, type StaffLanguage } from './say/say.ts'
+import { CLINICAL, PAPERS, keepLanguage, speaking, staffLanguage, type StaffLanguage } from './say/say.ts'
 import { Console } from './Console.tsx'
 import { Display } from './Display.tsx'
 import { Insights } from './Insights.tsx'
@@ -99,15 +99,15 @@ function Staff() {
 
 /** Draws the staff pages again from the start when the language changes, because the words live outside React. */
 function InLanguage({ children }: { children: (language: StaffLanguage, choose: (l: StaffLanguage) => void) => ReactNode }) {
-  const [language, setLanguage] = useState(staffLanguage)
-  speaking.on = language === 'ur' // before anything below is drawn
+  const [language, setLanguage] = useState(staffLanguage), care = useHospital()?.careUrdu ?? false
+  speaking.on = language === 'ur'; speaking.care = care // before anything below is drawn
   useEffect(() => {
     speaking.on = language === 'ur'
     const page = document.documentElement
     page.lang = language; page.dir = language === 'ur' ? 'rtl' : 'ltr'
     return () => { speaking.on = false; page.lang = 'en'; page.dir = 'ltr' }
   }, [language])
-  return <Fragment key={language}>{children(language, (l) => { keepLanguage(l); setLanguage(l) })}</Fragment>
+  return <Fragment key={`${language}${care}`}>{children(language, (l) => { keepLanguage(l); setLanguage(l) })}</Fragment>
 }
 
 const PatientNotice = ({ onLeave }: { onLeave: () => void }) => (
@@ -165,6 +165,7 @@ const PAGE_ICON: Record<string, IconName> = {
   '/monitors': 'pulse', '/maternity': 'heart', '/vaccines': 'drop', '/theatres': 'scissors', '/rota': 'calendar', '/jobs': 'wrench', '/stock': 'box', '/blood': 'drop', '/ambulances': 'van',
 }
 function Shell({ user, language, choose, onLogout }: { user: User; language: StaffLanguage; choose: (l: StaffLanguage) => void; onLogout: () => void }) {
+  const demo = useDemo()
   const [queues, setQueues] = useState<QueueRef[] | null>(null)
   const hospital = useHospital(), branches = hospital?.branches ?? []
   const [small, setSmall] = useState(() => localStorage.getItem('wayline.menu') === 'small')
@@ -241,7 +242,8 @@ function Shell({ user, language, choose, onLogout }: { user: User; language: Sta
         <button className="fold" onClick={fold} aria-label={small ? 'Widen the menu' : 'Narrow the menu'}><Icon name={small ? 'right' : 'left'} size={18} /><span>Narrow menu</span></button>
       </nav>
       {open && <button className="shade" aria-label="Close the menu" onClick={() => setOpen(false)} />}
-      <main {...(language === 'ur' && CLINICAL.test(pathname) && { dir: 'ltr', lang: 'en' })}>
+      <main {...(language === 'ur' && (PAPERS.test(pathname) || (!speaking.care && CLINICAL.test(pathname))) && { dir: 'ltr', lang: 'en' })}>
+        {language === 'ur' && speaking.care && demo && CLINICAL.test(pathname) && !PAPERS.test(pathname) && <p className="urdu-draft" role="note"><span>This Urdu is a draft. A medical translator hasn’t checked it.</span><button onClick={() => choose('en')}>English</button></p>}
         {!online && <p className="offline" role="alert">Connection lost. This page may be out of date until it reconnects.</p>}
         <Suspense fallback={<p>Loading…</p>}><Routes>
           <Route path="/home" element={<Home user={user} watch={watch} places={places} />} />

@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say */
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, HOUSE, useLive } from './api.ts'
 import { Confirm } from './Console.tsx'

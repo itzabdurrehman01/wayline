@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say */
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { api, dayName } from './api.ts'

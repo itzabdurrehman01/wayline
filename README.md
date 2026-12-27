@@ -125,22 +125,24 @@ To put it online, follow [DEPLOY.md](DEPLOY.md). The whole system builds into on
 
 ## Not built yet
 
-Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands. The Urdu is a draft that a fluent speaker still has to check, and the clinical staff pages stay in English until a medical translator has.
+Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands. The Urdu is a draft. A fluent speaker still has to check it, and a medical translator must check the clinical pages. Outside the demo those stay in English until the hospital turns them on.
 
 <details>
 <summary>What's missing</summary>
 
-- Real online payment, text messages and alerts in the phone app. The code is ready, but each needs an account. [How to turn them on](docs/SERVICES.md)
+- Real online payment, text messages, email to suppliers and alerts in the phone app. The code is ready, but each needs an account. [How to turn them on](docs/SERVICES.md)
 - Payment has been tested against a stand-in, not with a real Safepay account
-- A relay for video visits on networks that block direct calls
+- A running video relay for networks that block direct calls. It's in `compose.yaml` and works, but the demo's host can't run one
 - A check of the app on real phones
-- Sending orders to suppliers. They're printed or saved as a PDF
-- A public page for calling an ambulance. Staff enter the calls
 - Backups on the public demo, which holds only invented people
 - The vaccination schedule was compared with public pages about Pakistan's programme. A health worker must check it before real use
 - A lab's own reference ranges. The ones included are typical adult values, shown for the demo
 
 </details>
+
+## Licence
+
+[MIT](LICENSE). The hospital photos keep their own licences, listed below.
 
 ## Credits
 

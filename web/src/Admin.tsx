@@ -1,3 +1,4 @@
+/** @jsxImportSource ./say */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { api, dayName, useLive, type Permission } from './api.ts'
