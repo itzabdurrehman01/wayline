@@ -24,7 +24,7 @@ One visit in 30 seconds. The patient's phone is on the left and the staff desk i
 
 ![The home page, with the ticket being called right now](docs/home.jpg)
 
-| The patient's website | Test results over time |
+| The patient’s website | The health record |
 |---|---|
 | ![The patient's home page: who do you need to see, beside the waits right now](docs/patient-home.jpg) | ![An invented patient's health overview, with each number against its usual range](docs/patient-results.jpg) |
 | **The phone app** | **The emergency board** |
