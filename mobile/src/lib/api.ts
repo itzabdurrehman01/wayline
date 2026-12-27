@@ -1,3 +1,4 @@
+import { APP, loadRenewal, loadToken, saveRenewal, saveToken } from './storage'
 import Constants from 'expo-constants'
 import { Platform } from 'react-native'
 import { t } from './language'
@@ -63,12 +64,48 @@ export class ApiError extends Error {
   constructor(message: string, status: number) { super(message); this.status = status }
 }
 
-export async function request<T>(token: string | null, path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
+// The newest token. Screens may still hold the one before it.
+const login = { token: null as string | null }
+export async function keepLogin(token: string | null, renewal?: string) {
+  login.token = token
+  await saveToken(token)
+  if (!token || renewal) await saveRenewal(token ? renewal! : null)
+}
+let asking: Promise<string | null> | null = null
+/** The next token, or null when the login is over. Throws without a signal, which ends nothing. */
+const renew = (old: string) => asking ??= (async () => {
+  const now = await loadToken()
+  if (now && now !== old) return login.token = now // another tab has just done it
+  try {
+    const next = await request<{ token: string; renew?: string }>(null, '/auth/renew', { who: 'patient', renew: await loadRenewal() ?? undefined })
+    await keepLogin(next.token, next.renew)
+    return next.token
+  } catch (e) { if (e instanceof ApiError && e.status === 401) return null; throw e }
+})().finally(() => { asking = null })
+/** A token with some life left, for a live connection that can't simply ask again. */
+export async function freshToken(held: string) {
+  const token = login.token ?? held
+  let old = true
+  try { old = (JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { exp: number }).exp * 1000 < Date.now() + 60_000 } catch { /* renew it */ }
+  return old ? await renew(token).catch(() => token) ?? token : token
+}
+
+export async function request<T>(held: string | null, path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
+  const token = held && (login.token ?? held)
+  try { return await ask<T>(token, path, body, method) }
+  catch (e) {
+    if (!token || !(e instanceof ApiError) || e.status !== 401) throw e
+    const next = await renew(token)
+    if (!next) throw e
+    return ask<T>(next, path, body, method)
+  }
+}
+async function ask<T>(token: string | null, path: string, body: unknown, method: string): Promise<T> {
   // A weak signal can leave a request hanging for minutes.
   const slow = new AbortController(), timer = setTimeout(() => slow.abort(), 15_000)
   const res = await fetch(`${API_URL}/api${path}`, {
     method, signal: slow.signal,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { 'content-type': 'application/json', ...APP, ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => { clearTimeout(timer); throw new ApiError(t('Can’t reach the hospital. Check your connection.'), 0) })
   const data = await res.json().catch(() => null)

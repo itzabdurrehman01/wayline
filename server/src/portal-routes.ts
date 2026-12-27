@@ -1,6 +1,7 @@
 import type { Express, RequestHandler } from 'express'
 import { z } from 'zod'
-import { requireRole, signToken } from './auth.ts'
+import { requireRole } from './auth.ts'
+import { begin } from './sessions.ts'
 import { clerkLogin, wrongPortal } from './clerk.ts'
 import { myDay, myItems } from './day.ts'
 import * as monitors from './monitor/monitors.ts'
@@ -17,7 +18,7 @@ export function portalRoutes(app: Express, loginLimit: RequestHandler) {
     const { user, version, twoStep } = await clerkLogin(token, portal)
     if (user.portal !== portal) return void res.status(409).json({ error: wrongPortal(user), portal: user.portal })
     if (twoStep) return void res.json({ needsCode: halfway(user.id, version) })
-    res.json({ token: signToken(user, version), user })
+    res.json({ ...await begin(req, res, user, version), user })
   })
 
   app.get('/api/my/day', staff, async (req, res) => { res.json(await myDay(req.user)) })

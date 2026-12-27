@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, useLive } from './api.ts'
 import { useSend } from './Wards.tsx'
 
-type Problem = { id: number; source: 'server' | 'background' | 'browser'; message: string; place: string; times: number; firstAt: string; lastAt: string }
+type Problem = { id: number; source: 'server' | 'background' | 'browser' | 'phone'; message: string; place: string; times: number; firstAt: string; lastAt: string }
 type Backup = { id: number; at: string; bytes: number | null; rows: number | null; problem: string; checkedAt: string | null; seconds: number | null }
 type State = { since: string; databaseMs: number; databaseBytes: number; memory: number; screens: number; clock: string | null; problems: Problem[]; backups: Backup[]; backupsOn: boolean; alertsOn: boolean }
 type Connections = { address: string; sharing: number; connections: { id: number; name: string; ending: string; madeAt: string; usedAt: string | null; stoppedAt: string | null; patients: number }[] }
@@ -10,7 +10,7 @@ type Retention = { years: number | null; closed: number; files: number; erasures
 
 const when = (at: string) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const size = (bytes: number) => bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
-const SOURCE = { server: 'Server', background: 'Background work', browser: 'Someone’s screen' }
+const SOURCE = { server: 'Server', background: 'Background work', browser: 'Someone’s screen', phone: 'Someone’s phone' }
 
 /** Whether the system is healthy, and whether it could be brought back. */
 export function System() {

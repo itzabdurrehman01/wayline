@@ -1,7 +1,8 @@
 // Running the hospital's system: two-step login, permissions, data rights, branches, connections, backups and alerts.
 import type { Express, Request, RequestHandler } from 'express'
 import { z } from 'zod'
-import { requireRole, signToken, userById, type Role } from './auth.ts'
+import { requireRole, userById, type Role } from './auth.ts'
+import { begin } from './sessions.ts'
 import { backUpAndCheck } from './backup.ts'
 import * as branches from './branches.ts'
 import { config } from './config.ts'
@@ -29,7 +30,7 @@ export function runningRoutes(app: Express, demo: boolean, limits: { login: Requ
   app.post('/api/auth/code', limits.login, async (req, res) => {
     const body = z.object({ ticket: z.string().max(1000), code }).parse(req.body)
     const user = (await userById(await twostep.finishLogin(body.ticket, body.code)))!
-    res.json({ token: signToken(user, await version(user.id)), user })
+    res.json({ ...await begin(req, res, user, await version(user.id)), user })
   })
   app.get('/api/my/security', worker, async (req, res) => { res.json({ ...await twostep.readSecurity(req.user), demo }) })
   if (demo) app.post('/api/my/security/:step', () => { throw new HttpError(403, 'This is switched off in the public demo.') })
@@ -37,7 +38,7 @@ export function runningRoutes(app: Express, demo: boolean, limits: { login: Requ
   app.post('/api/my/security/confirm', worker, limits.login, async (req, res) => {
     const { codes, version } = await twostep.confirmSetup(req.user, z.object({ code }).parse(req.body).code)
     disconnectUser(req.user.id)
-    res.json({ codes, token: signToken(req.user, version) })
+    res.json({ codes, ...await begin(req, res, req.user, version) })
   })
   app.post('/api/my/security/codes', worker, limits.login, async (req, res) => { res.json(await twostep.replaceCodes(req.user, z.object({ code }).parse(req.body).code)) })
   app.post('/api/my/security/off', worker, limits.login, async (req, res) => {
@@ -100,9 +101,9 @@ export function runningRoutes(app: Express, demo: boolean, limits: { login: Requ
   app.post('/api/admin/problems/:id/solved', admin, async (req, res) => { await solve(param(req)); res.json(await systemState()) })
   // Anyone's browser can send these, so they're cleaned, short and few.
   app.post('/api/problems', limits.reports, async (req, res) => {
-    const body = z.object({ message: z.string().min(1).max(2000), page: z.string().max(200).default('') }).parse(req.body)
-    const { rows: [{ many }] } = await pool.query(`SELECT count(*) >= 200 AS many FROM problems WHERE source = 'browser' AND solved_at IS NULL`)
-    if (!many) await note('browser', clean(body.message), body.page.replace(/[?#].*/, ''))
+    const body = z.object({ message: z.string().min(1).max(2000), page: z.string().max(200).default(''), from: z.enum(['browser', 'phone']).default('browser') }).parse(req.body)
+    const { rows: [{ many }] } = await pool.query(`SELECT count(*) >= 200 AS many FROM problems WHERE source IN ('browser', 'phone') AND solved_at IS NULL`)
+    if (!many) await note(body.from, clean(body.message), body.page.replace(/[?#].*/, ''))
     res.sendStatus(204)
   })
 }

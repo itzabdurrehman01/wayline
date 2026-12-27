@@ -1,4 +1,5 @@
 // The patient's login, whose pages are on screen, and the live connection behind them.
+import { freshToken, keep, logOut, send, tokenOf } from '../login.ts'
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { io } from 'socket.io-client'
 import { speech, t, type Language } from '../../../mobile/src/lib/language.ts'
@@ -39,7 +40,7 @@ const KEY = 'wayline.patient-token' // the phone app at /app/ and the tour use t
 /** Shared with the phone app at /app/, so a choice made in one holds in the other. */
 const choice = (name: string) => localStorage.getItem(`wayline.app.${name}`)
 const choose = (name: string, value: string) => localStorage.setItem(`wayline.app.${name}`, value)
-export const patientToken = () => localStorage.getItem(KEY)
+export const patientToken = () => tokenOf('patient')
 
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
 type Alert = { title: string; body: string; about?: string }
@@ -60,7 +61,6 @@ const Context = createContext<Session | null>(null)
 export const useSession = () => use(Context)!
 
 export function SessionProvider({ onOut, children }: { onOut: () => void; children: ReactNode }) {
-  const [token] = useState(patientToken)
   const [me, setMe] = useState<Me | null>(null)
   const [demo, setDemo] = useState(false)
   const [visit, setVisit] = useState<Visit | null>()
@@ -74,15 +74,15 @@ export function SessionProvider({ onOut, children }: { onOut: () => void; childr
   const [language, showLanguage] = useState<Language>('en')
   const [large, showLarge] = useState(choice('large') === 'true')
 
-  const leave = useCallback(() => { localStorage.removeItem(KEY); onOut() }, [onOut])
+  const out = useCallback(() => { keep('patient', null); onOut() }, [onOut]), leave = useCallback(() => { logOut('patient'); onOut() }, [onOut])
   const call = useCallback(async <T,>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> => {
     const lost = () => new ApiError(t('Can’t reach the hospital. Check your connection.'), 0)
-    const res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => { throw lost() })
+    const res = await send('patient', path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => { throw lost() })
     const data = await res.json().catch(() => null)
-    if (res.status === 401) leave()
+    if (res.status === 401) out()
     if (!res.ok) throw data?.error ? new ApiError(t(data.error), res.status) : lost()
     return data
-  }, [token, leave])
+  }, [out])
 
   // The words live outside React, so set them first and then redraw.
   const applyLanguage = useCallback(async (next: Language) => {
@@ -111,11 +111,11 @@ export function SessionProvider({ onOut, children }: { onOut: () => void; childr
       setDemo(!!config?.demo)
       try {
         const user = await call<Me>('/auth/me')
-        if (user.role !== 'patient') return leave()
+        if (user.role !== 'patient') return out()
         setMe(user)
       } catch (e) { setError((e as Error).message) }
     })()
-  }, [call, applyLanguage, leave])
+  }, [call, applyLanguage, out])
   // Alerts and texts are written by the server, so it needs to know the language too.
   useEffect(() => { if (me) void call('/my/settings', { language }, 'PUT').catch(() => {}) }, [me, language, call])
   useEffect(() => { document.documentElement.style.fontSize = large ? '118%' : ''; return () => { document.documentElement.style.fontSize = '' } }, [large])
@@ -124,7 +124,7 @@ export function SessionProvider({ onOut, children }: { onOut: () => void; childr
     if (!me) return
     const again = () => { void refresh(); setTick((n) => n + 1) }
     void refresh()
-    const socket = io({ auth: { token }, forceNew: true })
+    const socket = io({ auth: (give) => { void freshToken('patient').then((token) => give({ token })) }, forceNew: true })
     let first = true
     socket.on('ready', () => { setOnline(true); if (!first) again(); first = false })
     socket.on('disconnect', () => setOnline(false))
@@ -136,7 +136,7 @@ export function SessionProvider({ onOut, children }: { onOut: () => void; childr
       if (document.hidden && 'Notification' in window && Notification.permission === 'granted') try { new Notification(a.title, { body: a.body }) } catch { /* some phones allow these only from an installed app */ }
     })
     return () => { socket.off(); socket.close() }
-  }, [me, token, refresh])
+  }, [me, refresh])
 
   const value = useMemo<Session | null>(() => me && ({
     me, demo, guest: me.email.endsWith('@demo.invalid'), online, error, visit, people, member, person: people.find((p) => p.id === member)?.name ?? me.name, select, call, refresh, tick, alert, dismiss: () => setAlert(null),

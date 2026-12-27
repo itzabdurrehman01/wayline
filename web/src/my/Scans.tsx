@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import { t } from '../../../mobile/src/lib/language.ts'
 import { LetterPaper, Picture, ShareLink, type Letter, type Referral } from '../Scans.tsx'
 import { dayOf, Empty, Loading, Page, Panel, Wrong, year } from './parts.tsx'
-import { patientToken, useMine, useSession, useWork } from './session.tsx'
+import { useMine, useSession, useWork } from './session.tsx'
 
 type Scan = { id: number; name: string; at: string; status: 'ordered' | 'done'; findings: string; conclusion: string; doneAt: string | null; corrected: boolean; reportedBy: string | null; images: number[]; sample: boolean }
 export function MyScans() {
@@ -15,7 +15,7 @@ export function MyScans() {
     <div className="my-cards">{data.map((s) => <Panel key={s.id} title={t(s.name)} more={<span className="muted">{year(dayOf(s.doneAt ?? s.at))}</span>}>
       {s.status === 'ordered' ? <p>{t('Not done yet. The report appears here as soon as it’s ready.')}</p> : <>
         <p dir="auto"><strong>{s.conclusion}</strong></p><p dir="auto">{s.findings}</p>
-        {s.images.length > 0 && <div className="scan-pictures">{s.images.map((i) => <Picture key={i} path={`/my/scans/${s.id}/images/${i}${member ? `?member=${member}` : ''}`} name={t(s.name)} sample={s.sample} token={patientToken()} words={words} />)}</div>}
+        {s.images.length > 0 && <div className="scan-pictures">{s.images.map((i) => <Picture key={i} path={`/my/scans/${s.id}/images/${i}${member ? `?member=${member}` : ''}`} name={t(s.name)} sample={s.sample} who="patient" words={words} />)}</div>}
         <p className="muted">{t('Written by {name}', { name: s.reportedBy ?? '' })}{s.corrected && `. ${t('This report was corrected.')}`}</p></>}</Panel>)}</div></>
 }
 

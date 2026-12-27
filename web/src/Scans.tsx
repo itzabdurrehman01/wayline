@@ -1,7 +1,8 @@
 // X-ray and scans, and letters to other hospitals: ordering, the imaging room, the viewer and the letter itself.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
-import { api, dayName, getToken, useLive, WARDS, type PatientFile, type TestInfo } from './api.ts'
+import { api, dayName, useLive, WARDS, type PatientFile, type TestInfo } from './api.ts'
+import { send as sendAs, type Who } from './login.ts'
 import { Icon, useDemo, type Hospital } from './ui.tsx'
 import { Dialog, useSend } from './Wards.tsx'
 
@@ -11,13 +12,13 @@ const long = (at: string) => dayName(new Date(at).toLocaleDateString('en-CA'), {
 const formOf = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string> }
 
 /** Pictures need the reader's login, so they are fetched, then shown from memory and let go. */
-function usePicture(path: string, token: string | null) {
+function usePicture(path: string, who: Who) {
   const [url, setUrl] = useState<string | null>(null), [failed, setFailed] = useState(false)
   useEffect(() => {
     let mine: string | null = null, gone = false
-    fetch(`/api${path}`, { headers: { authorization: `Bearer ${token}` } }).then(async (r) => { if (!r.ok) throw new Error(); const b = await r.blob(); if (!gone) setUrl(mine = URL.createObjectURL(b)) }).catch(() => { if (!gone) setFailed(true) })
+    sendAs(who, path).then(async (r) => { if (!r.ok) throw new Error(); const b = await r.blob(); if (!gone) setUrl(mine = URL.createObjectURL(b)) }).catch(() => { if (!gone) setFailed(true) })
     return () => { gone = true; if (mine) URL.revokeObjectURL(mine) }
-  }, [path, token])
+  }, [path, who])
   return { url, failed }
 }
 type Words = { open: string; close: string; light: string; size: string; swap: string; sample: string; failed: string }
@@ -30,8 +31,8 @@ function Viewer({ url, name, words, onClose }: { url: string; name: string; word
     <div className="film-tools"><label>{words.size}<input type="range" min={50} max={300} step={10} value={size} onChange={(e) => setSize(Number(e.target.value))} /></label><label>{words.light}<input type="range" min={50} max={250} step={5} value={light} onChange={(e) => setLight(Number(e.target.value))} /></label><button type="button" aria-pressed={swap} onClick={() => setSwap(!swap)}>{words.swap}</button></div>
   </dialog>
 }
-export function Picture({ path, name, sample, token = getToken(), words = ENGLISH, children }: { path: string; name: string; sample: boolean; token?: string | null; words?: Words; children?: ReactNode }) {
-  const { url, failed } = usePicture(path, token), [open, setOpen] = useState(false)
+export function Picture({ path, name, sample, who = 'staff', words = ENGLISH, children }: { path: string; name: string; sample: boolean; who?: Who; words?: Words; children?: ReactNode }) {
+  const { url, failed } = usePicture(path, who), [open, setOpen] = useState(false)
   if (failed) return <p className="error">{words.failed}</p>
   return <figure className="scan-picture"><button type="button" disabled={!url} onClick={() => setOpen(true)} aria-label={`${words.open}: ${name}`}>{url && <img src={url} alt="" />}</button><figcaption>{sample && words.sample}{children}</figcaption>{open && url && <Viewer url={url} name={name} words={words} onClose={() => setOpen(false)} />}</figure>
 }
@@ -78,7 +79,7 @@ function AddPicture({ s, samples, onAdded, send }: { s: Scan; samples: boolean; 
     let error = ''
     for (const file of files) {
       if (file.size > 5 * 1024 * 1024) { error = `${file.name} is larger than 5 MB.`; continue }
-      const r = await fetch(`/api/care/scans/${s.id}/images`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', authorization: `Bearer ${getToken()}` }, body: file }).catch(() => null)
+      const r = await sendAs('staff', `/care/scans/${s.id}/images`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }).catch(() => null)
       if (!r?.ok) error = (await r?.json().catch(() => null))?.error ?? 'Can’t reach the hospital server. Check the connection.'
     }
     await onAdded(); setState({ busy: false, error })

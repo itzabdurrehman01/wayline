@@ -4,7 +4,7 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
 import { z } from 'zod'
 import * as setup from './admin.ts'
-import { assertQueueAccess, checkPassword, hashPassword, requireRole, signToken, userById } from './auth.ts'
+import { assertQueueAccess, checkPassword, hashPassword, requireRole, userById } from './auth.ts'
 import { config } from './config.ts'
 import { pool } from './db.ts'
 import { DEMO_ROLES, demoUser } from './demo.ts'
@@ -29,6 +29,8 @@ import { confirmPhone, sendPhoneCode } from './phones.ts'
 import { assertKiosk, hospitalBody, hospitalInfo, kioskCode, newKioskCode, saveHospital } from './hospital.ts'
 import { addPerson, findPerson, listPeople, removePerson } from './people.ts'
 import { billingRoutes } from './billing-routes.ts'
+import { begin, end, endOther, mySessions, renew } from './sessions.ts'
+import { describe } from './api-docs.ts'
 import { recordRoutes } from './records-routes.ts'
 import { scanRoutes } from './scan-routes.ts'
 import { resetPassword, sendResetCode } from './reset.ts'
@@ -55,6 +57,7 @@ function assertTextable(p: { phone?: string | null; texts?: boolean }) {
 
 export function createApp(demo = config.demo) {
   const app = express()
+  let description: ReturnType<typeof describe> | undefined
   app.set('trust proxy', config.trustProxy)
   const clerkAt = config.clerk && clerkHost(config.clerk.publishableKey), robots = 'https://challenges.cloudflare.com', guards = 'https://*.protect.clerk.com'
   // HTTPS is the host's job. Forcing it here would break http://localhost.
@@ -82,7 +85,7 @@ export function createApp(demo = config.demo) {
     const demoLimit = limitBy(60, 'The demo is busy. Try again in 15 minutes.')
     app.post('/api/auth/demo', demoLimit, async (req, res) => {
       const { user, version } = await demoUser(z.object({ role: z.enum(DEMO_ROLES) }).parse(req.body).role)
-      res.json({ token: signToken(user, version), user })
+      res.json({ ...await begin(req, res, user, version), user })
     })
   }
 
@@ -94,7 +97,7 @@ export function createApp(demo = config.demo) {
        ON CONFLICT (email) DO NOTHING RETURNING id, role`,
       [body.name, body.email, body.phone, await hashPassword(body.password)])
     if (!user) throw new HttpError(409, 'That email already has an account. Log in instead.')
-    res.status(201).json({ token: signToken(user, 0), user: await userById(user.id) })
+    res.status(201).json({ ...await begin(req, res, user, 0), user: await userById(user.id) })
   })
   app.post('/api/auth/login', loginLimit, async (req, res) => {
     const body = z.object({ email, password: z.string(), portal: z.enum(PORTAL_KEYS).optional() }).parse(req.body)
@@ -103,7 +106,7 @@ export function createApp(demo = config.demo) {
     const user = (await userById(row.id))!
     if (body.portal && body.portal !== user.portal) return void res.status(409).json({ error: wrongPortal(user), portal: user.portal })
     if (row.totp_on_at) return void res.json({ needsCode: halfway(row.id, row.token_version) })
-    res.json({ token: signToken(row, row.token_version), user })
+    res.json({ ...await begin(req, res, row, row.token_version), user })
   })
   const forgotLimit = limitBy(10, 'Too many attempts. Try again in 15 minutes.')
   // Answers the same, and as fast, whether or not the address has an account.
@@ -117,6 +120,15 @@ export function createApp(demo = config.demo) {
     res.json({})
   })
   app.get('/api/auth/me', requireRole(), (req, res) => { res.json(req.user) })
+  // Many people can share one address, so this is generous. The code itself can't be guessed.
+  app.post('/api/auth/renew', limitBy(600, 'Too many attempts. Try again in 15 minutes.'), async (req, res) => {
+    const body = z.object({ who: z.enum(['staff', 'patient']), renew: z.string().max(100).optional() }).parse(req.body)
+    res.json(await renew(req, res, body.who, body.renew))
+  })
+  app.post('/api/auth/logout', requireRole(), async (req, res) => { await end(req, res); res.json({}) })
+  app.get('/api/auth/sessions', requireRole(), async (req, res) => { res.json(await mySessions(req)) })
+  app.delete('/api/auth/sessions/:id', requireRole(), async (req, res) => { await endOther(req, id.parse(req.params.id)); disconnectUser(req.user.id); res.json(await mySessions(req)) })
+  app.get('/api/openapi.json', (_req, res) => { res.json(description ??= describe(app)) })
 
   portalRoutes(app, loginLimit)
   deskRoutes(app)

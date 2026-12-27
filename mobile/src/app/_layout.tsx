@@ -5,14 +5,22 @@ import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
-import { C, F } from '../components/ui'
+import { Body, Button, C, F } from '../components/ui'
 import { isUrdu, t } from '../lib/language'
+import { reportProblem, watchProblems } from '../lib/problems'
 import { SessionProvider, useSession } from '../lib/session'
 
 void SplashScreen.preventAutoHideAsync()
+if (Platform.OS !== 'web') watchProblems()
 
 export default function Layout() {
   return <SessionProvider><StatusBar style="dark" /><Screens /></SessionProvider>
+}
+
+/** Shown instead of a blank screen when something on it breaks. */
+export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
+  useEffect(() => { reportProblem(error, 'screen'); void SplashScreen.hideAsync() }, [error])
+  return <View style={{ flex: 1, justifyContent: 'center', gap: 16, padding: 24, backgroundColor: C.paper }}><Body>{t('Something went wrong on this screen. Your place in line is safe.')}</Body><Button onPress={retry}>{t('Try again')}</Button></View>
 }
 
 function Screens() {

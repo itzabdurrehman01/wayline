@@ -3,11 +3,11 @@ import { NotoNastaliqUrdu_400Regular, NotoNastaliqUrdu_700Bold } from '@expo-goo
 import { loadAsync } from 'expo-font'
 import { AppState, Vibration } from 'react-native'
 import { io } from 'socket.io-client'
-import { API_URL, ApiError, request, type Person, type User, type Visit } from './api'
+import { API_URL, ApiError, freshToken, keepLogin, request, type Person, type User, type Visit } from './api'
 import { clearCopies, loadCopy, openWithoutConnection, saveCopy } from './copies'
 import { getPushToken } from './push'
 import { speech, t, type Language } from './language'
-import { loadChoice, loadToken, saveChoice, saveToken } from './storage'
+import { loadChoice, loadToken, saveChoice } from './storage'
 
 export type Alert = { title: string; body: string }
 /** A change made without a signal. All of these are safe to send twice, in case the first try did arrive. */
@@ -85,7 +85,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const setSimple = useCallback((next: boolean) => { void saveChoice('simple', String(next)); showSimple(next) }, [])
 
   const clear = useCallback(async () => {
-    await saveToken(null)
+    await keepLogin(null)
     queue.current = []; setWaiting([]); setUpdated(null)
     await clearCopies().catch(() => {}) // the next person on this phone must not see them
     setToken(null); setUser(null); setVisit(undefined); setAlert(null); setError('')
@@ -180,7 +180,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setToken(saved)
         try { setUser(await request<User>(saved, '/auth/me')) }
         catch (e) {
-          if (e instanceof ApiError && e.status === 401) { await saveToken(null); setToken(null) }
+          if (e instanceof ApiError && e.status === 401) { await keepLogin(null); setToken(null) }
           else setUser({ id: 0, name: '', email: '', role: 'patient' })
         }
       }
@@ -194,7 +194,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!token || !user) return
     void refresh()
-    const socket = io(API_URL, { auth: { token }, transports: ['websocket'] })
+    const socket = io(API_URL, { auth: (give) => { void freshToken(token).then((t) => give({ token: t })) }, transports: ['websocket'] })
     socket.on('ready', () => { setOnline(true); void refresh(); void sendWaiting() })
     socket.on('disconnect', () => setOnline(false))
     socket.on('connect_error', () => setOnline(false))
@@ -214,14 +214,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     undoWaiting: (id) => keepQueue(queue.current.filter((w) => w.id !== id)),
     dismissAlert: () => setAlert(null),
     signIn: async (path, body) => {
-      const res = await request<{ token: string; user: User }>(null, path, body)
+      const res = await request<{ token: string; renew?: string; user: User }>(null, path, body)
       if (res.user.role !== 'patient') throw new Error(t('This app is for patients. Staff use the Wayline website.'))
       await clearCopies().catch(() => {})
-      await saveToken(res.token)
+      await keepLogin(res.token, res.renew)
       setToken(res.token); setUser(res.user)
     },
     signOut: async () => {
       if (pushToken.current) await request(token, '/my/push-token', { token: pushToken.current }, 'DELETE').catch(() => {})
+      if (token) await request(token, '/auth/logout', {}).catch(() => {})
       await clear()
     },
     change: async (path, body) => {

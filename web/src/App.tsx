@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Overview, Setup } from './Admin.tsx'
 import { api, dayName, getToken, setToken, useLive, useOnline, type Department, type Found, type QueueRef, type User } from './api.ts'
+import { ApiDocs } from './ApiDocs.tsx'
+import { logOut } from './login.ts'
 import { Console } from './Console.tsx'
 import { Display } from './Display.tsx'
 import { Insights } from './Insights.tsx'
@@ -57,6 +59,7 @@ export function App() {
       <Route path="/" element={<Landing />} />
       <Route path="/portals" element={<PortalList />} />
       <Route path="/portal/:key" element={<PortalPage />} />
+      <Route path="/developers" element={<ApiDocs />} />
       <Route path="/credits" element={<PublicCredits />} />
       <Route path="/my/*" element={<Suspense fallback={<main className="center"><p>Loading…</p></main>}><My /></Suspense>} />
       <Route path="/tour" element={<Tour />} />
@@ -83,7 +86,7 @@ function Staff() {
   if (loading) return <p className="center">Loading…</p>
   if (!user) return getToken() && error ? <p className="center error" role="alert">{error}</p> : <Navigate to="/portals" replace state={{ from: pathname === '/desk' ? undefined : pathname }} />
   if (user.role === 'patient') return <PatientNotice onLeave={() => { setToken(null); setUser(null) }} />
-  if (user.mustSetUp) return <main className="solo"><Brand /><Security onReady={() => api<User>('/auth/me').then(setUser).catch((e) => setError(e.message))} onLogout={() => { setToken(null); setUser(null) }} /></main>
+  if (user.mustSetUp) return <main className="solo"><Brand /><Security onReady={() => api<User>('/auth/me').then(setUser).catch((e) => setError(e.message))} onLogout={() => { logOut('staff'); setUser(null) }} /></main>
   return <Shell user={user} onLogout={() => { setToken(null); setUser(null) }} />
 }
 

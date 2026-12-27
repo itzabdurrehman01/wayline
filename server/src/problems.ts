@@ -4,7 +4,7 @@ import { config } from './config.ts'
 import { pool } from './db.ts'
 import { mailer } from './mail.ts'
 
-type Source = 'server' | 'background' | 'browser'
+type Source = 'server' | 'background' | 'browser' | 'phone'
 /** Failures can quote what was typed, so anything that may name a patient is taken out. */
 export const clean = (text: string) => text
   .replace(/(["'“‘`])(?:(?!["'”’`]).)*["'”’`]/g, '…').replace(/[\w.+-]+@[\w.-]+/g, '…').replace(/eyJ[\w.-]+/g, '…').replace(/[0-9a-f]{16,}/gi, '…').replace(/(React error #\d{1,3}\b)|\d+/g, (_, code) => code ?? '#').slice(0, 300)
@@ -12,7 +12,7 @@ export const clean = (text: string) => text
 const TELL_AGAIN = `interval '6 hours'`
 export async function note(source: Source, err: unknown, where = '') {
   const e = err instanceof Error ? err : new Error(String(err))
-  const line = source === 'browser' ? '' : e.stack?.split('\n').find((l) => /[\\/]src[\\/]/.test(l))?.replace(/^.*[\\/]src[\\/]/, '').replace(/\)$/, '') ?? ''
+  const line = source === 'browser' || source === 'phone' ? '' : e.stack?.split('\n').find((l) => /[\\/]src[\\/]/.test(l))?.replace(/^.*[\\/]src[\\/]/, '').replace(/\)$/, '') ?? ''
   const message = clean(e.message) || 'Unknown', place = [clean(where), line].filter(Boolean).join(', ').slice(0, 200)
   const mark = createHash('sha256').update(`${source}|${message}|${line || clean(where)}`).digest('hex')
   const { rows: [p] } = await pool.query(

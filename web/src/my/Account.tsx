@@ -1,3 +1,4 @@
+import { Devices } from '../Devices.tsx'
 import QRCode from 'qrcode'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -90,6 +91,7 @@ export function Settings() {
           {saved.texts ? <><p>{t('Texts go to {phone}.', { phone: ltr(saved.phone!) })}</p><button disabled={texts.busy} onClick={() => setTexts(false)}>{t('Turn off texts')}</button></>
             : saved.confirming ? <form className="my-form" onSubmit={(e) => { e.preventDefault(); void texts.run(async () => { setSaved(await call<Saved>('/my/settings/confirm', { code: code.trim() })); setCode('') }) }}><p>{t('We sent a code to {phone}. Enter it to turn on texts.', { phone: ltr(saved.confirming) })}</p><label>{t('6-digit code')}<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} minLength={6} required value={code} onChange={(e) => setCode(e.target.value)} dir="ltr" /></label><button className="primary" disabled={texts.busy}>{t('Confirm number')}</button><button type="button" onClick={() => { setCode(''); texts.setError(''); setSaved({ ...saved, confirming: undefined }) }}>{t('Use another number')}</button></form>
             : <form className="my-form" onSubmit={(e) => { e.preventDefault(); void setTexts(true) }}><label>{t('Mobile number')}<input type="tel" autoComplete="tel" required value={phone} placeholder="0300 1234567" onChange={(e) => setPhone(e.target.value)} dir="ltr" /></label><button className="primary" disabled={texts.busy}>{t('Turn on texts')}</button></form>}<Wrong>{texts.error}</Wrong></Panel>}
+        <Panel title={t('Where you’re logged in')}><p>{t('If you don’t recognise a device, log it out and change your password.')}</p><Devices who="patient" /></Panel>
         <Panel title={t('Share with other clinics')}><For /><p>{t('Clinics and laboratories connected to this hospital can read this health record only if you allow it. You can stop at any time.')}</p><Wrong>{error}</Wrong>
           {privacy && <><Choice label={t('Share with other clinics')} options={{ yes: t('Allow'), no: t('Don’t allow') }} value={privacy.sharing ? 'yes' : 'no'} onChange={(v) => void own.run(async () => { setPrivacy(await call<Privacy>('/my/privacy', { sharing: v === 'yes', memberId: member }, 'PUT')); await load() })} />
             {privacy.systems.length ? privacy.systems.map((s) => <p key={s.name}>{t('{name} read it, last on {day}', { name: s.name, day: dayName(dayOf(s.at)) })}</p>) : <p className="muted">{t('No other system has read it.')}</p>}

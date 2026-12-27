@@ -98,6 +98,7 @@ export async function closeAccount(user: User, typed: string | null): Promise<{ 
        UNION ALL SELECT 1 FROM stays s JOIN patient_files f ON f.id = s.file_id WHERE f.owner_id = $1 AND s.status IN ('waiting', 'in')`, [user.id])
     if (here) throw new HttpError(409, 'Someone on this account is in a queue or on a ward. Close it after the visit.')
     const { rows: freed } = await db.query(`UPDATE appointments SET status = 'cancelled' WHERE patient_id = $1 AND status = 'booked' AND day >= current_date RETURNING queue_id`, [user.id])
+    await db.query('DELETE FROM sessions WHERE user_id = $1', [user.id])
     await db.query('UPDATE patient_files SET owner_id = NULL, member_id = NULL, sharing = false WHERE owner_id = $1', [user.id])
     await db.query(`UPDATE members SET name = 'Removed', archived_at = coalesce(archived_at, now()) WHERE owner_id = $1`, [user.id])
     await db.query(`UPDATE repeat_requests SET status = 'cancelled' WHERE user_id = $1 AND status IN ('asked', 'approved')`, [user.id])

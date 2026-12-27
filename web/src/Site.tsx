@@ -67,7 +67,7 @@ export function SiteFoot({ hospital, names, departments, demo }: { hospital: Hos
       </div>
       <div className="foot-end">
         <p>{demo ? 'A portfolio project. The hospital, its staff and its patients are invented, so please don’t enter real details.' : `Times are for Pakistan. ${hospital?.name ?? ''}`}</p>
-        <Link to="/credits">Photos and credits</Link><a href="https://github.com/itzabdurrehman01/wayline" target="_blank" rel="noreferrer">Source code</a>
+        <Link to="/credits">Photos and credits</Link><Link to="/developers">API</Link><a href="https://github.com/itzabdurrehman01/wayline" target="_blank" rel="noreferrer">Source code</a>
       </div>
     </footer>
   )

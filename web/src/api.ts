@@ -1,3 +1,4 @@
+import { keep, send, tokenOf } from './login.ts'
 import { useCallback, useEffect, useState } from 'react'
 import { io } from 'socket.io-client'
 
@@ -59,15 +60,14 @@ export const HOUSE = -1
 /** The live channel for bedside monitors. */
 export const MONITORS = -2
 
-const KEY = 'wayline.token'
-export const getToken = () => localStorage.getItem(KEY)
-export const setToken = (token: string | null) => token ? localStorage.setItem(KEY, token) : localStorage.removeItem(KEY)
+export const getToken = () => tokenOf('staff')
+export const setToken = (token: string | null) => keep('staff', token)
 
 export async function api<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
   const token = getToken()
-  const res = await fetch(`/api${path}`, {
+  const res = await send('staff', path, {
     method,
-    headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
+    headers: { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => { throw new Error('Can’t reach the hospital server. Check the connection.') })
   const data = await res.json().catch(() => null)

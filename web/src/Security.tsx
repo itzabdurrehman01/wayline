@@ -1,6 +1,9 @@
 import QRCode from 'qrcode'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, setToken } from './api.ts'
+import { Devices } from './Devices.tsx'
+
+const plain = (text: string, values: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, k) => String(values[k]))
 
 type State = { on: boolean; since: string | null; required: boolean; codesLeft: number; demo: boolean }
 const Code = ({ label = '6-digit code from the app' }: { label?: string }) => <label>{label}<input name="code" inputMode="numeric" autoComplete="one-time-code" minLength={6} maxLength={20} required autoFocus /></label>
@@ -73,6 +76,7 @@ export function Security({ onReady, onLogout }: { onReady?: () => void; onLogout
         {state.required && <p className="notice-line">This hospital asks all staff to use two-step login. Turn it on to continue.</p>}
         {state.demo ? <p>It’s switched off in this public demo, because visitors share these accounts.</p> : <form onSubmit={start}><label>Your password<input name="password" type="password" autoComplete="current-password" required /><small>So nobody else can do this while you’re away from the screen.</small></label>{problem}<div className="actions"><button className="primary" disabled={busy}>Set up</button></div></form>}
       </section>}
+      {!onLogout && <section><h2>Where you’re logged in</h2><p>{state.demo ? 'In this public demo you see only your own device.' : 'Log out any device you don’t recognise, then change your password.'}</p><Devices who="staff" say={plain} /></section>}
       {onLogout && <button className="plain" onClick={onLogout}>Log out</button>}
     </div>
   )

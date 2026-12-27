@@ -1,6 +1,6 @@
 // What each role may do, and the few things an administrator can give or take away for one person.
 import type { Request } from 'express'
-import { requireRole, type Role, type User } from './auth.ts'
+import { requireRole, ROLES_OF, type Role, type User } from './auth.ts'
 import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
 
@@ -29,11 +29,13 @@ export function assertCan(user: User, p: Permission) {
 /** Everyone with a permission, whatever their role. */
 export const requirePermission = (p: Permission) => {
   const worker = requireRole('admin', ...WORKERS)
-  return async (req: Request, res: any, next: (e?: unknown) => void) => {
+  const check = async (req: Request, res: any, next: (e?: unknown) => void) => {
     await worker(req, res, () => {})
     assertCan(req.user, p)
     next()
   }
+  ROLES_OF.set(check, ['admin', `anyone with the “${p}” permission`])
+  return check
 }
 /** Saves only what differs from the role, so a new role starts from its own usual list. */
 export async function savePermissions(db: { query: typeof pool.query }, userId: number, role: Role, wanted: string[]) {
