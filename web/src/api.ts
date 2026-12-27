@@ -72,7 +72,7 @@ export async function api<T>(path: string, body?: unknown, method = body === und
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => { throw new Error('Can’t reach the hospital server. Check the connection.') })
   const data = await res.json().catch(() => null)
-  keepWritten(data) // before it can be drawn
+  if (!/^\/my\/(day|items)/.test(path)) keepWritten(data) // before it can be drawn. Those two are written by Wayline itself.
   if (res.status === 401 && token) { setToken(null); window.dispatchEvent(new Event('logged-out')) }
   if (!res.ok) throw Object.assign(new Error(data?.error ?? 'Can’t reach the hospital server. Check the connection.'), { data })
   return data

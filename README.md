@@ -10,7 +10,9 @@ It's a full-stack project: a **React Native** patient app, a **React** website w
 
 No password is needed, and everyone in it is invented.
 
-![The home page, with the ticket being called right now](docs/home.jpg)
+One visit in 30 seconds. The patient's phone is on the left and the staff desk is on the right:
+
+![A patient joins the queue on a phone, staff check them in and call them, the doctor sends them on, and the laboratory already has them](docs/visit.gif)
 
 ## Try it in two minutes
 
@@ -19,6 +21,8 @@ No password is needed, and everyone in it is invented.
 3. Or press **Continue with Google** in the patient portal to try a real login.
 
 ## What it looks like
+
+![The home page, with the ticket being called right now](docs/home.jpg)
 
 | The patient's website | Test results over time |
 |---|---|
@@ -29,14 +33,16 @@ No password is needed, and everyone in it is invented.
 | ![A doctor's view of an invented patient's file, with readings and notes](docs/patient-file.jpg) | ![Bedside monitors, with the patients who need someone first](docs/monitors.jpg) |
 | **Wards, in dark mode** | **Reports and forecast** |
 | ![A live bed map showing free beds and overdue work](docs/wards.jpg) | ![Waits, patients seen, ratings and a seven-day forecast](docs/insights.jpg) |
+| **Asking for an ambulance** | **Ward pages in Urdu** |
+| ![Someone's request on a phone, and the same request at the reception desk](docs/ambulance.jpg) | ![A patient's ward page in Urdu, with a note that it's a draft](docs/urdu.jpg) |
 
 ## What it does
 
 - **For patients:** tokens, appointments, video visits, live waits, family members, results with charts, bills, asking for a medicine again and questions to the hospital. It works on the website and in the phone app, in English and Urdu.
-- **For people without the app:** a kiosk, printed tokens, private tracking links and waiting-room screens with spoken calls.
+- **For people without the app:** a kiosk, printed tokens, private tracking links and waiting-room screens with spoken calls, and a page for asking for an ambulance.
 - **For clinicians:** patient files, prescriptions with an allergy check, lab orders, X-rays and scans, letters to other hospitals, vaccinations, pregnancy care, emergency triage, wards, theatres, a blood bank and bedside monitors.
 - **For every job:** a page of what to do next, such as a nurse's round across all wards, a doctor's unread results, or today's bookings at reception.
-- **For running the hospital:** billing, medicine stock, the staff rota, ambulances, repairs, reports, a forecast and several branches, each with its own wards, medicine shelf and cash.
+- **For running the hospital:** billing, medicine stock with orders that suppliers answer online, the staff rota, ambulances, repairs, reports, a forecast and several branches, each with its own wards, medicine shelf and cash.
 
 [See every feature](docs/FEATURES.md)
 
@@ -90,9 +96,9 @@ Live messages carry no patient details. They only say that something changed, an
 
 ## Tests
 
-There are 152 server tests, run against a real PostgreSQL database. They include races, such as 30 people joining at once, two desks taking the same payment, and two patients wanting the last bed. Others check what each role can open, and that names never reach public pages.
+There are 156 server tests, run against a real PostgreSQL database. They include races, such as 30 people joining at once, two desks taking the same payment, and two patients wanting the last bed. Others check what each role can open, and that names never reach public pages.
 
-Another 40 tests drive the finished site in Chrome. They open every page of every portal on a computer and a phone, check the accessibility rules in light and dark, and play out visits between two people, including a video call between two browsers.
+Another 44 tests drive the finished site in Chrome. They open every page of every portal on a computer and a phone, check the accessibility rules in light and dark, and play out visits between two people, including a video call between two browsers, a supplier answering an order and an ambulance being sent.
 
 On every push, GitHub runs the tests, checks the types, bundles the Android app, then builds and starts the whole system in a container.
 

@@ -28,7 +28,7 @@ const KINDS: Record<string, string> = {
  * On a page that runs right to left, "O−" would be shown as "−O", and a phone number back to front.
  * These marks keep such words in their own order. They can't be seen.
  */
-const whole = (s: string): string => s.startsWith(', ') ? `، ${whole(s.slice(2))}` : /^[^A-Za-z0-9\s]|[^A-Za-z0-9\s]\s*$|\d[\s/−-]+\d|[A-Za-z0-9][.,:] /.test(s) && /[A-Za-z0-9]/.test(s) && !/[\u0600-\u06ff]/.test(s) ? `\u2066${s}\u2069` : s
+const whole = (s: string): string => s.startsWith(', ') ? `، ${whole(s.slice(2).trim())}` : /^[^A-Za-z0-9\s]|[^A-Za-z0-9\s]$|\d[\s/−-]+\d|[A-Za-z0-9][.,:] /.test(s) && /[A-Za-z0-9]/.test(s) && !/[\u0600-\u06ff]/.test(s) ? `\u2066${s}\u2069` : s
 const patternsOf = (words: Record<string, string>) => Object.entries(words).filter(([k]) => k.includes('{')).map(([english, urdu]) => {
   const names: string[] = []
   const source = english.split(/(\{\w+\})/).map((part) => {
@@ -49,7 +49,8 @@ Object.assign(globalThis, { waylineMissing: missing })
 export function say(english: string, label = false): string {
   if (!speaking.on) return english
   const words = english.trim()
-  if (!/[A-Za-z]{2}/.test(words) || own.has(words)) return whole(english)
+  if (!words) return english
+  if (!/[A-Za-z]{2}/.test(words) || own.has(words)) return english.replace(words, whole)
   const seen = label ? knownLabels : known
   let urdu = seen.get(words) ?? STAFF[words] ?? (label ? LABELS[words] : undefined)
   if (urdu === undefined) {
@@ -59,7 +60,7 @@ export function say(english: string, label = false): string {
       urdu = p.urdu.replace(/\{(\w+)\}/g, (_, name) => { const value = found[p.names.indexOf(name) + 1]; return (own.has(value) ? undefined : STAFF[value]) ?? (/[A-Za-z]/.test(value) ? `\u2066${value}\u2069` : whole(value)) })
       break
     }
-    if (urdu === undefined) { missing.add(words); return whole(english) }
+    if (urdu === undefined) { missing.add(words); return english.replace(words, whole) }
     if (seen.size > 5000) seen.clear() // names and times go through here too
     if (RISKY.test(words) && (words in CARE || CLINICAL.test(location.pathname))) urdu = `${urdu} (\u2066${words}\u2069)`
     seen.set(words, urdu)
