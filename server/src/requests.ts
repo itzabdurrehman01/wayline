@@ -109,7 +109,7 @@ export const collectRepeat = (user: User, requestId: number): Promise<Change & {
     `SELECT q.id FROM queues q JOIN departments d ON d.id = q.department_id WHERE d.kind = 'pharmacy' AND q.archived_at IS NULL AND d.archived_at IS NULL ORDER BY d.branch_id <> $1, q.status <> 'open', q.id LIMIT 1`, [r.branch_id])
   if (!p) throw new HttpError(409, 'The pharmacy isn’t open. Call the hospital.')
   const queue = await lockQueue(db, p.id)
-  await assertAccepting(db, queue)
+  await assertAccepting(db, queue, true)
   await assertHours(db, queue)
   const { rows: [visit] } = await db.query('INSERT INTO visits (patient_id, patient_name, phone, member_id, file_id) VALUES ($1, $2, $3, $4, $5) RETURNING id', [user.id, r.name, user.phone, r.member_id, r.file_id])
   const ticketId = await insertTicket(db, { visitId: visit.id, patientId: user.id, memberId: r.member_id, queueId: p.id, checkedIn: false })

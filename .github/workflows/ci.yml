@@ -57,5 +57,14 @@ jobs:
           curl --fail --silent http://localhost:4000/api/health
           curl --fail --silent http://localhost:4000/ | grep Wayline
           curl --fail --silent http://localhost:4000/app/ | grep /app/_expo
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: e2e/package-lock.json }
+      # Clicks through every portal, the patient website and the phone app in a real browser.
+      - run: npm ci && npm test
+        working-directory: e2e
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1 }
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with: { name: browser-tests, path: e2e/playwright-report, retention-days: 7 }
       - if: failure()
         run: docker compose logs

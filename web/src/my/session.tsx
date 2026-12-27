@@ -2,7 +2,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { io } from 'socket.io-client'
 import { speech, t, type Language } from '../../../mobile/src/lib/language.ts'
-import { WORDS } from './words.ts'
 
 export type Me = { id: number; name: string; email: string; role: string; phone: string | null }
 export type Wait = { low: number; high: number }
@@ -43,7 +42,7 @@ const choose = (name: string, value: string) => localStorage.setItem(`wayline.ap
 export const patientToken = () => localStorage.getItem(KEY)
 
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message) } }
-type Alert = { title: string; body: string }
+type Alert = { title: string; body: string; about?: string }
 type Session = {
   me: Me; demo: boolean; guest: boolean; online: boolean; error: string
   visit: Visit | null | undefined; people: Person[]; member: number | null; person: string
@@ -87,7 +86,7 @@ export function SessionProvider({ onOut, children }: { onOut: () => void; childr
 
   // The words live outside React, so set them first and then redraw.
   const applyLanguage = useCallback(async (next: Language) => {
-    if (next === 'ur') speech.names = { ...WORDS, ...await call<Record<string, string>>('/names').catch(() => ({})) }
+    if (next === 'ur') speech.names = await call<Record<string, string>>('/names').catch(() => ({}))
     speech.language = next
     showLanguage(next)
   }, [call])

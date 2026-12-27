@@ -54,9 +54,11 @@ export async function insertTicket(db: pg.PoolClient, t: NewTicket): Promise<num
   return ticket.id
 }
 
-export async function assertAccepting(db: Db, queue: Queue) {
+/** `sent` is for people the hospital itself sends on: they need the queue open, but a daily limit never turns them away. */
+export async function assertAccepting(db: Db, queue: Queue, sent = false) {
   if (queue.emergency) return // never full, never closed
   if (queue.status !== 'open') throw new HttpError(409, `${queue.name} isn’t taking new patients right now.`)
+  if (sent) return
   const { rows: [{ count }] } = await db.query(
     `SELECT (SELECT count(*) FROM tickets WHERE queue_id = $1 AND day = current_date AND status <> 'cancelled')
           + (SELECT count(*) FROM appointments WHERE queue_id = $1 AND day = current_date AND status = 'booked') AS count`, [queue.id]) // booked places are kept

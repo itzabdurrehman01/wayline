@@ -37,8 +37,8 @@ export const watching = () => (io?.engine.clientsCount ?? 0) > 0
 /** Drops a user's live connections after a password change or removal. */
 export const disconnectUser = (userId: number) => { io?.in(`user:${userId}`).disconnectSockets(true) }
 
-export async function notify(userId: number, title: string, body: string) {
-  io?.to(`user:${userId}`).emit('notify', { title, body })
+export async function notify(userId: number, title: string, body: string, about = '') {
+  io?.to(`user:${userId}`).emit('notify', { title, body, about })
   const { rows } = await pool.query('SELECT token FROM push_tokens WHERE user_id = $1', [userId])
   if (!rows.length) return
   const res = await fetch('https://exp.host/--/api/v2/push/send', {

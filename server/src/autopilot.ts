@@ -100,7 +100,7 @@ export async function step(actor: User) {
 export async function startAutopilot() {
   const actor = await autopilotUser()
   // Doctors here see a day's patients in minutes, so the usual limits would close them.
-  await pool.query(`UPDATE queues SET daily_limit = 990 WHERE archived_at IS NULL`)
+  await pool.query(`UPDATE queues SET daily_limit = 9000 WHERE archived_at IS NULL`)
   await fillWards(actor).catch((e) => console.error('Sample wards not filled:', e.message))
   await fillHouse(actor).catch((e) => console.error('Sample stock and rota not filled:', e.message))
   let busy = false

@@ -1,5 +1,7 @@
 // The app's words. English is the key, so anything missing falls back to it.
 // The Urdu is a draft: have a fluent speaker check it before patients rely on it.
+import { WORDS } from './words'
+
 export type Language = 'en' | 'ur'
 type Values = Record<string, string | number>
 
@@ -127,7 +129,7 @@ const MONTHS = { en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
 export const speech = { language: 'en' as Language, names: {} as Record<string, string>, scale: 1 }
 export const isUrdu = () => speech.language === 'ur'
 
-const word = (text: string) => isUrdu() ? URDU[text] ?? speech.names[text] : undefined
+const word = (text: string) => isUrdu() ? URDU[text] ?? speech.names[text] ?? WORDS[text] : undefined
 /** Says something in the chosen language, including the hospital's own names. */
 export function t(english: string, values: Values = {}): string {
   let found = word(english)

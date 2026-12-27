@@ -1,4 +1,4 @@
-// Urdu for the patient website. Words it shares with the phone app are in mobile/src/lib/language.ts.
+// Urdu for the patient website, and for the pages the phone app shares with it. The app's first words are in language.ts.
 // This is a draft: have a fluent speaker check it before patients rely on it.
 export const WORDS: Record<string, string> = {
   'Loading…': 'کھل رہا ہے…', 'Try again': 'دوبارہ کوشش کریں', 'Close': 'بند کریں', 'See it': 'دیکھیں', 'See all': 'سب دیکھیں', 'Change': 'بدلیں', 'Add': 'شامل کریں', 'More': 'مزید', 'Main': 'مرکزی', 'Show': 'دکھائیں',

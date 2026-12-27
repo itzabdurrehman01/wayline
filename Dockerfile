@@ -4,7 +4,7 @@ WORKDIR /web
 COPY web/package*.json ./
 RUN npm ci
 COPY web/ ./
-COPY mobile/src/lib/language.ts /mobile/src/lib/language.ts
+COPY mobile/src/lib/language.ts mobile/src/lib/words.ts /mobile/src/lib/
 RUN npm run build
 
 FROM node:24-alpine AS app

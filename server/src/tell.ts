@@ -24,7 +24,7 @@ async function deliver(to: Reader, kind: Kind, facts: Facts, text = true) {
   const [title, body] = wordsFor(kind, to.language, f)
   const byText = text && to.texts && to.phone && TEXTED.has(kind)
   await Promise.all([
-    to.patientId && notify(to.patientId, title, body),
+    to.patientId && notify(to.patientId, title, body, kind),
     // Curly quotes would more than halve how much fits in one English text.
     byText && sendText(to.phone!, kind, (to.language === 'ur' ? `${title}۔ ${body}` : `${title}. ${body}`).replaceAll('’', "'")),
   ])

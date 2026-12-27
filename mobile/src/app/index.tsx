@@ -56,6 +56,8 @@ export default function Home() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           <Button kind="outline" onPress={() => router.push('/health')}>{t('Health record')}</Button>
           <Button kind="outline" onPress={() => router.push('/bills')}>{t('Bills')}</Button>
+          <Button kind="outline" onPress={() => router.push('/ask')}>{t('Ask the hospital')}</Button>
+          {!simple && <Button kind="outline" onPress={() => router.push('/prices')}>{t('What things cost')}</Button>}
           {!simple && <Button kind="outline" onPress={() => router.push('/history')}>{t('Past visits')}</Button>}
           <Button kind="outline" onPress={() => router.push('/settings')}>{`${t('Settings')} (${isUrdu() ? 'English' : 'اردو'})`}</Button>
           <Button kind="outline" onPress={signOut}>{t('Log out')}</Button>

@@ -229,6 +229,16 @@ test('the demo gives each guest a paid-up past, and keeps requests waiting witho
   assert.deepEqual(await answerGuests(), [])
 })
 
+test('a full pharmacy still serves an approved medicine, but a closed one doesn’t', async () => {
+  const { prescription } = await served()
+  const request = (await ask(prescription)).body[0].id, collect = () => call('patient', 'POST', `/api/my/repeats/${request}/collect`)
+  await call('doctor', 'POST', `/api/care/repeats/${request}`, { yes: true })
+  await pool.query(`UPDATE queues SET daily_limit = 1, status = 'closed' WHERE id = $1`, [queues.P])
+  assert.equal((await collect()).status, 409)
+  await pool.query(`UPDATE queues SET status = 'open' WHERE id = $1`, [queues.P])
+  assert.equal((await collect()).status, 201)
+})
+
 test('a token past 999 keeps every digit', async () => {
   await walkIn('L', 'Late Token')
   await pool.query(`UPDATE tickets SET number = 1585 WHERE id = (SELECT max(id) FROM tickets)`)

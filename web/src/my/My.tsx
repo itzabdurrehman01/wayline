@@ -23,13 +23,15 @@ export function My() {
 function Frame() {
   const { language, member, visit, online, alert, dismiss, demo } = useSession()
   const saved = (useLocation().state as { saved?: string } | null)?.saved
+  // Where each kind of news is read.
+  const ABOUT: Record<string, string> = { answered: '/my/ask', repeatReady: '/my/record/medicines', repeatRefused: '/my/record/medicines', result: '/my/record/results', corrected: '/my/record/results', reminder: '/my/appointments' }
   return (
     <div className="my" lang={language} dir={language === 'ur' ? 'rtl' : 'ltr'}>
       <a className="my-skip" href="#page">{t('Skip to the page')}</a>
       <Top />
       {demo && <p className="my-strip">{t('A demo hospital with invented people. Please don’t enter real details.')}</p>}
       {!online && <p className="offline" role="alert">{t('You’re offline. Your place is safe, but this may be out of date.')}</p>}
-      <div role="alert">{alert && <p className="my-alert"><Icon name="bell" /><span><strong>{alert.title}</strong>{alert.body}</span><Link to="/my" className="button" onClick={dismiss}>{t('See it')}</Link><button className="icon" onClick={dismiss} aria-label={t('Close')}><Icon name="close" size={18} /></button></p>}</div>
+      <div role="alert">{alert && <p className="my-alert"><Icon name="bell" /><span><strong>{alert.title}</strong>{alert.body}</span><Link to={ABOUT[alert.about ?? ''] ?? '/my'} className="button" onClick={dismiss}>{t('See it')}</Link><button className="icon" onClick={dismiss} aria-label={t('Close')}><Icon name="close" size={18} /></button></p>}</div>
       {/* Starting the pages again for each person means one person's answer never shows under another's name. */}
       <Routes key={member ?? 'me'}>
         <Route index element={<HomePage />} />
