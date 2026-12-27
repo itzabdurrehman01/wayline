@@ -8,6 +8,7 @@ import { Insights } from './Insights.tsx'
 import { Kiosk } from './Kiosk.tsx'
 import { Landing } from './Landing.tsx'
 import { Poster } from './Poster.tsx'
+import { BillPage, Cashier, MoneyReport, Prices, PrintBill } from './Billing.tsx'
 import { NurseStation, PatientPage, PrintSummary } from './Record.tsx'
 import { Tour } from './Tour.tsx'
 import { Track } from './Track.tsx'
@@ -173,27 +174,28 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [jumping, setJumping] = useState(false)
   const online = useOnline()
   const { data: live } = useLive<Department[]>('/departments', queues?.map((q) => q.id) ?? [])
-  const nurse = user.role === 'nurse'
-  const load = async () => nurse ? setQueues([]) : api<QueueRef[]>('/staff/queues').then(setQueues).catch((e) => setError(e.message))
+  const nurse = user.role === 'nurse', cashier = user.role === 'cashier'
+  const everywhere = live?.flatMap((d) => d.queues.map((q) => q.id)) ?? []
+  const load = async () => nurse || cashier ? setQueues([]) : api<QueueRef[]>('/staff/queues').then(setQueues).catch((e) => setError(e.message))
   useEffect(() => { void load() }, [])
   useEffect(() => { if (user.role === 'reception' || user.role === 'admin') api<{ code: string }>('/staff/kiosk').then((k) => setKiosk(k.code)).catch(() => {}) }, [user.role])
   useEffect(() => {
-    const press = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!nurse && !document.querySelector('dialog[open]')) setJumping(true) } }
+    const press = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!nurse && !cashier && !document.querySelector('dialog[open]')) setJumping(true) } }
     window.addEventListener('keydown', press)
     return () => window.removeEventListener('keydown', press)
   }, [])
   if (!queues) return <p className="center">{error || 'Loading…'}</p>
   const departments = [...new Map(queues.map((q) => [q.departmentId, q])).values()]
-  const home = user.role === 'admin' ? '/admin' : nurse ? '/nurse' : queues[0] ? `/queue/${queues[0].id}` : null
+  const home = user.role === 'admin' ? '/admin' : nurse ? '/nurse' : cashier ? '/cashier' : queues[0] ? `/queue/${queues[0].id}` : null
   const waiting = (id: number) => live?.flatMap((d) => d.queues).find((q) => q.id === id)?.waiting
-  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/setup', 'Hospital setup']] : []
+  const pages = user.role === 'admin' ? [['/admin', 'Hospital overview'], ['/admin/insights', 'Insights'], ['/admin/money', 'Money'], ['/admin/prices', 'Prices'], ['/admin/setup', 'Hospital setup']] : []
   const places = [...pages.map(([to, name]) => ({ to, name, group: 'Administration' })), ...queues.map((q) => ({ to: `/queue/${q.id}`, name: q.name, group: q.department })),
     ...queues.map((q) => ({ to: `/queue/${q.id}/poster`, name: `${q.name} poster`, group: 'Check-in posters' })), ...departments.map((d) => ({ to: `/display/${d.departmentId}`, name: `${d.department} screen`, group: 'Waiting-room screens' }))]
   return (
     <div className="shell">
       <header className="top">
         <Link to="/" aria-label="Wayline home"><Brand /></Link>
-        {!nurse && <button className="search" onClick={() => setJumping(true)}>Find a patient…<kbd>Ctrl K</kbd></button>}
+        {!nurse && !cashier && <button className="search" onClick={() => setJumping(true)}>Find a patient…<kbd>Ctrl K</kbd></button>}
         <span className="who">{user.name}</span>
         <ThemeButton />
         <button onClick={onLogout}>Log out</button>
@@ -201,6 +203,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
       <nav aria-label="Queues">
         {pages.length > 0 && <section style={lineStyle('var(--ink)')}><h2>Administration</h2>{pages.map(([to, name]) => <NavLink key={to} to={to} end>{name}</NavLink>)}</section>}
         {nurse && <section style={lineStyle('#1a7a4c')}><h2>Outpatients</h2><NavLink to="/nurse">Nurse station</NavLink></section>}
+        {cashier && <section style={lineStyle('#b3246b')}><h2>Billing</h2><NavLink to="/cashier">All bills</NavLink></section>}
         {departments.map((d) => (
           <section key={d.departmentId} style={lineStyle(d.color)}>
             <h2>{d.department}</h2>
@@ -220,7 +223,14 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
             <Route path="/patient/:file" element={<PatientPage user={user} watch={nurse ? live?.filter((d) => d.kind === 'clinic').flatMap((d) => d.queues.map((q) => q.id)) ?? [] : queues.map((q) => q.id)} />} />
             <Route path="/patient/:file/print/:visit" element={<PrintSummary />} />
           </>}
+          {cashier && <>
+            <Route path="/cashier" element={<Cashier watch={everywhere} />} />
+            <Route path="/cashier/:id" element={<BillPage watch={everywhere} />} />
+            <Route path="/cashier/:id/print" element={<PrintBill />} />
+          </>}
           {user.role === 'admin' && <>
+            <Route path="/admin/money" element={<MoneyReport watch={everywhere} />} />
+            <Route path="/admin/prices" element={<Prices />} />
             <Route path="/admin" element={<Overview />} />
             <Route path="/admin/insights" element={<Insights />} />
             <Route path="/admin/setup" element={<Setup onChange={load} />} />

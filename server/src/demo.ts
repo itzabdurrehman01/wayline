@@ -7,7 +7,7 @@ import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
 import { addSample, SAMPLE_NAMES } from './demo-care.ts'
 
-export const DEMO_ROLES = ['patient', 'reception', 'nurse', 'doctor', 'lab', 'pharmacy', 'admin'] as const
+export const DEMO_ROLES = ['patient', 'reception', 'nurse', 'doctor', 'lab', 'pharmacy', 'cashier', 'admin'] as const
 
 async function staffUser(role: string): Promise<{ user: User; version: number }> {
   const { rows: [row] } = await pool.query(

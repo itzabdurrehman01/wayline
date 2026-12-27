@@ -1,0 +1,62 @@
+import { useRef, useState } from 'react'
+import { ActivityIndicator, ScrollView, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { useBills } from '../components/Bills'
+import { PersonSwitcher } from '../components/Hospital'
+import { Body, Bold, Button, C, ErrorText, Title } from '../components/ui'
+import { dayName, type Bill } from '../lib/api'
+import { useSession } from '../lib/session'
+
+const WAYS = { cash: 'cash', card: 'card', online: 'online (test)' }
+const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+
+export default function Bills() {
+  const { bills, error, load, money, demo } = useBills()
+  const { member } = useSession()
+  return (
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 24, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
+        <PersonSwitcher />
+        <ErrorText>{error}</ErrorText>
+        {!bills && !error && <ActivityIndicator color={C.ink} />}
+        {bills?.length === 0 && <Body>No bills yet. After you see a doctor, the cost appears here.</Body>}
+        {bills?.map((b) => <OneBill key={`${member}-${b.id}`} bill={b} money={money} demo={demo} reload={load} />)}
+      </ScrollView>
+    </SafeAreaView>
+  )
+}
+
+const Line = ({ name, value, bold }: { name: string; value: string; bold?: boolean }) => {
+  const T = bold ? Bold : Body
+  return <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 16 }}><T style={{ flex: 1 }}>{name}</T><T>{value}</T></View>
+}
+
+function OneBill({ bill: b, money, demo, reload }: { bill: Bill; money: (c: number) => string; demo: boolean; reload: () => Promise<void> }) {
+  const { call } = useSession()
+  const [paying, setPaying] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const key = useRef(newKey()) // the same for every retry of one payment, so it can only count once
+  async function pay() {
+    setBusy(true)
+    try { await call(`/my/bills/${b.id}/pay`, { amount: b.due, key: key.current }); key.current = newKey(); setPaying(false); setError('') } catch (e) { setError((e as Error).message) }
+    await reload()
+    setBusy(false)
+  }
+  return (
+    <View style={{ backgroundColor: C.paper, borderRadius: 14, padding: 16, gap: 12 }}>
+      <Title style={{ fontSize: 22 }}>{dayName(b.day)}</Title>
+      {b.charges.map((c) => <Line key={c.id} name={c.quantity > 1 ? `${c.name} × ${c.quantity}` : c.name} value={c.unitPrice === null ? 'Price to follow' : money(c.unitPrice * c.quantity)} />)}
+      {b.discount > 0 && <Line name="Discount" value={money(-b.discount)} />}
+      {b.payer && <Line name={`${b.payer} pays ${b.payerPercent}%`} value={money(-b.payerShare)} />}
+      {b.payments.map((p) => <Line key={p.id} name={`${p.kind === 'refund' ? 'Refund' : 'Paid'} by ${WAYS[p.method]}`} value={p.kind === 'refund' ? money(p.amount) : money(-p.amount)} />)}
+      <View style={{ borderTopWidth: 2, borderTopColor: C.ink, paddingTop: 12 }}><Line bold name={b.due < 0 ? 'The hospital owes you' : b.due ? 'Left to pay' : b.unpriced ? 'So far' : 'Paid in full'} value={money(Math.abs(b.due))} /></View>
+      {b.stillHere && <Body style={{ color: C.soft }}>Your visit isn’t finished, so this may change.</Body>}
+      <ErrorText>{error}</ErrorText>
+      {b.due > 0 && (!demo ? <Body>Pay at the cashier.</Body> : paying ? <>
+        <Body style={{ backgroundColor: C.amber, padding: 14, borderRadius: 10 }}>This is a pretend payment for the demo. No money moves, and you won’t be asked for a card.</Body>
+        <Button disabled={busy} onPress={pay}>{`Pay ${money(b.due)} in test mode`}</Button><Button kind="outline" onPress={() => setPaying(false)}>Not now</Button>
+      </> : <Button onPress={() => setPaying(true)}>Pay online</Button>)}
+    </View>
+  )
+}

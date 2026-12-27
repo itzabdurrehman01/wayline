@@ -45,7 +45,8 @@ export const DEMO_ROLES = [
   { role: 'doctor', name: 'Doctor', does: 'Open the file, prescribe, order tests', color: '#1d5fc4' },
   { role: 'lab', name: 'Laboratory', does: 'See what was ordered and enter results', color: '#b3246b' },
   { role: 'pharmacy', name: 'Pharmacy', does: 'Prepare medicines before patients arrive', color: '#1a7a4c' },
-  { role: 'admin', name: 'Administrator', does: 'Watch the hospital, study waits, set it up', color: '#10262b' },
+  { role: 'cashier', name: 'Cashier', does: 'Take payments, then count the drawer', color: '#b3246b' },
+  { role: 'admin', name: 'Administrator', does: 'Watch the hospital, its waits and its money', color: '#10262b' },
 ]
 
 export const waitText = (w: { low: number; high: number }) => w.low < 5 ? `up to ${w.high} min` : w.low >= w.high ? `${w.high} min` : `${w.low} to ${w.high} min`

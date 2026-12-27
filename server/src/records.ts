@@ -3,6 +3,7 @@
 import { z } from 'zod'
 import type { User } from './auth.ts'
 import { book } from './appointments.ts'
+import { chargeVisit } from './billing.ts'
 import { pool, tx, type Db } from './db.ts'
 import { HttpError } from './errors.ts'
 import { fileFor, NUMBER } from './files.ts'
@@ -174,12 +175,15 @@ export async function saveResult(user: User, orderId: number, values: Record<str
   const results = readResults(o.test, values)
   if (!results) throw new HttpError(400, 'Enter every result as a number, or choose one from the list.')
   // Only one of two people saving at once can win. A correction keeps what it replaced.
-  const { rows: [done] } = await pool.query(
+  return tx(async (db) => {
+    const { rows: [done] } = await db.query(
     `UPDATE lab_orders SET before = CASE WHEN status = 'done' THEN before || jsonb_build_array(jsonb_build_object('results', results, 'note', note, 'by', done_by, 'at', coalesce(corrected_at, done_at))) ELSE before END,
        corrected_at = CASE WHEN status = 'done' THEN now() END, done_at = coalesce(done_at, now()), status = 'done', results = $2, note = $3, done_by = $4
      WHERE id = $1 AND status = $5 RETURNING visit_id AS visit, ${HANDLED}`, [orderId, JSON.stringify(results), note, user.id, correct ? 'done' : 'ordered'])
-  if (!done) throw new HttpError(409, 'Someone has already saved this result. The file is now up to date.')
-  return done
+    if (!done) throw new HttpError(409, 'Someone has already saved this result. The file is now up to date.')
+    await chargeVisit(db, done.visit)
+    return done
+  })
 }
 
 export async function dispense(user: User, id: number, given: boolean, note: string): Promise<Handled> {
@@ -187,10 +191,13 @@ export async function dispense(user: User, id: number, given: boolean, note: str
   if (!p) throw new HttpError(404, 'That prescription no longer exists.')
   need(await access(pool, user, p.file_id), 'pharmacy')
   if (!given && !note) throw new HttpError(400, 'Say why it wasn’t given.')
-  const { rows: [done] } = await pool.query(
+  return tx(async (db) => {
+    const { rows: [done] } = await db.query(
     `UPDATE prescriptions SET status = $2, handled_by = $3, handled_at = now(), handled_note = $4 WHERE id = $1 AND status = 'ordered' RETURNING visit_id AS visit, ${HANDLED}`, [id, given ? 'given' : 'not_given', user.id, note])
-  if (!done) throw new HttpError(409, 'This medicine has already been handled. The file is now up to date.')
-  return done
+    if (!done) throw new HttpError(409, 'This medicine has already been handled. The file is now up to date.')
+    await chargeVisit(db, done.visit)
+    return done
+  })
 }
 
 /** Every queue whose screen may show this visit, and the account to refresh. */

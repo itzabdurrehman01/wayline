@@ -6,6 +6,7 @@ import { arrive } from './appointments.ts'
 import type { User } from './auth.ts'
 import { pool } from './db.ts'
 import { addSample, sampleConsultation, sampleDispense, sampleResults } from './demo-care.ts'
+import { pay } from './billing.ts'
 import { HttpError } from './errors.ts'
 import { act, callNext } from './queue.ts'
 import { announce, watching } from './realtime.ts'
@@ -56,6 +57,12 @@ export async function step(actor: User) {
     `SELECT q.id FROM queues q WHERE q.prefix = 'A' AND q.archived_at IS NULL AND q.status = 'open'
      AND (SELECT count(*) FROM tickets t WHERE t.queue_id = q.id AND t.day = current_date AND t.status = 'waiting') < 3`)
   if (mine) moves.push(async () => announce(await addSample(actor, mine.id)))
+  // Most invented patients pay by card soon after their visit. The rest wait for a visitor playing the cashier.
+  const { rows: [bill] } = await pool.query(
+    `SELECT b.id, m.due FROM bills b JOIN bill_totals m ON m.bill_id = b.id JOIN visits v ON v.id = b.visit_id
+     WHERE v.patient_id IS NULL AND m.due > 0 AND m.unpriced = 0 AND b.payer_id IS NULL AND (v.day < current_date OR b.id % 4 <> 0)
+       AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.visit_id = v.id AND t.day = current_date AND (t.status IN ('waiting', 'called', 'serving', 'skipped') OR t.finished_at > now() - interval '3 minutes')) LIMIT 1`)
+  if (bill) moves.push(async () => { await pay(actor, bill.id, { amount: bill.due, method: 'card', key: `autopilot-${bill.id}-${bill.due}` }) })
   // Guests who joined, never checked in and closed the page shouldn't hold a place all day.
   const { rows: gone } = await pool.query(
     `SELECT t.id FROM tickets t JOIN users u ON u.id = t.patient_id WHERE t.day = current_date AND t.status = 'waiting' AND t.checked_in_at IS NULL

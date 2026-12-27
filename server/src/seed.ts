@@ -3,8 +3,9 @@
 import { randomBytes } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { hashPassword } from './auth.ts'
-import { migrate, pool, tx } from './db.ts'
+import { migrate, pool, tx, type Db } from './db.ts'
 import { seedHistory } from './history.ts'
+import { TESTS } from './tests.ts'
 
 export const DEMO_PASSWORD = 'demo-pass-123'
 
@@ -25,12 +26,27 @@ const PEOPLE = [
   { name: 'Ada Admin', email: 'admin@demo.test', role: 'admin', prefixes: [] },
   { name: 'Remy Desk', email: 'reception@demo.test', role: 'reception', prefixes: [] },
   { name: 'Nour Aziz', email: 'nurse@demo.test', role: 'nurse', prefixes: [] },
+  { name: 'Cato Lind', email: 'cashier@demo.test', role: 'cashier', prefixes: [] },
   { name: 'Dr. Sana Malik', email: 'doctor@demo.test', role: 'staff', prefixes: ['A'] },
   { name: 'Dr. Omar Reyes', email: 'doctor2@demo.test', role: 'staff', prefixes: ['B'] },
   { name: 'Lou Tran', email: 'lab@demo.test', role: 'staff', prefixes: ['L'] },
   { name: 'Pia Novak', email: 'pharmacy@demo.test', role: 'staff', prefixes: ['P'] },
   { name: 'Pat Sample', email: 'patient@demo.test', role: 'patient', prefixes: [] },
 ]
+
+const PRICES: Record<string, Record<string, number>> = {
+  test: { 'blood-count': 1200, sugar: 600, hba1c: 1800, kidney: 1500, liver: 1500, cholesterol: 1400, thyroid: 2200, urine: 500, dengue: 1900 },
+  medicine: { 'Paracetamol 500 mg': 250, 'Saline nasal spray': 480, 'Ferrous sulfate 200 mg': 620, 'Metformin 500 mg': 890, 'Amlodipine 5 mg': 740, 'Ibuprofen 400 mg': 390 },
+  other: { 'Wound dressing': 1500, 'Medical certificate': 1000, 'Wheelchair for the day': 800, 'ECG': 3500 },
+}
+/** Invented prices, added once and only to the demo hospital. */
+async function seedPrices(db: Db) {
+  if ((await db.query(`SELECT 1 FROM services UNION ALL SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'admin@demo.test') LIMIT 1`)).rowCount) return
+  await db.query(`INSERT INTO services (kind, ref, name, price) SELECT 'consultation', q.id::text, q.name, CASE q.prefix WHEN 'C' THEN 6000 ELSE 4000 END FROM queues q JOIN departments d ON d.id = q.department_id WHERE d.kind = 'clinic' AND q.archived_at IS NULL`)
+  for (const [kind, list] of Object.entries(PRICES)) for (const [name, price] of Object.entries(list)) await db.query(
+    'INSERT INTO services (kind, ref, name, price) VALUES ($1, $2, $3, $4)', [kind, kind === 'test' ? name : name.toLowerCase(), kind === 'test' ? TESTS[name].name : name, price])
+  await db.query(`INSERT INTO payers (name, percent) VALUES ('Northwind Health (invented)', 80), ('Harbour Works staff plan (invented)', 100) ON CONFLICT DO NOTHING`)
+}
 
 export async function seed() {
   await migrate()
@@ -40,8 +56,10 @@ export async function seed() {
   const hash = await hashPassword(DEMO_PASSWORD)
   return tx(async (db) => {
     if ((await db.query('SELECT 1 FROM departments LIMIT 1')).rowCount) {
-      // Demo hospitals made before nurses existed get one too.
-      await db.query(`INSERT INTO users (name, email, password_hash, role) SELECT 'Nour Aziz', 'nurse@demo.test', $1, 'nurse' WHERE EXISTS (SELECT 1 FROM users WHERE email = 'admin@demo.test') ON CONFLICT DO NOTHING`, [hash])
+      // Demo hospitals made before these roles existed get them too.
+      for (const p of PEOPLE.filter((p) => p.role === 'nurse' || p.role === 'cashier')) await db.query(
+        `INSERT INTO users (name, email, password_hash, role) SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM users WHERE email = 'admin@demo.test') ON CONFLICT DO NOTHING`, [p.name, p.email, hash, p.role])
+      await seedPrices(db)
       return false
     }
     for (const d of DEPARTMENTS) {
@@ -60,6 +78,7 @@ export async function seed() {
       const { rows: [u] } = await db.query('INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id', [p.name, p.email, hash, p.role])
       await db.query('INSERT INTO staff_queues SELECT $1, id FROM queues WHERE prefix = ANY($2)', [u.id, p.prefixes])
     }
+    await seedPrices(db)
     return true
   })
 }

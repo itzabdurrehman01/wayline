@@ -15,6 +15,7 @@ import { announce, background, broadcast, disconnectUser, notify, refreshPatient
 import * as booking from './appointments.ts'
 import { assertKiosk, hospitalBody, hospitalInfo, kioskCode, newKioskCode, saveHospital } from './hospital.ts'
 import { addPerson, findPerson, listPeople, removePerson } from './people.ts'
+import { billingRoutes } from './billing-routes.ts'
 import { recordRoutes } from './records-routes.ts'
 import { resetPassword, sendResetCode } from './reset.ts'
 import { serveSites } from './static.ts'
@@ -173,6 +174,7 @@ export function createApp(demo = config.demo) {
   })
 
   recordRoutes(app)
+  billingRoutes(app, demo)
 
   // ---- Staff ----
   const staff = requireRole('reception', 'staff', 'admin')
@@ -350,6 +352,7 @@ export function createApp(demo = config.demo) {
     one_patient_per_counter: 'Finish with the current patient first.',
     one_booking_per_slot: 'Someone has just booked that time. Choose another.',
     one_booking_per_patient_day: 'This person already has an appointment here that day.',
+    one_open_shift: 'Your cash drawer is already open.',
     one_note_per_name: 'That’s already in the file.',
     one_file_per_person: 'This person already has a file.',
     users_email_key: 'That email already has an account.',

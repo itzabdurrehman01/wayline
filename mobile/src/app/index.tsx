@@ -6,6 +6,7 @@ import { Rate, ShareVisit } from '../components/AfterVisit'
 import { Appointments } from '../components/Appointments'
 import { Contact, Notice, PersonSwitcher } from '../components/Hospital'
 import { TodayMedical } from '../components/Medical'
+import { BillDue } from '../components/Bills'
 import { Journey } from '../components/Journey'
 import { Body, Bold, Button, C, ErrorText, F, Title } from '../components/ui'
 import { arrivalText, dayName, waitText, type Department, type Step } from '../lib/api'
@@ -38,10 +39,12 @@ export default function Home() {
             {visit.active ? <ShareVisit visit={visit} /> : <Rate visit={visit} />}
           </View>
         )}
+        {visit !== undefined && <BillDue key={`bill-${member}`} />}
         {visit !== undefined && <Appointments key={member} />}
         {visit !== undefined && !visit?.active && <Join key={`join-${member}`} />}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           <Button kind="outline" onPress={() => router.push('/health')}>Health record</Button>
+          <Button kind="outline" onPress={() => router.push('/bills')}>Bills</Button>
           <Button kind="outline" onPress={() => router.push('/history')}>Past visits</Button>
           <Button kind="outline" onPress={signOut}>Log out</Button>
         </View>

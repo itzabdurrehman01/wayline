@@ -20,6 +20,7 @@ Patients join a doctor's queue from their phone, see their place change live, an
 - **People without the app** take a printed token from the entrance kiosk or reception. Its QR code opens a private tracking page.
 - **Staff** call, recall, skip, finish and refer patients, with keyboard shortcuts. They find any patient by name, phone or token (Ctrl+K), move a whole line to another doctor, and leave advice the patient reads in the app.
 - **One patient file** follows each person across visits. Nurses record readings while people wait, doctors write notes, prescribe and order tests, and the lab and pharmacy see the work before the patient arrives. Results and medicines appear in the patient's app.
+- **Bills build themselves** from finished consultations, test results and medicines handed over. Cashiers take cash or card, give discounts and refunds with a reason, split a bill with an insurer, print it, and count the drawer at the end. Patients see their bill in the app.
 - **Waiting rooms** get a full-screen board with a chime and spoken announcements.
 - **Administrators** watch a live map of the hospital, study waits, busy hours, no-shows and ratings over 7, 30 or 90 days, download them as CSV, see an activity log, and manage departments, rooms, hours, days off, staff, and a notice shown on every screen.
 - Light and dark colours, keyboard and screen-reader support, and layouts from phone to TV.
@@ -30,7 +31,7 @@ Patients join a doctor's queue from their phone, see their place change live, an
 | Part | Who uses it | Built with |
 |---|---|---|
 | `mobile/` | Patients | React Native, Expo |
-| `web/` | Reception, nurses, doctors, lab, pharmacy, administrators, waiting-room screens | React, Vite |
+| `web/` | Reception, nurses, doctors, lab, pharmacy, cashiers, administrators, waiting-room screens | React, Vite |
 | `server/` | Both | Node.js, Express, PostgreSQL, Socket.IO |
 
 ## Run it
@@ -65,13 +66,17 @@ Demo accounts and their shared password are in `server/src/seed.ts`. Change `JWT
 - **Allergy check.** Prescribing something that matches a recorded allergy, or its family (amoxicillin for a penicillin allergy), needs a written reason. It compares names only and isn't a drug-interaction checker.
 - **Records hang on the visit.** When reception finds that a new file belongs to a returning patient, moving the visit moves its readings, notes and results with it.
 - **Results keep their history.** A corrected result keeps the earlier one, and two people can't save the same result or hand out the same medicine twice.
+- **Money is whole cents,** and one database view works out every balance, so the cashier, the app and the daily report can't disagree. Each item is charged once, at the price on that day.
+- **Payments are only ever added.** A mistake is put right by a refund, which goes back the way it was paid. Each change locks the bill, and a repeated press counts once.
+- **Cash drawers** are counted before the expected amount is shown, and any difference needs a note.
+- **Online payment is pretend.** The public demo shows the flow without asking for a card or moving money, and it's switched off everywhere else.
 - **Tracking links** hold a random code, show tokens but no name or advice, and stop at midnight.
 - **Living demo.** With `DEMO_MODE=true`, an autopilot plays the staff of every queue except one, only while someone is watching, and steps aside where a visitor is working. Past visits are simulated queue by queue and are invented.
 - **Audit log.** Every queue change is stored with who made it and when.
 
 ## Tests
 
-With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks. Others follow one patient from nurse to pharmacy, check what each role can open, and check that names never reach public pages.
+With `npm run db` running: `npm test`. The tests use a separate database and include races: 30 people joining at once, two lab booths calling together, and double clicks. Others follow one patient from nurse to pharmacy, check what each role can open, take the same payment from two desks at once, match a day's cash to the cent, and check that names never reach public pages.
 
 ## Managing the hospital
 
@@ -95,10 +100,11 @@ The whole system builds into one container with a password-free public demo. [DE
 
 - Short-lived login tokens with refresh
 - Push alerts while the app is closed. The code is in place, but needs `npx eas-cli@latest init`, Firebase and Apple credentials, and a development build (remote push doesn't work in Expo Go on Android)
+- Real online payment, which needs an account with a payment provider
 - A lab's own reference ranges. The ones included are typical adult values, shown for the demo
 
 ## Hospital roadmap
 
-[PLAN.md](PLAN.md) lists seven phases. Billing is next, then text messages and more languages, emergency and wards, and stock and equipment.
+[PLAN.md](PLAN.md) lists seven phases. Text messages and more languages are next, then emergency and wards, and stock and equipment.
 
 Wayline is a portfolio project. It hasn't been certified for medical use, so it shouldn't hold real patients' data as it stands.

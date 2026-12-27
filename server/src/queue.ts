@@ -4,6 +4,7 @@ import type pg from 'pg'
 import type { User } from './auth.ts'
 import { pool, tx, type Db } from './db.ts'
 import { arrive, FREE, queueAppointments } from './appointments.ts'
+import { chargeVisit } from './billing.ts'
 import { HttpError } from './errors.ts'
 import { fileFor, returning } from './files.ts'
 import type { Person } from './people.ts'
@@ -170,6 +171,7 @@ export async function act(actor: User, ticketId: number, action: Action, route?:
     await log(db, actor.id, queueId, ticketId, action)
     if (action !== 'complete') return { queueIds: [queueId], ticketId }
 
+    await chargeVisit(db, ticket.visit_id)
     if (advice) await db.query('UPDATE tickets SET advice = $2 WHERE id = $1', [ticketId, advice])
     if (route) {
       const { rows } = await db.query('SELECT id FROM queues WHERE id = ANY($1) AND archived_at IS NULL', [route])

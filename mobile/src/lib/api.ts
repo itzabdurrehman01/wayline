@@ -42,6 +42,16 @@ export type Health = {
   opened: { name: string; at: string; times: number }[]
 }
 
+export type Bill = {
+  id: number; day: string; stillHere: boolean; payer: string | null; payerPercent: number | null; total: number; discount: number; unpriced: number; payerShare: number; paid: number; due: number
+  charges: { id: number; name: string; quantity: number; unitPrice: number | null }[]
+  payments: { id: number; kind: 'payment' | 'refund'; method: 'cash' | 'card' | 'online'; amount: number; at: string }[]
+}
+const SYMBOLS: Record<string, string> = { USD: '$', EUR: '€', GBP: '£', PKR: 'Rs ', INR: '₹', BDT: '৳', CAD: '$', AUD: '$' }
+/** Written out by hand because phones differ in the currencies they can format. */
+export const moneyText = (cents: number, currency: string) =>
+  `${cents < 0 ? '−' : ''}${SYMBOLS[currency] ?? `${currency} `}${Math.floor(Math.abs(cents) / 100).toString().replace(/\B(?=(\d{3})+$)/g, ',')}.${String(Math.abs(cents) % 100).padStart(2, '0')}`
+
 export class ApiError extends Error {
   status: number
   constructor(message: string, status: number) { super(message); this.status = status }

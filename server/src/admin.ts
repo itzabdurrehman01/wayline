@@ -23,7 +23,7 @@ export const queueBody = z.object({
     .refine((b) => b.to > b.from, 'The last appointment must be after the first.').nullable().default(null),
 })
 export const staffBody = z.object({
-  name, email, role: z.enum(['reception', 'nurse', 'staff', 'admin']), queueIds: z.array(id).max(50),
+  name, email, role: z.enum(['reception', 'nurse', 'cashier', 'staff', 'admin']), queueIds: z.array(id).max(50),
   password: password.optional().or(z.literal('').transform(() => undefined)),
 })
 

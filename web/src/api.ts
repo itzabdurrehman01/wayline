@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { io } from 'socket.io-client'
 
-export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'staff' | 'admin' }
+export type User = { id: number; name: string; role: 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'admin' }
 export type QueueRef = { id: number; name: string; prefix: string; departmentId: number; department: string; color: string }
 export type Ticket = {
   id: number; token: string; status: 'waiting' | 'called' | 'serving' | 'skipped'; counterId: number | null

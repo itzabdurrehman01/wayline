@@ -48,7 +48,7 @@ before(async () => {
   await seed()
   await new Promise<void>((r) => server.listen(0, r))
   base = `http://localhost:${(server.address() as AddressInfo).port}`
-  for (const who of ['admin', 'reception', 'nurse', 'doctor', 'lab', 'pharmacy', 'patient']) {
+  for (const who of ['admin', 'reception', 'nurse', 'cashier', 'doctor', 'lab', 'pharmacy', 'patient']) {
     const res = await call(null, 'POST', '/api/auth/login', { email: `${who}@demo.test`, password: DEMO_PASSWORD })
     assert.equal(res.status, 200)
     tokens[who] = res.body.token
@@ -59,7 +59,7 @@ before(async () => {
   }
 })
 beforeEach(async () => {
-  await pool.query('TRUNCATE visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions, patient_files, health_notes, vitals, consultations, prescriptions, lab_orders, file_views RESTART IDENTITY')
+  await pool.query('TRUNCATE visits, tickets, queue_days, audit_log, feedback, appointments, queue_exceptions, patient_files, health_notes, vitals, consultations, prescriptions, lab_orders, file_views, bills, charges, discounts, payments, shifts RESTART IDENTITY')
   await pool.query(`UPDATE queues SET status = 'open', daily_limit = 40, arrived_on = NULL, late_on = NULL, late_minutes = 0, book_from = '00:00', book_to = '23:59', slot_minutes = 30`)
   await pool.query('DELETE FROM queue_hours')
 })
@@ -821,4 +821,113 @@ test('patients see their own record and who opened it, but not working notes', a
   assert.equal((await remove('Eczema')).status, 409) // the hospital's, not theirs
   assert.equal((await remove('Peanuts')).body.notes.length, 1)
   assert.deepEqual((await call('patient', 'GET', '/api/my/health')).body.notes, []) // the parent's own file is separate
+})
+
+const press = () => ({ key: Math.random().toString(36).slice(2).padEnd(12, 'x') })
+const onBill = (id: number, method: string, path: string, body?: object) => call('cashier', method, `/api/billing/bills/${id}${path}`, body)
+/** A finished consultation at 40.00 and a blood count at 12.00. */
+async function billed(name = 'Bill Case') {
+  const { ticket, file } = await seeing(name)
+  await call('doctor', 'POST', `/api/care/tickets/${ticket}/tests`, { tests: ['blood-count'] })
+  await call('doctor', 'POST', `/api/care/tickets/${ticket}/prescriptions`, { ...medicine, medicine: 'Rare syrup' })
+  await call('doctor', 'POST', `/api/staff/tickets/${ticket}/complete`, { route: [queues.L, queues.P] })
+  const order = (await openFile('lab', file)).body.orders[0].id
+  const save = (correct: boolean) => call('lab', 'POST', `/api/care/tests/${order}/result`, { values: { Haemoglobin: '13', 'White cells': '7', Platelets: '250' }, correct })
+  await save(false); await save(true) // a correction isn't charged again
+  const [row] = (await call('cashier', 'GET', '/api/billing/bills')).body
+  return { id: row.id as number, file }
+}
+
+test('a bill builds itself once from what was done', async () => {
+  const { id, file } = await billed()
+  let bill = (await onBill(id, 'GET', '')).body
+  assert.deepEqual(bill.charges.map((c: any) => [c.name, c.unitPrice]), [['Consultation, Dr. Sana Malik', 4000], ['Full blood count', 1200]])
+  assert.deepEqual([bill.total, bill.due, bill.stillHere], [5200, 5200, true])
+
+  const [p] = (await openFile('pharmacy', file)).body.prescriptions
+  await call('pharmacy', 'POST', `/api/care/prescriptions/${p.id}/handled`, { given: true })
+  bill = (await onBill(id, 'GET', '')).body
+  assert.deepEqual([bill.due, bill.unpriced], [5200, 1]) // not on the price list, so a cashier decides
+  const syrup = bill.charges[2].id
+  assert.equal((await onBill(id, 'PUT', `/items/${syrup}`, { price: 333 })).body.due, 5533)
+  assert.equal((await onBill(id, 'PUT', `/items/${syrup}`, { price: 1 })).status, 409)
+  assert.equal((await onBill(id, 'POST', `/items/${syrup}/cancel`, { reason: '' })).status, 400)
+  assert.equal((await onBill(id, 'POST', `/items/${syrup}/cancel`, { reason: 'Given back' })).body.due, 5200)
+  assert.equal((await onBill(id, 'GET', '')).body.charges.length, 3) // stays visible, and doesn't come back
+  await pool.query('UPDATE services SET price = 9900 WHERE ref = $1', ['blood-count'])
+  assert.equal((await onBill(id, 'GET', '')).body.due, 5200) // a new price never changes an old bill
+  await pool.query('UPDATE services SET price = 1200 WHERE ref = $1', ['blood-count'])
+})
+
+test('payments can’t pass what is owed, and a repeated press counts once', async () => {
+  const { id } = await billed()
+  const pay = (body: object) => onBill(id, 'POST', '/payments', { method: 'card', amount: 5200, ...press(), ...body })
+  assert.equal((await pay({ method: 'cash' })).status, 409) // no drawer open
+  assert.equal((await pay({ amount: 5201 })).status, 409)
+  assert.equal((await pay({ amount: 12.5 })).status, 400)
+  const same = { ...press(), amount: 1000 }
+  assert.deepEqual((await Promise.all([pay(same), pay(same)])).map((r) => r.status), [200, 200])
+  assert.equal((await onBill(id, 'GET', '')).body.due, 4200)
+  const both = await Promise.all([pay({ amount: 4200 }), pay({ amount: 4200 })]) // two cashiers
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409])
+
+  const refund = (body: object) => onBill(id, 'POST', '/refunds', { method: 'card', amount: 200, reason: 'Charged by mistake', ...press(), ...body })
+  assert.equal((await refund({ reason: '' })).status, 400)
+  assert.equal((await refund({ method: 'cash' })).status, 409) // it was paid by card
+  assert.deepEqual((await Promise.all([refund({ amount: 5000 }), refund({ amount: 5000 })])).map((r) => r.status).sort(), [200, 409])
+  assert.equal((await onBill(id, 'GET', '')).body.due, 5000)
+})
+
+test('discounts and insurance split a bill without losing a cent', async () => {
+  const { id } = await billed()
+  const { payers } = (await call('cashier', 'GET', '/api/billing/choices')).body
+  const insurer = payers.find((p: any) => p.percent === 80)
+  assert.equal((await onBill(id, 'POST', '/discounts', { amount: 5201, reason: 'Too much' })).status, 409)
+  await onBill(id, 'POST', '/discounts', { amount: 197, reason: 'Staff family' })
+  let b = (await onBill(id, 'PUT', '/payer', { payerId: insurer.id, policy: 'N-1' })).body
+  assert.deepEqual([b.payerShare, b.due], [4002, 1001]) // 80% of 50.03 is 40.024
+  assert.equal(b.total - b.discount, b.payerShare + b.due)
+  assert.equal((await onBill(id, 'POST', '/payments', { method: 'transfer', amount: 4003, ...press() })).status, 409)
+  b = (await onBill(id, 'POST', '/payments', { method: 'transfer', amount: 4002, ...press() })).body
+  assert.deepEqual([b.payerDue, b.due], [0, 1001])
+  assert.equal((await onBill(id, 'PUT', '/payer', { payerId: null })).status, 409)
+})
+
+test('the drawer and the day’s report match to the last cent', async () => {
+  const { id } = await billed()
+  const shift = (path: string, body: object) => call('cashier', 'POST', `/api/billing/shift${path}`, body)
+  const opened = await Promise.all([shift('', { startCash: 10_000 }), shift('', { startCash: 10_000 })])
+  assert.deepEqual(opened.map((r) => r.status).sort(), [200, 409])
+  await onBill(id, 'POST', '/payments', { method: 'cash', amount: 3003, ...press() })
+  await onBill(id, 'POST', '/payments', { method: 'card', amount: 2000, ...press() })
+  await onBill(id, 'POST', '/refunds', { method: 'cash', amount: 502, reason: 'Paid too much', ...press() })
+  const wrong = (await shift('/close', { counted: 12_500 })).body
+  assert.deepEqual(wrong, { closed: false, expected: 12_501 }) // one cent short needs a note
+  assert.equal((await shift('/close', { counted: 12_500, note: 'One cent missing' })).body.closed, true)
+  assert.equal((await onBill(id, 'POST', '/payments', { method: 'cash', amount: 1, ...press() })).status, 409)
+
+  const { rows: [{ day }] } = await pool.query('SELECT current_date AS day')
+  const r = (await call('admin', 'GET', `/api/admin/money?day=${day}`)).body
+  assert.equal(r.bills.total - r.bills.discount, r.bills.payerShare + r.bills.paid + r.bills.due)
+  const taken = r.methods.reduce((sum: number, m: any) => sum + m.taken - m.refunded, 0)
+  assert.deepEqual([taken, r.bills.paid], [4501, 4501])
+  assert.equal(r.shifts[0].startCash + r.shifts[0].cash, r.shifts[0].expected)
+  assert.deepEqual(r.changes.map((c: any) => [c.what, c.by, c.reason]), [['refund', 'Cato Lind', 'Paid too much']])
+})
+
+test('only cashiers open bills, and patients see and pay their own', async () => {
+  const { id } = await billed()
+  for (const who of ['admin', 'reception', 'doctor', 'nurse', 'patient']) assert.equal((await call(who, 'GET', `/api/billing/bills/${id}`)).status, 403)
+  assert.equal((await call('cashier', 'GET', '/api/admin/prices')).status, 403)
+  assert.deepEqual((await call('patient', 'GET', '/api/my/bills')).body, [])
+  assert.equal((await call('patient', 'POST', `/api/my/bills/${id}/pay`, { amount: 5200, ...press() })).status, 403) // only the demo has pretend payments
+  await pool.query(`UPDATE visits SET patient_id = (SELECT id FROM users WHERE email = 'patient@demo.test')`)
+  const [mine] = (await call('patient', 'GET', '/api/my/bills')).body
+  assert.equal(mine.due, 5200)
+  assert.equal(JSON.stringify(mine).includes('Cato'), false)
+  await call('admin', 'PUT', '/api/admin/prices', { kind: 'medicine', name: 'New tablet', price: 700 })
+  const listed = async () => (await call('cashier', 'GET', '/api/billing/choices')).body.services.some((s: any) => s.name === 'New tablet')
+  assert.equal(await listed(), true)
+  await call('admin', 'PUT', '/api/admin/prices', { kind: 'medicine', name: 'New tablet', price: null })
+  assert.equal(await listed(), false)
 })

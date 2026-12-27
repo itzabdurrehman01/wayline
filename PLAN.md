@@ -49,17 +49,17 @@ Wayline starts from one problem: patients wait for hours without knowing when th
 **New data:** patients, allergies, vitals, consultations, prescriptions and their items, lab orders, lab results, file views.
 **Finished when:** one patient goes from nurse to doctor to lab to pharmacy, and nobody asks them the same question twice.
 
-### Phase 3: Billing
+### Phase 3: Billing (live)
 
-| Feature | Why a hospital needs it | Size |
-|---|---|---|
-| Price list by service | Same price at every desk | S |
-| Bill that builds itself | Consultation, tests and medicines add up as the visit moves | M |
-| Payments at the counter | Cash or card recorded, partial payments, receipts | M |
-| Discounts and refunds with a reason | Every change has a name beside it | S |
-| Daily cash closing | Expected cash against counted cash for each cashier | M |
-| Insurance and company accounts | Split the bill between patient and payer | L |
-| Online payment, in test mode | Shows the full flow without real money | M |
+| Feature | Why a hospital needs it | Size | Status |
+|---|---|---|---|
+| Price list by service | Same price at every desk | S | Live |
+| Bill that builds itself | Consultation, tests and medicines add up as the visit moves | M | Live |
+| Payments at the counter | Cash or card recorded, partial payments, receipts | M | Live |
+| Discounts and refunds with a reason | Every change has a name beside it | S | Live |
+| Daily cash closing | Expected cash against counted cash for each cashier | M | Live |
+| Insurance and company accounts | Split the bill between patient and payer | L | Live |
+| Online payment, in test mode | Shows the full flow without real money | M | Live |
 
 **Finished when:** the day's bills, payments and refunds match to the last coin.
 

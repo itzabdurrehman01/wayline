@@ -1,0 +1,41 @@
+import { router } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { View } from 'react-native'
+import { moneyText, type Bill } from '../lib/api'
+import { useSession } from '../lib/session'
+import { Body, Bold, Button, C, Title } from './ui'
+
+/** The bills of whoever is on screen, kept fresh as the visit changes. */
+export function useBills() {
+  const { call, member, visit } = useSession()
+  const [bills, setBills] = useState<Bill[] | null>(null)
+  const [setup, setSetup] = useState({ currency: 'USD', demo: false })
+  const [error, setError] = useState('')
+  const shown = useRef(member)
+  const load = useCallback(async () => {
+    try {
+      const next = await call<Bill[]>(`/my/bills${member ? `?member=${member}` : ''}`)
+      if (shown.current === member) { setBills(next); setError('') }
+    } catch (e) { if (shown.current === member) setError((e as Error).message) }
+  }, [call, member])
+  useEffect(() => { shown.current = member; setBills(null) }, [member])
+  useEffect(() => { void load() }, [load, visit])
+  useEffect(() => {
+    Promise.all([call<{ currency: string }>('/currency'), call<{ demo: boolean }>('/config')]).then(([c, d]) => setSetup({ currency: c.currency, demo: d.demo })).catch(() => {})
+  }, [call])
+  return { bills, error, load, demo: setup.demo, money: (cents: number) => moneyText(cents, setup.currency) }
+}
+
+/** On the home screen, only when there is something to pay. */
+export function BillDue() {
+  const { bills, money } = useBills()
+  const due = bills?.reduce((sum, b) => sum + Math.max(0, b.due), 0) ?? 0
+  if (!due) return null
+  return (
+    <View style={{ backgroundColor: C.paper, borderRadius: 14, padding: 16, gap: 10 }}>
+      <Bold>To pay</Bold><Title>{money(due)}</Title>
+      {bills?.[0]?.stillHere && <Body style={{ color: C.soft }}>Your visit isn’t finished, so this may change.</Body>}
+      <Button kind="outline" onPress={() => router.push('/bills')}>See the bill</Button>
+    </View>
+  )
+}

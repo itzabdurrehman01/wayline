@@ -6,7 +6,7 @@ import { config } from './config.ts'
 import { pool } from './db.ts'
 import { HttpError } from './errors.ts'
 
-export type Role = 'patient' | 'reception' | 'nurse' | 'staff' | 'admin'
+export type Role = 'patient' | 'reception' | 'nurse' | 'cashier' | 'staff' | 'admin'
 export type User = { id: number; name: string; email: string; phone: string | null; role: Role }
 
 declare global {

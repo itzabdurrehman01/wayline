@@ -186,7 +186,7 @@ summary { cursor: pointer; color: var(--soft); padding: .4rem 0; } .values { max
 .day li::before { content: ''; position: absolute; left: 8.6rem; top: .9rem; bottom: -.9rem; width: 11px; background: var(--lit); } .day li:last-child::before { display: none; } .day li:last-child { padding-bottom: 0; } .day li::after { content: ''; position: absolute; left: calc(8.6rem - 7px); top: .15rem; width: 25px; height: 25px; border-radius: 50%; background: var(--night); border: 6px solid var(--lit); }
 .day h3 { font: 900 1.4rem/1.2 Overpass, sans-serif; margin: .1rem 0 .3rem; } .day li p { color: #d3e1e4; max-width: 34rem; }
 
-.roles { padding-block: clamp(3.5rem, 7vw, 6rem); } .roles > * { margin-inline: auto; } .roles > p { margin-top: .75rem; } .roles ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 2rem; }
+.roles { padding-block: clamp(3.5rem, 7vw, 6rem); } .roles > * { margin-inline: auto; } .roles > p { margin-top: .75rem; } .roles ul { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1rem; margin-top: 2rem; }
 .roles li { display: grid; } .door { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: .35rem; min-height: 13rem; padding: 1.25rem; text-align: left; text-decoration: none; background: var(--line); color: #fff; border: 0; border-radius: 14px; font-weight: 400; line-height: 1.35; transition: translate .18s; } .door strong { font: 900 1.75rem/1.05 Overpass, sans-serif; letter-spacing: -0.02em; }
 .door:hover:not(:disabled) { background: var(--amber); color: var(--night); } .door:active { translate: 0 2px; } [data-theme=dark] .door { outline: 1px solid rgb(255 255 255 / .14); } .door:focus-visible { outline: 3px solid var(--amber) !important; }
 .foot { background: var(--night); color: #fff; --mark: var(--amber); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2rem; padding: 3rem clamp(1rem, 4vw, 4rem); } .foot p { margin-top: .75rem; max-width: 34rem; color: #d3e1e4; } .foot address { font-style: normal; display: grid; gap: .15rem; color: #d3e1e4; } .foot address strong { color: #fff; }
@@ -252,3 +252,13 @@ dialog form { display: grid; gap: .85rem; }
 .demo-note { margin: .5rem 0; color: var(--soft); }
 @media (max-width: 60rem) { .roles li:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 .outside dd small { color: inherit; }
+
+/* Billing */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.cashier { display: grid; gap: 1.25rem; max-width: 52rem; } .drawer { background: var(--paper); border-radius: 14px; padding: 1rem 1.25rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; }
+.drawer form { display: grid; gap: .85rem; width: 100%; } .drawer form > label { max-width: 16rem; }
+.bills li { border-bottom: 1px solid var(--rule); background: var(--paper); } .bills a { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .8rem 1rem; text-decoration: none; } .bills a:hover { background: var(--hover); } .bills strong { display: block; } .bills .owing { color: var(--red); } .bills b { text-align: right; }
+.lines td, .lines thead th:nth-child(2), .money td, .receipt td, .prices td { font-variant-numeric: tabular-nums; } .lines th, .receipt th { white-space: normal; } .lines td:nth-child(2), .lines thead th:nth-child(2), .receipt td { text-align: right; }
+.bill-page .actions { margin: 1rem 0 2rem; } .bill-page section > h2 { margin-top: 1.5rem; } .due { display: grid; padding: 1rem 0; border-top: 3px solid var(--ink); margin-bottom: .5rem; } .due strong { font: 900 2.25rem/1.1 Overpass, sans-serif; } .payer-due { display: grid; gap: .6rem; margin-top: 1.5rem; }
+.segmented { display: grid; grid-template-columns: 1fr 1fr; } .segmented button:first-child { border-radius: 8px 0 0 8px; } .segmented button:last-child { border-radius: 0 8px 8px 0; border-left: 0; } .segmented [aria-pressed=true] { background: var(--ink); color: var(--on-ink); }
+tfoot th, tfoot td { border-top: 3px solid var(--ink); font-weight: 700; } .narrow { max-width: 20rem; } .receipt table { background: transparent; } .prices td:last-child { text-align: right; } .money .title label { max-width: 12rem; }
